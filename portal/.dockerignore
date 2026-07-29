@@ -1,0 +1,12 @@
+# Rebuilt inside the image / not wanted in the container:
+node_modules
+npm-debug.log
+
+# Local dev store — must NOT be baked into the image (Cloud Run uses a mounted
+# volume or a fresh store; see docs). Keeps real accounts/scans out of the image.
+data
+
+# Cruft
+.DS_Store
+.claude-flow
+*.log
