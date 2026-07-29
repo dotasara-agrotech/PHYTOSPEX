@@ -1,0 +1,640 @@
+# PHYTOSPEX Companion — Project Memory
+
+Living log of decisions, state, and open questions. Update as work proceeds.
+(This is the *project* memory doc requested in the brief. Claude's cross-session
+memory also has a pointer entry — see `phytospex-app` note.)
+
+## What this is
+Android app (Kotlin/Compose) + ESP32-S3 firmware for the PHYTOSPEX handheld soil
+spectrometer. App first, then firmware. Lives in
+`~/pcb phytospex/phytospex-app/`.
+
+## Locked decisions
+- **App stack:** Kotlin + Jetpack Compose, MVVM, Hilt, Navigation-Compose, Room,
+  Retrofit/OkHttp (+ OkHttp WebSocket), WorkManager, DataStore, CameraX. *(User
+  chose native Kotlin/Compose.)*
+- **Firmware stack:** Arduino on ESP32-S3 via PlatformIO.
+- **Location:** inside the PHYTOSPEX hardware folder (user's choice), so all
+  PHYTOSPEX artefacts stay together.
+- **Theme:** beige "Soil & Sage" palette, thin/extra-light typography (Manrope),
+  responsive via WindowSizeClass. See ARCHITECTURE §3.
+- **Offline-first:** core connect→calibrate→scan→baseline result works with no
+  internet. AI enrichment, weather/soil context, and portal sync are additive.
+- **AI:** `SoilAnalyzer` interface; ship `BaselineSoilAnalyzer` (transparent,
+  rule-based) now; `ModelSoilAnalyzer` (TFLite/portal) later behind a flag.
+- **Portal:** client-side sync only for now; `portalBaseUrl` unset ⇒ no-op.
+- **Contract-first:** app & firmware both implement `docs/API_CONTRACT.md`; a
+  mock device unblocks app dev without hardware.
+
+## Device facts (from the PCB netlists — ground truth)
+- MCU/radio: **ESP32-S3-WROOM-1** (WiFi+BLE → hosts SoftAP hotspot).
+- Power: **18650** cell, **MAX17048** fuel gauge (battery %/V), **MCP73831**
+  charger, **DW01A/FS8205** protection, USB-C, **TPS63020** buck-boost.
+- Optical: 8 LEDs **405/470/530/590/660/740/850/940 nm**, **BPW34S** photodiode,
+  **OPA381** TIA, **ADS1220** 24-bit ADC, **74HC595** LED channel driver.
+- Thermal: **TMP117** precision temp sensor.
+- UI: **WS2812B** RGB status LED, one button (SW1).
+- Mechanics: 3 stacked 50×50 mm boards; board1 UI/charging, board2 core/digital,
+  board3 optical/analog. Fab-ready (DRC clean).
+
+## Flow (canonical)
+Splash → Login(+Guest) → Home → Connect(WiFi scan) → Device detail
+→ Calibrate → Scan → Analyzing(AI) → Result+recommendations → History/Sync.
+AI Camera is optional and can run standalone or combine with a soil scan.
+
+## Status
+- ✅ Phase 0 (planning docs).
+- ✅ Phase 1 (app foundation): Gradle (catalog, AGP 8.7/Kotlin 2.1/compileSdk 35/
+  minSdk 26), beige theme system, component library, navigation shell, all 13
+  screens (Splash/Login/Home real-ish; rest themed stubs). 28 Kotlin files under
+  `android-app/`. Build in Android Studio (JDK 17 bundled; fetches SDK 35).
+- ✅ Phase 2: SessionManager (DataStore, guest/account) + Splash session-routing;
+  Auth/Home/Splash/Settings ViewModels; **Dotasara Agrotech branding** on login/
+  splash; **Manual & help** accordion (15 how-to sections); **Contact us** screen
+  (details in strings.xml — placeholders to replace); Settings sign-out. Home has
+  a Help & support section. WorkManager deferred to Phase 5.
+- ✅ Phase 3: real device connection. `WifiConnector` (WifiNetworkSpecifier SSID-
+  prefix → OS picker, WPA2 passphrase from BuildConfig), `NetworkBinder` +
+  `BoundSocketFactory` (per-network socket binding; internet stays on default
+  net), `DeviceApi` (Retrofit) + `DeviceWebSocket` (OkHttp) per API_CONTRACT,
+  `DeviceRepository` (connect/telemetry/events/drop). Real Connect + Device
+  screens; Home device card live. DTOs in data/device/dto. DI: NetworkModule
+  (Json/OkHttp/Retrofit/DeviceApi). **minSdk raised 26→29** (reliable local-AP
+  APIs). Cleartext allowed only for 192.168.4.1 via network_security_config.
+  **No demo mode** — real hardware only (user directive).
+- ✅ Phase 4: calibration (guided white→dark, live WS progress) + scan (crop
+  chooser, live 8-band `SpectrumChart`) flows; `SoilAnalyzer` iface +
+  `BaselineSoilAnalyzer` (`SpectralIndices`→transfer functions→7 params w/
+  levels+confidence) + `RecommendationEngine` (crop-aware advice); Result screen
+  (score ring, param rows, spectrum, ranked recs); Room (`results` table, JSON
+  blob) + `ResultsRepository`; live History. DI: DatabaseModule, AnalyzerModule
+  (@Binds). Domain result models are `@Serializable`. Unit test (4 cases) for
+  analyzer. Scan→Result nav pops to Device. 64 main .kt files.
+- ✅ Phase 5: **expanded to the full dossier parameter set** — 10 params with a
+  `Capability` tag (Measured/Derived/Estimate/WeakEstimate/ZonalGuidance) +
+  confidence bands, per dossier §4 honesty framework (P/K never "measured";
+  micronutrients excluded). AI Camera (CameraX + `LeafAnalyzer` colour heuristic,
+  standalone or combined via `CaptureSession`). Field info: fused GPS + Open-Meteo
+  weather + SoilGrids soil over a separate `@InternetClient` OkHttp (qualifiers
+  `@DeviceClient`/`@InternetClient`). `PortalSyncClient` dormant no-op. 74 main
+  .kt files.
+- ✅ Phase 6: ESP32-S3 firmware (PlatformIO/Arduino) at `firmware/`. SoftAP +
+  async HTTP/WS (ESPAsyncWebServer) implementing API_CONTRACT; single-task design
+  (async handlers cache-read + queue commands; main loop owns I2C/SPI + WS).
+  `Sensors` (MAC serial, MAX17048, TMP117), `Optic` (74HC595 + minimal ADS1220
+  SPI driver + white/dark cal + scan + reflectance), WS2812B status. Pin map in
+  `firmware/include/config.h` (VERIFY vs board2 schematic before flashing).
+  **Node mock** at `firmware/mock/` — VERIFIED end-to-end (calibrate×2, 8-ch
+  scan, telemetry, scan/last all correct).
+- ✅ ALL SIX BUILD PHASES DONE. App (75 main .kt + tests) + firmware + mock share
+  one contract.
+- 🚧 Phase 7 (user picked all 4 tracks). **App quick wins DONE**: PDF/CSV export
+  + share, sunlight high-contrast + text scaling, plot trends, read-aloud TTS,
+  Hindi `values-hi`.
+- **AI = Gemini API (user pivot from TFLite).** "Use both": **online → Gemini,
+  offline → local analyzer** (auto fallback). `GeminiClient` (data/ai) calls
+  `generativelanguage.googleapis.com` over the `@InternetClient`; `isOnline()`
+  gates it (device AP isn't the default net, so this stays correct while
+  connected). `SoilAdvisor.enrich()` rewrites summary + recommendations in the
+  app language when online; offline keeps rule-engine recs. `LeafAnalyzer` =
+  Gemini vision online, colour heuristic offline. Measured soil VALUES always
+  local (baseline); only ADVICE is AI. **TFLite removed** (SoilModelRunner/
+  ModelSoilAnalyzer/LeafClassifier deleted, dep gone).
+  - **Gemini config**: key + model in `local.properties` (GEMINI_API_KEY,
+    GEMINI_MODEL) → BuildConfig. **Model = `gemini-3-flash-preview`** (2.x models
+    404/blocked on this key; verified via curl). Uses `responseMimeType:
+    application/json` + `thinkingConfig.thinkingBudget:0`. Empty key ⇒ AI off.
+    **Never commit the key** (only in gitignored local.properties).
+- **Hindi language toggle DONE**: `util/LocaleHelper` (SharedPreferences) +
+  `MainActivity.attachBaseContext` + Settings Language section (System/English/
+  हिन्दी) → recreate. Gemini advice generated in the selected language
+  (`Locale.getDefault().language`). 82 app .kt files.
+- **Connectivity+trust — device health DONE**: `POST /api/selftest` (subsystem
+  checks: battery/temp/ADC/LEDs/calibration → pass/warn/fail + overall) + factory-
+  cal cert (`factoryCal` in /api/info) added to API_CONTRACT, firmware (ApiServer
+  handleSelfTest synchronous cache-safe + Optic::isReady + config FACTORY_CAL_*),
+  and mock (**verified via curl**). App: `DeviceHealthScreen` + VM (identity,
+  factory-cal, live, run self-test), reachable from Device screen top bar
+  (MonitorHeart). 84 app .kt files.
+- **Grower portal + real auth DONE** (`phytospex-app/portal/`, Node/Express +
+  file store, **verified running + browser-previewed**). Admin panel (Overview/
+  Scans/Growers/Fleet/Analytics + CSV export + geo scatter). **Real farmer auth**:
+  register/login (scrypt hashes, bearer tokens) at `/api/v1/auth/*`. App now has
+  **real login/create-account** (email+password+name, login/signup toggle) via
+  `AuthRepository` → portal (`PORTAL_BASE_URL` in local.properties, default
+  `http://10.0.2.2:4000` for emulator; empty ⇒ local-only account). Session stores
+  `authToken`; `PortalSyncClient` sends it as Bearer so scans tie to the grower.
+  85 app .kt files. Portal endpoints all curl-verified.
+  TODO tracks: BLE pairing + OTA firmware update (both need hardware to verify),
+  SMS delivery, full Hindi externalisation of in-code strings.
+- **Portal fleet-learning + staff auth — DONE + VERIFIED (Sprint 0 of the
+  commercialization roadmap).** Files written under `portal/`: `staff.js`
+  (seed default admin from STAFF_EMAIL/STAFF_PASSWORD env or a printed random pw;
+  login/logout/me/password + team CRUD; `requireStaff`/`requireAdmin`),
+  `fleet.js` (rebuild-from-scans regional+crop baselines w/ percentiles,
+  debounced retrain on ingest, `baselineFor` k-anon floor `FLEET_MIN_SAMPLES`,
+  `/api/v1/fleet/{baseline,model,retrain}`), `db.js` (STORE_FILE/DATA_DIR env +
+  staff store + fleet-model persistence), `server.js` (TLS via TLS_KEY/TLS_CERT,
+  security headers, `/healthz`, all admin GETs now behind `requireStaff`),
+  `public/*` (login overlay, Fleet-learning + Team views, token-safe blob CSV).
+  **Verified end-to-end** (Node + browser, scratch store): admin endpoints 401
+  without token / 200 with; staff login + bad-password 401; role gating (staff
+  role → 403 on admin-only team routes); fleet model trains from synced scans
+  into geo-cell + crop baselines (percentiles, k-anon floor `FLEET_MIN_SAMPLES`);
+  `fleet/baseline` fallback region+crop→region→crop→global; `retrain` + debounced
+  retrain-on-ingest (a POSTed grower scan folded into a region live); admin panel
+  login overlay → Overview/Fleet-learning/Team views all render. `PortalSyncClient`
+  in the app should now consume `fleet/baseline` as the regional reference. Real
+  run: `cd portal && STAFF_PASSWORD=… npm start` (empty ⇒ random pw printed once).
+- **Phase A · Dose guardrails — DONE (app).** `data/analyzer/DoseGuard.kt`
+  (stateless, like [[phytospex-app]]'s SpectrumQuality): parses each
+  `Recommendation.dose` to kg/acre-equiv (ranges, kg/g/quintal/t/bag, per-ha→acre)
+  and caps amounts above per-product safe ceilings (urea 130, DAP 70, SSP 150, MOP
+  60, gypsum 2000, FYM 15000 kg/acre…), appending a "⚠ capped" caution. Uses the
+  MAX ceiling among products named in a dose so legit multi-product doses ("DAP … or
+  SSP …") aren't false-flagged. Wired into `SoilAdvisor.enrich` (Gemini path — the
+  real risk) + `SoilResultAssembler.assemble` (offline, defense-in-depth). Logic
+  validated (15 cases ported to Node, all pass) + `DoseGuardTest.kt`. Can't build
+  here (Gradle) — verified by logic port. ~89 app .kt files.
+- **Phase A · Portal HTTPS + org multi-tenant — DONE + VERIFIED (portal).** Org
+  (tenant) model in `portal/`: HQ **superadmin** (sees/manages all orgs) · org
+  **admin** (own org) · **staff** (own org, read-only). `db.ensureTenancy()`
+  (idempotent migration — seeds HQ + default orgs, backfills org-less
+  staff→HQ/users→default/scans→grower-org). Growers+scans stamped `orgId`; grower
+  register takes `orgCode` (slug). All admin data endpoints org-scoped via
+  `scopedList`/`visibleScans`/`visibleUsers` (superadmin `?org=<slug>`); cross-org
+  scan detail → 404. New: `GET/POST /api/v1/orgs`, `requireSuperadmin`. Panel: org
+  in top bar, superadmin org filter (auto-appended via `withOrg`), Team Org column
+  + Organizations card + create-org + org/role selects. HTTPS already in
+  `server.js` (TLS_KEY/CERT + HSTS + trust-proxy + redirect). **Verified here**:
+  curl isolation (super sees 9 scans/2 growers/4 orgs; Punjab admin sees only 5/1;
+  403 on cross-org org-create/superadmin-mint; 404 cross-org scan; orgCode signup
+  routes correctly; fleet stays global 9), DOM UI checks, and a TLS smoke test
+  (`healthz tls:true` + HSTS header). Fleet is global by design (data moat).
+  Real run: `TLS_KEY=… TLS_CERT=… STAFF_PASSWORD=… npm start`.
+- **Phase A · Observability — DONE + VERIFIED (portal).** New **Ops** view +
+  `GET /api/v1/ops` (org-scoped). Event log in the store: `db.addEvent`/`logEvent`
+  (capped 500, `events:[]` in EMPTY); logged on scan.ingested, grower.registered,
+  staff.login/created, org.created. Ops payload = system summary (uptime, counts,
+  lastIngestAgo, tls, training status) + fleet health (devices classified
+  active<24h / idle<7d / stale from sync recency) + usage (24h/7d + 14-day byDay)
+  + recent activity feed. `server.js` helpers: `startedAt`, `humanAgo`, `orgName`,
+  `visibleEvents` (scopedList). Frontend: `renderOps` (KPI tiles, health bars +
+  device status pills, usage sparkline, icon'd feed) + `.opskpis`/`.evrow` CSS.
+  **Verified here** (curl + DOM): a fresh scan flipped `PHX-24-LIVE01` to *active*,
+  bumped last24h, and appeared in the feed; Punjab admin sees 0 Shimla devices.
+- **Phase A · Privacy/consent baseline (DPDP) — DONE + VERIFIED (portal).** Consent
+  recorded at signup (`consent:{given,at,policyVersion}`, `PRIVACY_POLICY_VERSION`).
+  Endpoints: public `GET /api/v1/privacy`; grower DSR `GET /me/export` (portability),
+  `POST /me/consent` (withdraw/re-grant), `DELETE /me` (erasure → `db.removeUser` +
+  `db.anonymizeUserScans` sets userId/lat/lon null, keeps soil data for baselines);
+  admin `POST /api/v1/admin/retention/purge` (`RETENTION_DAYS` env, org-scoped,
+  `db.deleteScansOlderThan`). Ops payload gained `privacy` (consent coverage +
+  retention); Ops UI has a **Privacy & retention** card + purge button. All actions
+  logged (consent.granted/withdrawn, account.erased, retention.purge) → audit feed.
+  **Verified**: full DSR curl flow (export→withdraw→erase→login 401), node purge
+  logic (global 10→1, org-scoped punjab-only), DOM card. *App side still to do:*
+  consent notice at signup + export/erase buttons in-app. Legacy seed growers show
+  0/2 consent (correct — they predate consent capture; flags re-consent need).
+- **Phase A · SMS + Soil-Health-Card report — DONE (app; SMS logic verified).**
+  `ReportExporter`: `buildSmsSummary` (score+headline+top issues+action; `toSmsSafe`
+  folds ·/–/—/≈/×/₹ so English SMS stays GSM-7, Hindi kept UCS-2) + suspend
+  `exportSoilHealthCard` (one-page PdfDocument SHC: rounded border, header, 2-col
+  meta grid, rated param table via `ratingColor`, recommendations, disclaimer).
+  `ResultViewModel.exportSoilHealthCard`/`smsSummary`; `ResultScreen` ShareMenu now
+  4 items + `sendSms` (ACTION_SENDTO smsto: intent, no SEND_SMS perm, +android.net.Uri
+  import). Verified SMS via Node port (poor/withDose/healthy = GSM-7 1–2 segs; Hindi
+  UCS-2 intact). PDF layout can't render here (no Gradle) — matched existing
+  `exportPdf` canvas style; build in Studio to view.
+- **Phase A · Consent UI (app) — DONE (closes DPDP loop; builds in Studio).**
+  New `data/privacy/PrivacyRepository` (@InternetClient OkHttp + `SessionManager.token()`):
+  `fetchNotice` (GET /api/v1/privacy, bundled fallback), `exportData` (GET /me/export),
+  `setConsent` (POST /me/consent), `eraseAccount` (DELETE /me → `session.signOut`).
+  `PrivacyViewModel` (notice + hasServerAccount + export/erase). Signup
+  (`LoginScreen`): consent Checkbox gates `valid`, privacy-notice AlertDialog,
+  `register` now takes `consent` → `AuthRepository.register`/`AuthViewModel` thread it
+  → payload `consent` bool. Settings: **Privacy & data** card (summary+policy, Export
+  → `shareJson` cache file + ACTION_SEND, Delete → confirm → erase → toLoginReplacingSplash);
+  guest/local shows "no server data". Matches verified portal DSR contract; can't
+  compile here (no Gradle). Unbuilt app changes still pending a Studio build pass.
+- **Phase A · app ↔ fleet/baseline wiring — DONE (app; Sprint-0 payoff).** New
+  `data/fleet/FleetBaselineRepository` (@InternetClient + `SessionManager.token()`):
+  `forScan(lat,lon,crop)` → `GET /api/v1/fleet/baseline?…` (grower token), parses
+  `available/basis/samples/parameters[key,unit,mean,p10,p90,deficientPct]/score.note`
+  into `FleetBaseline`; null for guest/offline/unavailable (best-effort). `ResultViewModel`
+  adds `baseline` to state + fetches after load (`r.hasSoil`, `r.crop.name`).
+  `ResultScreen` renders **"Typical soil near you"** card (`RegionalBaselineCard`,
+  `baselineDisplay` maps key→ParamKey.display) after the spectrum, labelled aggregate-
+  not-measurement. **Grower-token contract curl-verified** (Punjab wheat → region,
+  5 samples, full parameters shape). Builds in Studio. This closes the fleet loop:
+  scans → portal regional baselines → served back into the app result screen.
+- **Phase A · TLS enforcement (app) — DONE.** Real enforcement is already at the OS
+  layer: `res/xml/network_security_config.xml` sets `base-config cleartext=false`,
+  permitting cleartext only for `192.168.4.1` (device SoftAP), `10.0.2.2`, `localhost`
+  — so any production portal must be https. Added `data/net/PortalConfig` (shared
+  `baseUrl`/`isConfigured`/`isSecure`, `warnIfInsecure` logs once) so a remote-cleartext
+  misconfig is visible instead of failing silently; `init`-wired into `PortalSyncClient`.
+  **PHASE A COMPLETE** (dose guardrails · HTTPS+multi-tenant · observability · DPDP ·
+  SMS/SHC · consent UI · per-device AP pw · fleet/baseline wiring · TLS). App compiles
+  (`assembleDebug` ✅ by user).
+- **AP pairing UI (app) — DONE (bridge to per-device-password hardware).** New
+  `DevicePairing` + `WifiQr.parse` (parses the label's `WIFI:T:WPA;S:;P:;;`, escape-
+  tolerant, verified in Node) + `DevicePairingStore` (DataStore, one-tap reconnect).
+  `WifiConnector.connect(ssid, passphrase, exact)` now supports **exact SSID** (was
+  prefix-only) — needed since a per-device key must target one unit. `DeviceRepository.connect(pairing?)`:
+  pairing → saved pairing → legacy prefix+shared fallback (dev/mock), saves on success;
+  `hasPairing()`. `ConnectViewModel.pairAndConnect`/`parseQr`. `ConnectScreen`: "Pair a
+  new device" → `PairDialog` (paste QR text auto-fills, or manual network+password).
+  (paste/manual path); New DI (DevicePairingStore→DeviceRepository) needs a rebuild.
+- **Camera QR scan (pairing) — DONE.** Added dep `com.google.mlkit:barcode-scanning`
+  17.3.0 (BUNDLED model → offline, no Play Services; catalog `mlkitBarcode` + build.gradle).
+  `ui/screens/connect/QrScanner.kt` `QrScannerView`: accompanist CAMERA permission +
+  CameraX `AndroidView`/`ProcessCameraProvider` (matches `CameraScreen`) + `ImageAnalysis`
+  (KEEP_ONLY_LATEST) with a `BarcodeScanning` client (FORMAT_QR_CODE); `@OptIn(ExperimentalGetImage)`,
+  AtomicBoolean once-guard, ML-Kit Task listeners fire on main so `onResult` is main-safe.
+  Wired into `PairDialog` (fullscreen `Dialog`): "Scan QR code" → scanner → `WifiQr.parse`
+  auto-fills SSID/pass. CAMERA perm already in manifest. **New dependency (must resolve)
+  + camera code — needs a Studio build.** Clears the last Phase-A bridge.
+  ✅ build succeeded (user, `assembleDebug`) — ML-Kit dep resolved, pairing + camera compile.
+- **Phase B · Field/plot GPS management — DONE (app; first Phase-B item).** Room:
+  `domain/model/Plot` + `data/local/PlotEntity`/`PlotDao`/`PlotsRepository`; DB bumped
+  **v1→v2** with a hand-written `MIGRATION_1_2` (CREATE TABLE plots — keeps results,
+  not destructive; SQL verified in sqlite) + `providePlotDao`. `PlotsViewModel` +
+  `ui/screens/plots/PlotsScreen` (list · create dialog with crop chips, area, note,
+  **Capture GPS** through existing `LocationProvider` + accompanist FINE_LOCATION perm ·
+  delete-confirm). Nav: `Routes.PLOTS` + `AppNavigator.toPlots` + NavHost + Home
+  "Fields & plots" ActionCard. Scan integration: `ScanViewModel` exposes `savedPlots`,
+  `selectPlot(plot)` (adopts name+crop), `finish` copies the plot's lat/lon onto the
+  `SoilResult` (so scans get GPS → portal geo baselines + per-plot history); `ScanScreen`
+  IdleBody shows saved-plot FilterChips (LocationOn icon when GPS present). Can't compile
+  here — matched existing Room/Compose patterns; **needs a Studio build.** Boundary
+  polygons deferred (v1 = captured GPS point + area).
+- **Phase B · Fertilizer calculator (v1) — DONE (app; logic verified via Node).** Turns
+  "N is low → ≈ 45–55 kg/acre urea" into "buy ≈ 100 kg (2.2 bags) urea ≈ ₹600" for the
+  farmer's actual acreage. Pure/stateless like [[phytospex-app]]'s DoseGuard/SpectrumQuality:
+  - `data/analyzer/DoseParser` — **extracted the dose-text parser out of `DoseGuard`**
+    (regex + kg/g/quintal/tonne/bag units + per-ha→acre) so the calculator costs the *same*
+    number the safety net validates (single source of truth). `matches()`/`maxKgPerAcre()`
+    (for DoseGuard, max range-high) / `firstKgPerAcreMid()` (for the cost, first-quantity
+    midpoint). DoseGuard now delegates to it — **behavior-preserving** (regression re-verified).
+  - `data/analyzer/FertilizerCatalog` — static local product table (urea/DAP/SSP/MOP/SOP/
+    zinc/borax/gypsum/lime/FYM): match tokens (mirror DoseGuard's), standard **bag size**,
+    indicative **₹/kg** (subsidised MRP where one applies), `bulk` flag (manure → tonnes,
+    no bag count). `match(hay)` = first product whose token appears (list order = priority).
+  - `data/analyzer/FertilizerCalculator.plan(recs, areaAcres)` → `FertilizerPlan` of
+    `FertilizerLineItem`s (product, nutrient, perAcreKg, totalKg, bags, ₹) + total. Only
+    Fertilizer/Amendment recs that name a catalog product **and** carry a parseable dose
+    produce a line — "confirm with a lime-requirement test" / "improve drainage" are skipped
+    (nothing costless/non-purchasable shows). `domain/model/FertilizerPlan` (plain data class,
+    derived/transient — NOT in the serialized SoilResult blob).
+  - Result screen: **"Fertilizer plan · estimated cost"** card after Recommendations —
+    a **plot-area stepper** (± 0.5 acre; whole plan rescales live), per-input rows
+    (qty · ≈ bags · per-acre rate · ₹) with a running **estimated total**, and an
+    indicative-prices caveat. `ResultViewModel` gains `areaAcres`+`plan` state, computes on
+    load (default 1 acre), `setArea()` recomputes. `FertilizerCalculatorTest` (10 cases).
+  - **Verified here**: 32-case Node port (calculator numbers + DoseGuard ceiling-math
+    regression) all pass. Can't compile (no Gradle) — **needs a Studio build.** Plot-area
+    prefill (use the tagged plot's `areaAcres` as the default) + live prices/ROI deferred to D.
+- **Phase B · Crop-calendar stage-aware advice — DONE (app; logic verified via Node).**
+  Advice now varies by crop growth stage (sowing vs tillering vs flowering vs maturity).
+  - `domain/model/CropStage` — 4 canonical ordered stages (`Sowing/Vegetative/Reproductive/
+    Maturity`) + `CropStageInfo` (crop-specific name, day window, summary, actions).
+  - `data/analyzer/CropCalendar` (pure/data-only) — per-crop calendars for all 8 crops
+    (wheat/rice/maize/cotton/sugarcane/vegetables/pulses + generic for None): crop-specific
+    stage **names** (Wheat Vegetative = "Tillering", Cotton = "Squaring"), timing windows,
+    what's-happening, and 2 stage actions each (nutrient timing · irrigation · key op).
+    `stages(crop)`, `info(crop,stage)`, `stageForDaysAfterSowing(crop,das)` (day thresholds
+    per crop; `<` edges so day==boundary advances). Conservative, widely-accepted agronomy.
+  - `RecommendationEngine.recommend(params, crop, stage: CropStage? = null)` — **the "feed
+    stage into RecommendationEngine" the roadmap asked for.** Adds a stage-specific nitrogen
+    **timing** clause to the N rec's reason (basal at sowing · top-dress at vegetative · hold
+    at flowering · none at maturity). **Amounts never change** (still pass DoseGuard) — only
+    timing. Default `null` = today's behavior; only caller (`SoilResultAssembler`, 2-arg)
+    unchanged. Scan-time stage *capture* not wired yet (see below).
+  - Result screen: **"Crop calendar · what to do now"** card after the fertilizer plan —
+    FlowRow of stage FilterChips (crop's stage names; tap-again clears), then the selected
+    stage's window + summary + bulleted actions; additive (doesn't touch Gemini's enriched
+    recs). `ResultViewModel` gains `stage: CropStage?` state + `setStage()` (transient UI
+    state, like the plot-area stepper — no schema/migration).
+  - Tests: `CropCalendarTest` (every crop has 4 ordered stages w/ actions; DAS→stage
+    boundaries for wheat+sugarcane; negative→null) + `RecommendationEngineStageTest` (stage
+    tunes N timing, dose unchanged; null = no stage clause). **Verified here**: 62-case Node
+    port (boundary math for all crops + stage-note keywords) all pass. **Needs a Studio build.**
+    *Follow-up:* capture stage at scan time (sowing-date picker → `stageForDaysAfterSowing`,
+    or a stage chip) so the offline engine path is stage-aware on generation, not just the card.
+- **Phase B · Full Hindi externalization — BATCH 1 DONE (app; logic verified).** This is an
+  L-effort, multi-batch task; done in verifiable slices (can't build/aapt here, so each batch
+  is bounded to keep XML/format-arg errors catchable). **Batch 1 = the reusable i18n foundation
+  + the offline advice engine.**
+  - `util/StringProvider` (interface + `AndroidStringProvider @Inject(@ApplicationContext)`,
+    Hilt-bound in `AnalyzerModule`). Resolves resources in the **in-app** language from non-UI
+    classes by wrapping the app context via `LocaleHelper.wrap` **on each call** — because the
+    app context is never locale-wrapped (only the Activity is), so a plain `appContext.getString`
+    would give the *system* locale, not the Settings choice. Key gotcha, documented in the file.
+  - `RecommendationEngine` (stays an `object`) now takes `strings: StringProvider`; every
+    farmer-facing string (titles/doses/reasons/urea-by-crop/stage notes/level words) → resources.
+    `SoilResultAssembler` injects `StringProvider` and passes it. Dropped the minor `" for <crop>"`
+    clause from the N reason (it pulls in crop-name localization — that lands with the chips/
+    calendar batch). Text is generated in the app language **at scan time** (matches Gemini).
+  - Strings: **42 new keys** in `values/strings.xml` + full Hindi in `values-hi/strings.xml`
+    (positional `%1$s`/`%2$s`, `%%` for literal `%`; `Don\'t` escaped). Farmer-grade Hindi
+    (किग्रा/एकड़, किग्रा/हे॰, टन/एकड़; danda).
+  - Tests: `FakeStringProvider` (echoes chosen id+args as `#id#(args)`); `RecommendationEngineStageTest`
+    rewritten to assert **which resource** is chosen (not prose); `BaselineSoilAnalyzerTest`
+    updated to inject the fake (the no-soil scan-prompt is still a literal — a batch-2 target).
+  - **Verified here**: (1) Python XML validator — both files parse, 42 keys match across en/hi,
+    format specifiers + `%%` counts consistent, no stray `%`; (2) all 42 `R.string.*` refs resolve,
+    no dead keys; (3) 13-case Node port of the engine's *decision* logic (selection, priority
+    order, urea-by-crop, stage-note) unchanged by the refactor. **Needs a Studio build.**
+  - **Remaining batches for "full":** ~~(B2)~~ ✅ done (below); (B3) `CropCalendar` via
+    `@StringRes` on `CropStageInfo` (≈160 strings — big, Compose-resolved) + `Crop.label`/crop
+    chips; (B4) `FertilizerCalculator`/plan-card UI strings + `DoseGuard` caption/caution;
+    (B5) remaining Compose-screen literals across screens. Each follows the same StringProvider
+    (non-Compose) / `stringResource` (Compose) pattern established here.
+- **Phase B · Full Hindi externalization — BATCH 2 DONE (app; verified).** Externalized the
+  **result-screen headline + all per-parameter notes** in `SoilResultAssembler` (already had
+  `StringProvider` injected in B1) so the text right next to the recommendations is Hindi too
+  (no more half-translated result screen). Covered: headline bands + no-soil line + `%1$s · watch
+  %2$s` issue line, `paramShortName` (10 short param names for the "watch …" list), all `noteFor`
+  branches (organic carbon/matter, moisture, CEC, pH, salinity), shared `nutrientNote` (N/P/K,
+  name via `nutrient_name_*`), `textureNote` (5 texture classes), and the "Run a soil scan"
+  fallback rec (`rec_scan_*`). **48 new keys** in `values/` + full Hindi in `values-hi/`
+  (positional args; farmer Hindi — रेतीली दोमट, पोषक-धारण क्षमता, अम्लीय/क्षारीय). Only bare
+  **unit symbols** (kg/ha, cmol/kg, dS/m, %) stay literal — not translatable. Tests: new
+  `SoilResultAssemblerTest` (no-soil headline/rec, low-N note names the nutrient + headline flags
+  it, acidic-pH + sandy-texture note resources) via the fake; `BaselineSoilAnalyzerTest` scan-prompt
+  assertion made structural. **Verified here**: Python validator across BOTH batches — **90 keys**
+  now, all match en/hi, format specifiers consistent, no stray `%`, all 90 `R.string.*` resolve,
+  no dead keys. **Needs a Studio build.** (`ParamKey.display` full labels on the param rows are
+  still English — those live in Compose; folded into B3/B5.)
+- **Phase B · Full Hindi externalization — BATCH 3 DONE (app; verified).** The **crop-calendar
+  card** (the other rich advice block on the result screen) is now fully Hindi — the biggest
+  string set.
+  - `CropStageInfo` now holds **resource ids** (`@StringRes nameRes/windowRes/summaryRes`,
+    `@ArrayRes actionsRes`) instead of literals; the `CropCalendarCard` resolves them via
+    `stringResource`/`stringArrayResource` (Compose-idiomatic — no `StringProvider` needed).
+  - **Generated from one source of truth**: `scripts/gen_calendar.py` holds the en+hi calendar
+    data and emits BOTH `res/values/calendar_strings.xml`, `res/values-hi/calendar_strings.xml`,
+    AND `CropCalendar.kt` (the crop→stage→R-id mapping + boundary math) — so keys and refs line up
+    by construction. **96 strings + 32 `<string-array>`s** per language (8 crops × 4 stages ×
+    name/window/summary + a 2-item actions array). Windows rendered as "X–Y दिन" in Hindi. Edit the
+    generator, not the generated files. Boundary math unchanged.
+  - Also localized: **crop names** (`crop_name_*`, 8) + a Compose `cropNameRes` helper, used in the
+    stage prompt (`stage_prompt`/`stage_prompt_generic`), plus the card's `stage_hint`/`stage_disclaimer`.
+    (Other `crop.label` sites — Scan/Trends/History/Plots chips, exports, Gemini prompt — still English:
+    Gemini stays English by design; the rest is B5. `ParamKey.display` param-row labels also B5.)
+  - `CropCalendarTest` updated to assert res ids (non-zero; wheat/cotton Vegetative → their own
+    `cal_*_name`) — boundary tests unchanged.
+  - **Verified here**: extended Python validator over ALL value files — calendar en/hi string +
+    string-array parity, **array item-counts match**, format-arg parity, and **every `R.string`
+    (108) + `R.array` (32) ref in CropCalendar/ResultScreen/tests resolves**, no dead keys. Grand
+    total now ~**220 localized keys + 32 arrays**. **Needs a Studio build.**
+  - **Remaining**: ~~B4~~ ✅ (below); B5 remaining Compose literals (result SectionHeaders,
+    status/level words, `ParamKey.display` rows, other-screen crop chips, export text) +
+    Marathi/Punjabi/Telugu once the set stabilizes.
+- **Phase B · Full Hindi externalization — BATCH 4 DONE (app; verified).** Localized the
+  **fertilizer subsystem + `DoseGuard` safety text**.
+  - `FertilizerCatalog.Product` display/nutrient → `@StringRes` ids; `FertilizerLineItem` carries
+    `productRes`/`nutrientRes` (dropped `FertilizerPlan.priceNote` — now rendered in the card);
+    the plan card resolves product/nutrient via `stringResource` and localizes its own labels
+    (Plot area, Estimated total, price note, ± area content-descriptions) + **units** (`unit_kg`/
+    `unit_tonnes`, `fert_bags`/`fert_rate`, and a **`unit_acre` `<plurals>`** for acre/acres).
+  - `DoseGuard`: `Product.safe` strings + the ⚠ caution → `@StringRes` (`dose_safe_*`, `dose_caution`,
+    `dose_safe_generic`); `sanitize(recs, strings)` now takes a `StringProvider` — callers
+    `SoilResultAssembler` (had it) + `SoilAdvisor` (now injects it). **Detection logic unchanged**
+    (still the real ceiling/parse math).
+  - **~40 strings + 1 plural** added (en + hi). Tests: `FertilizerCalculatorTest` asserts product
+    res ids; `DoseGuardTest` rewritten to token assertions via the fake (detection cases intact).
+  - **Verified here**: validator now also parses `<plurals>` — string+plural en/hi parity, `%2$d`
+    arg parity, no stray `%`, all `R.string`/`R.plurals` refs in the changed files resolve. Running
+    total **269 en strings + 1 plural (+32 arrays)**. **Needs a Studio build.**
+  - **Remaining**: ~~B5~~ ✅ (below) for the result screen; then other-screen crop chips +
+    export text; then `values-mr/pa/te`.
+- **Phase B · Full Hindi externalization — BATCH 5 DONE → RESULT SCREEN 100% HINDI (app; verified).**
+  Externalized every remaining Compose literal on `ResultScreen`: `SectionHeader`s (soil readings /
+  leaf check / recommendations / fertilizer plan / crop calendar / spectrum / how-to-read / typical
+  soil), the **`ParamKey.display` param-row labels** (new `param_name_*` × 10 + `paramNameRes` helper,
+  also used by `baselineDisplay`), the **status chips** (`status_low/fair/good/high`; `levelWord` now
+  `@Composable`), ShareMenu items + content-descriptions, "How to read this" body, the disclaimer
+  (`result_disclaimer` with the localized crop name), the **TTS speech** (`resultSpeech(r, ctx)` via
+  `ctx.getString`; headline/recs already localized), the regional-baseline card (+ a **`baseline_ref`
+  `<plurals>`** for scan/scans), score "of 100", "Result"/"Done"/not-found, share chooser title.
+  **~34 strings + 1 plural** (en + hi). Now the whole result flow — score, headline, soil-reading
+  notes, recommendations, fertilizer plan, crop calendar, baseline, how-to-read, disclaimer — is Hindi.
+  **Verified here**: full validator over ALL value files — **307 en strings / 2 plurals / 32 arrays**,
+  en/hi parity, format-arg + plural parity, no stray `%`, and **every** `R.string` (289) / `R.array`
+  (32) / `R.plurals` (2) ref in the whole `main`+`test` tree resolves. Grep confirms no `.display`/
+  `.label`/hardcoded `Text("…")` left in ResultScreen (only symbols: •, —, separators). **Needs a
+  Studio build.**
+  - **Remaining for "full app"**: other screens' literals (Home/Login/Settings/Connect/Device/
+    Calibrate/Scan/Camera/History/Trends/Plots/FieldInfo/Health/Manual/Contact — crop chips there use
+    `crop.label`; add a shared `cropNameRes`), `ReportExporter` PDF/CSV + SMS text (non-Compose →
+    `StringProvider`), `GeminiClient` prompt stays English by design. Then `values-mr/pa/te`.
+- **Phase B · Onboarding + guided first scan — DONE (app; strings/refs verified).** First-run
+  walkthrough + a Home nudge into the first scan.
+  - **Flag**: `SettingsRepository.onboardingComplete` (DataStore `onboarding_done`, device-level,
+    survives sign-out) + `setOnboardingComplete`.
+  - **Routing**: `StartDestination` gains `Onboarding`; `SplashViewModel` routes to it first-run
+    (`!onboardingComplete` → Onboarding, else signed-in→Home / else Login). `Routes.ONBOARDING` +
+    NavHost entry + `AppNavigator.toOnboardingReplacingSplash` / `toLoginReplacingOnboarding` /
+    `toHomeReplacingOnboarding` (popUpTo clears it from the back stack).
+  - **Screen**: `ui/screens/onboarding/OnboardingScreen` — a `HorizontalPager` (Compose Foundation,
+    BOM 2024.12.01 = 1.7.6, stable/no opt-in) of **5 localized slides** (welcome → connect →
+    calibrate → scan → results, tied to the real flow), page dots, Skip (marks done) + Next +
+    Get started. `OnboardingViewModel.finish{}` sets the flag then hands back the session dest.
+  - **Guided first scan**: `HomeViewModel` now also combines `ResultsRepository.observeAll()` →
+    `hasResults`; Home shows a **"Ready for your first scan?"** card (→ `toConnect`) only until the
+    grower has ≥1 result (`hasResults` defaults true so it never flashes pre-load).
+  - **15 new strings** (en + hi) — onboarding ships Hindi from day one. **Verified here**: en/hi
+    parity + all **304** `R.string` refs in the tree resolve; theme tokens + pager API confirmed
+    present. **Needs a Studio build.** (Rest of Home/other-screen literals still English — i18n B6.)
+- **Phase B · Full Hindi B6 (part 1) — scan-journey screens DONE (app; verified).** Externalized
+  the **entire guided scan journey**: `ConnectScreen`, `CalibrateScreen`, `AnalyzingScreen`,
+  `ScanScreen` — titles, buttons, step guides, dialogs, field labels/placeholders, error/empty
+  states, the crop chips (now via a shared `util/cropNameRes` helper that also **dedups** the
+  private one in `ResultScreen`). ~**45 new strings** (en + hi), incl. shared `action_try_again`/
+  `action_cancel` and a positional `scan_wavelength` ("%1$d of %2$d" → Hindi "%2$d में से %1$d").
+  **Verified here**: en/hi parity, format-arg parity (incl. the reorder), no stray `%`, all **352**
+  `R.string` refs in `main` resolve; grep confirms no hardcoded `Text("…")` left in the 4 screens.
+  **Needs a Studio build.**
+  - **B6 remaining screens**: ~~Home · Settings · Device~~ ✅ (part 2); ~~Manual~~ ✅ (part 3, below);
+    History, Trends, Plots, FieldInfo, Health, Camera, Auth, Contact; plus `ReportExporter`
+    (PDF/CSV/SMS) via `StringProvider`. Then `values-mr/pa/te`.
+- **Phase B · Full Hindi B6 (part 2) — Home · Settings · Device DONE (app; verified).** The hub +
+  settings + device detail now Hindi.
+  - **Home**: `HomeViewModel` injects `StringProvider` for the greeting/subtitle (`home_greeting_named`
+    "%1$s", `home_guest_session`); `HomeScreen` — device card (connected/battery `%1$d%%`/none/live),
+    section headers, all action cards. Reused pre-existing `home_greeting`/`home_new_scan`/
+    `home_ai_camera`/`home_field_info`.
+  - **Settings**: title, Language/Display/Help/Privacy/Account sections, sunlight+text-size chips,
+    policy+retention (`settings_policy_version`/`settings_retention_days`), export/delete/local-note,
+    delete dialog, sign-out. Language endonyms "English"/"हिन्दी" kept literal; "System" localized.
+  - **Device**: the tricky one — its non-Compose status extension fns (`batteryText`/`batteryChip`/
+    `calText`/`calChip`/`friendlyAge`) made **`@Composable`** so they resolve via `stringResource`
+    (battery/temp/calibration chips + "%1$d min ago" ages + `dev_battery_text` "%1$d%%…%2$s V").
+    Value-row labels, section headers, disconnected state. Reused `device_calibrate`/`device_scan`/
+    `status_low`/`status_good`/`home_device_none_title`/`connect_action`.
+  - **~90 new strings** (en + hi). **Verified here**: en/hi parity, format-arg parity (incl. the
+    `%1$d%%`/`%2$s` battery line), no stray `%`, **all 432** `R.string` refs resolve, no leftover
+    `Text("…")` in the 3 screens (only PHYTOSPEX/—/unit symbols kept). **Needs a Studio build.**
+- **Phase B · Full Hindi B6 (part 3) — Manual DONE (app; verified).** The 15-section how-to
+  accordion (the biggest prose surface). **Generated from one en+hi source** —
+  `scripts/gen_manual.py` (like the calendar) emits `res/values{,-hi}/manual_strings.xml` +
+  `ManualScreen.kt` (the `manualSections()` list referencing `R.string.man_*`), so keys and refs
+  can't drift. Each section = `man_<id>_title` + `man_<id>_bN` items (ManualText / NumberedStep).
+  **78 strings ×2** (full farmer Hindi). Reuses `manual_title` for the screen title. Rephrased
+  "battery %" → "battery percentage" to avoid a bare `%` (a no-arg string can't use `%%`).
+  **Verified here**: en/hi parity, no stray `%`, **all 510** app `R.string` refs resolve, no dead
+  keys, generated Kotlin comment/paren/brace-balanced. **Needs a Studio build.**
+  - **B6 still remaining**: History, Trends, Plots, FieldInfo, Health, Camera, Auth, Contact +
+    `ReportExporter`; then `values-mr/pa/te`.
+- **Phase C · Signed OTA updates — DONE (firmware + portal + mock + signing tool; scheme &
+  server fully verified here, firmware needs a board to flash-verify).** THE distribution gate.
+  - **Scheme**: **ECDSA P-256 over SHA-256(image)**, DER sig, base64 — supported by both Node
+    and ESP32 mbedTLS. Public key committed (safe); private key = offline release secret.
+  - **Signing tool** `scripts/sign_firmware.js` (sign/verify/keygen, stdlib-only) → a manifest
+    `{version, hwRev, channel, size, sha256, sig, …}`.
+  - **Portal** `portal/firmware.js` (`registerFirmwareRoutes`, wired in `server.js`; `db.firmware[]`
+    + `firmwareDir`): `POST /api/v1/firmware` (staff **admin**, verifies sha+sig before storing —
+    only serves validly-signed images), `GET /api/v1/firmware/latest?hwRev&channel&current` (semver
+    gate → available/up_to_date/no_build), `GET /api/v1/firmware/:version/image`, `GET /api/v1/firmware`.
+  - **Firmware**: `include/Ota.h`+`src/Ota.cpp` — streaming `begin/write/finish` (mbedTLS SHA-256 +
+    `mbedtls_pk_verify` over the hash, `Update.h` to the OTA partition; version gate `OTA_ALLOW_DOWNGRADE=0`),
+    boot-confirm/rollback (`pendingVerify`/`confirmHealthy` via `esp_ota_ops`). `ApiServer`:
+    `POST /api/ota` (streaming, MB-safe — feeds `Ota`, not `gBodyBuf`; per-request abort guard;
+    deferred `ESP.restart()` in `loop()`), `GET /api/ota/status`; scan/cal now refuse while updating.
+    `config.h`: `OTA_ENABLED`, `OTA_PUBLIC_KEY_PEM`. `main` confirms a fresh image healthy after the
+    optical self-test. Default partition table (app0/app1) is already OTA-capable.
+    *Caveat:* automatic rollback needs the bootloader rollback sdkconfig / secure boot (later Phase-C
+    items) — `confirmHealthy` is a safe no-op without it; the verify+flash+reboot works regardless.
+  - **Mock** `firmware/mock` `POST /api/ota` + `GET /api/ota/status` run the **identical** verify.
+  - **Verified here (all pass)**: (1) scheme round-trip (valid ✓ / tampered ✗ / wrong-key ✗);
+    (2) tool→portal (committed pub accepts tool-signed manifest, rejects tamper; semver);
+    (3) portal integration on a scratch store (publish → latest gate → image sha-match → bad-sig 400
+    → 401 unauth); (4) mock OTA (valid applies + bumps version, not_newer/bad_signature refused);
+    (5) **full relay E2E**: portal serves → download → relay to device → device applies 0.1.0→0.2.0.
+  - **App follow-up (not built here)**: `FirmwareUpdateRepository` (check `fleet`/portal manifest vs
+    `/api/info` version over internet, download, relay to device `/api/ota`) + a Device-Health
+    "Update available" UI. Contract is proven by the mock.
+  - **Remaining Phase C**: ~~BLE pairing/provisioning~~ ✅ · ~~secure boot + flash encryption~~ ~
+    documented (below) · power mgmt (deep sleep/battery) · on-device event/error log · EOL mfg test.
+- **Phase C · BLE provisioning — DONE (firmware + app parser; parser verified).** Frictionless
+  first-connect: the unit advertises a BLE GATT service (advertised **name = AP SSID**) with an
+  **identity** char (plaintext JSON: serial/model/hwRev/fw/apSsid) + an **AP-passphrase** char that
+  requires an **encrypted/bonded** link; the app reads both over BLE and joins the device WiFi with
+  no QR-label scan or password typing. Firmware: `include/BleProvisioning.h` + `src/BleProvisioning.cpp`
+  (built-in Bluedroid BLE, "just works" bonding, `ESP_GATT_PERM_READ_ENCRYPTED` on the passphrase),
+  UUIDs in `config.h` (svc `6e40fe00-…`, info `…01`, pass `…02`), started from `main` setup with an
+  ArduinoJson identity payload. App: `data/device/BleProvisioning.kt` — `parseIdentity(json)` → `BleIdentity`,
+  `pairing(id, pass)` → the existing `DevicePairing` (plugs into `DeviceRepository.connect`/`WifiConnector`).
+  **Verified here**: Node port — the firmware identity JSON round-trips, missing-apSsid/malformed → null,
+  and hwRev agrees with the OTA hwRev; UUIDs match firmware↔app (grep-checked). Partition table bumped
+  to `min_spiffs.csv` so WiFi+BLE(Bluedroid)+dual-OTA fit. **Remaining app work:** the Android BLE
+  scan/connect (`BluetoothLeScanner`/`BluetoothGatt`) client — unbuildable here — feeds the verified parser.
+- **Phase C · Secure boot + flash encryption — DOCUMENTED (`docs/SECURITY_HARDENING.md`).** Not code:
+  a procedure guide for **Secure Boot v2** (RSA-3072, eFuse key digest), **Flash Encryption**
+  (AES-256-XTS, release mode), and **anti-rollback** (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` +
+  `CONFIG_APP_ANTI_ROLLBACK` + `secure_version` — the config that makes `Ota::pendingVerify/confirmHealthy`
+  actually roll back, and refuses downgrades at boot). Explains how app-level ECDSA OTA signing (done)
+  layers under hardware Secure Boot, the **PlatformIO/Arduino precompiled-bootloader caveat** (produce
+  the secured release via the ESP-IDF path), key custody (all offline/HSM), and an EOL checklist.
+  **eFuse burns are irreversible manual hardware steps — not performed here.**
+- **Phase C · On-device event/error logging — DONE (firmware + mock; ring logic verified).**
+  `EventLog` = a 24-entry ring buffer in **RTC no-init RAM** (`RTC_NOINIT_ATTR` + a magic-word
+  validity check), so it **survives a software reset / OTA reboot / crash** (cleared only on cold
+  power-up) — for boot-loop + intermittent-fault diagnosis + warranty triage. `include/EventLog.h`
+  + `src/EventLog.cpp`: `begin()` (validate/clear), `log(level,code,msg)`/`logf`, `toJson()` (copies
+  the ring under a portMUX critical section then serializes OUTSIDE it — no alloc with interrupts
+  off). `GET /api/events` → `{capacity,count,dropped,nextSeq,events[oldest→newest]}`, `level`∈
+  info/warn/error. Hooked in `main` (boot + `esp_reset_reason`, optic-not-ready, OTA confirm/rollback)
+  + `ApiServer` (scan refusal). Mock mirrors it (`/api/events` + boot/ota/optic events). **Verified
+  here**: 7-case Node port of the ring logic (5-in order; 30-into-24 → count 24, dropped 6, oldest
+  seq 6, newest 29, strictly ascending) + mock integration (boot event present; an `ota` event
+  "applied v0.1.0 → v0.2.0" appears after an update). API_CONTRACT gained a `GET /api/events` section.
+  *Remaining app work:* surface it in the Device-Health screen (Compose — unbuildable here).
+  - **Remaining Phase C**: power mgmt (deep sleep/battery) · EOL manufacturing test mode.
+- **Phase A · Per-device AP password — DONE (firmware; needs a board to flash-verify).**
+  Replaces shared `phytospex`. `config.h`: `AP_PER_DEVICE_PASSWORD=1`, `AP_KEY_SALT`
+  (build-flag secret, placeholder committed — override via `-DAP_KEY_SALT`). `Sensors`
+  derives `apPassphrase()` = base32(sha256(salt ‖ 6-byte eFuse MAC))[10] as `XXXXX-XXXXX`
+  (alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, no 0/O/1/I/L), via version-stable
+  `mbedtls_md(MBEDTLS_MD_SHA256,…)`. `ApiServer::begin(serial,ssid,passphrase)` →
+  `softAP(...passphrase...)`; `main` prints AP SSID + password + WiFi-join QR
+  (`WIFI:T:WPA;S:;P:;;`) for the label/EOL tool. Uses FULL MAC so the SSID (low 2
+  bytes) doesn't reveal the key; verified via Node port (deterministic; same-SSID
+  MACs → different keys; salt-dependent; WPA2-valid 11 chars). **App follow-up:**
+  `WifiConnector` must join with the scanned/typed per-device key (QR pairing UI),
+  not the fixed `DEVICE_AP_PASSPHRASE`.
+- **🛑 Sensor-integrity fix (CRITICAL) — DONE + verified (mock/logic).** Bug: an
+  ESP32-S3 with NO optics (no LEDs/photodiode/ADC) passed calibration and produced
+  a full fabricated soil report. Root causes: `Optic::begin()` set ready
+  unconditionally (SPI has no ACK), calibration always returned true, and the
+  analyzer mapped a blank/flat reflectance vector to confident values. Defense in
+  depth now:
+  - **App backstop** (`data/analyzer/SpectrumQuality.kt`, pure/tested): rejects
+    all-zero / flat (range<0.03) / saturated / too-few spectra. `ScanViewModel`
+    shows an honest "no optical signal" error instead of a report; analyzer treats
+    an invalid spectrum as no-soil so no path can fabricate. Tests updated to
+    realistic curves + degeneracy cases (fertile 85 > poor 58, verified by porting
+    the transfer functions to Node).
+  - **Firmware honesty**: ADS1220 **register read-back** in `begin()`/`probe()`
+    (`gReady=adcVerify()`); calibration validates white>noise-floor + white−dark
+    dynamic range across ≥`OPTIC_MIN_WORKING_CHANNELS` (else `cal.done ok:false`,
+    state stays `none`); `calState`/`reflectance` gated on `gCalValid`; scan emits
+    WS `error:"sensor"` (or `500` up front) instead of a result when the path is
+    dead; **self-test optical checks are now a live probe** (ADC read-back + LED
+    loopback delta), main loop probes every `OPTIC_PROBE_INTERVAL_MS`. Thresholds
+    in `config.h` (tune vs hardware). Can't compile here — logic written carefully.
+  - **Mock**: `NO_OPTICS=1` (or `SIM_FAULT=optics`) → self-test fail, cal ok:false,
+    scan 500 sensor. **Verified end-to-end here** (HTTP + WS): healthy path still
+    calibrates + scans a real curve (range 0.502); fault path refuses at every step.
+- **UI fix — DONE.** Result screen read-aloud (TTS) + Share buttons overlapped:
+  `PhytoTopBar` rendered the `actions` slot in a `Box` (z-stack). Changed to a
+  `Row` (spacedBy xs) in `ui/components/ScreenScaffold.kt` — fixes every screen
+  with multiple top-bar actions.
+
+## Soil parameters (current — user corrections applied)
+10 params, ALL derived from the **8-LED Vis–NIR reflectance only — NO pH/EC
+probes** (user directive): organic carbon, moisture, clay, organic matter, CEC,
+N, pH, EC/salinity, P, K. Each has a **confidence band** (bandLow/bandHigh).
+Model: `SoilParameter{key,value,unit,level,note,bandLow,bandHigh}`.
+- **Capability tags REMOVED** (user directive — no Measured/Derived/Estimate/
+  Zonal labels in UI). `Capability` enum deleted. Result screen shows value +
+  band + status chip + note only; "how to read this" note reworded (all-LED, no
+  probes). Analyzer notes no longer suggest probes.
+- Micronutrients (Zn/Fe/B/Mn/Cu) still excluded (light can't read them) — noted.
+- Device serves only the reflectance vector; the tablet does all inference.
+
+## Requested extras (done in Phase 2)
+- Dotasara Agrotech branding at login (brand lockup + byline).
+- Contact us section (`contact_*` strings are placeholders — replace with real
+  Dotasara Agrotech email/phone/website/address).
+- Manual/how-to section covering every feature the device needs.
+
+## Build notes (this machine)
+- Local JDK is 11 and there's no standalone Gradle → cannot build from this
+  shell. Android SDK present at ~/Library/Android/sdk (has 34 + 36.1, not 35).
+  Use Android Studio (bundles JDK 17 + Gradle; installs SDK 35 on first sync).
+- Gradle wrapper jar not committed; Studio or `gradle wrapper` generates it.
+- **Toolchain is pinned to a coherent set — DO NOT let a generic dependency
+  bumper touch these** (one did, and broke the build with `Unable to load class
+  com.google.devtools.ksp.gradle.KspTaskJvm`): Gradle 8.9 · AGP 8.7.3 · Kotlin
+  2.1.0 · KSP **2.1.0-1.0.29** · Hilt 2.53.1 · Room 2.6.1 · compileSdk 35.
+  **KSP's version string MUST be `<kotlin>-<ksp>` (same Kotlin prefix as `kotlin`)**
+  — a bare number like `2.3.2` doesn't exist and won't load KspTaskJvm. Kotlin and
+  KSP move in lockstep. The bad bump had also injected AGP-9-only flags
+  (`android.builtInKotlin`, `android.newDsl`, …) into gradle.properties — removed.
+
+## Open questions / to confirm later
+- Exact hotspot password policy (default `phytospex` documented; may randomize
+  per-device + show on WS2812B pattern or a label).
+- Weather/soil providers: default to Open-Meteo (no key) + a soil dataset;
+  confirm any India-specific soil-health API to prefer.
+- Portal auth scheme + real `portalBaseUrl` (owned by the WeedSpider/portal work).
+- Which crops to seed the recommendation rules for first (wheat/rice/maize/…).
+- Calibration staleness thresholds (age + temp-delta) — tune with real hardware.
+
+## Conventions
+- App package: `com.dotasara.phytospex`.
+- Keep files < 500 lines; no secrets committed; strings externalized for i18n.
+- Update this file + `ROADMAP.md` at the end of each phase.

@@ -1,0 +1,106 @@
+package com.dotasara.phytospex.domain.model
+
+import kotlinx.serialization.Serializable
+
+/** Crops the app can tailor advice for (affects nutrient targets + notes). */
+@Serializable
+enum class Crop(val label: String) {
+    None("General"),
+    Wheat("Wheat"),
+    Rice("Rice"),
+    Maize("Maize"),
+    Cotton("Cotton"),
+    Sugarcane("Sugarcane"),
+    Vegetables("Vegetables"),
+    Pulses("Pulses"),
+}
+
+/** Where a measured value sits versus the agronomic target range. */
+@Serializable
+enum class ParamLevel { Low, Marginal, Optimal, High, Unknown }
+
+/** A single soil property with its value, target level, and confidence band.
+ *  Everything is derived from the 8-LED Vis–NIR reflectance — no probes. */
+@Serializable
+data class SoilParameter(
+    val key: ParamKey,
+    val value: Float,
+    val unit: String,
+    val level: ParamLevel,
+    val note: String,
+    val bandLow: Float? = null,   // confidence band (lower)
+    val bandHigh: Float? = null,  // confidence band (upper)
+) {
+    @Serializable
+    enum class ParamKey(val display: String) {
+        OrganicCarbon("Organic carbon"),
+        Moisture("Moisture"),
+        Clay("Clay"),
+        OrganicMatter("Organic matter"),
+        Cec("CEC"),
+        Nitrogen("Nitrogen (N)"),
+        Ph("pH"),
+        Salinity("Salinity (EC)"),
+        Phosphorus("Phosphorus (P)"),
+        Potassium("Potassium (K)"),
+    }
+}
+
+@Serializable
+enum class RecommendationKind { Fertilizer, Amendment, Irrigation, Practice }
+
+/** A ranked, plain-language action for the farmer. */
+@Serializable
+data class Recommendation(
+    val kind: RecommendationKind,
+    val title: String,
+    val dose: String?,
+    val reason: String,
+    val priority: Int, // lower = more important
+)
+
+/** Optional plant/leaf photo captured for the AI camera path (Phase 5). */
+data class PlantPhoto(
+    val uri: String,
+    val capturedAtMs: Long,
+    val lat: Double? = null,
+    val lon: Double? = null,
+)
+
+/** Everything the analyzer may consume. Soil scan and photos are both optional
+ *  and can be combined. */
+data class AnalysisInput(
+    val spectrum: Spectrum? = null,
+    val photos: List<PlantPhoto> = emptyList(),
+    val crop: Crop = Crop.None,
+    val context: FieldContext? = null,
+)
+
+/** Reference context from the internet (weather/soil) — used for advice tuning. */
+data class FieldContext(
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val airTempC: Float? = null,
+    val rainfallMm24h: Float? = null,
+    val regionalSoilType: String? = null,
+)
+
+/** The finished diagnosis. */
+@Serializable
+data class SoilResult(
+    val id: String,
+    val createdAtMs: Long,
+    val score: Int,                     // 0..100 overall soil health
+    val headline: String,               // one-line verdict
+    val parameters: List<SoilParameter>,
+    val recommendations: List<Recommendation>,
+    val spectrum: Spectrum?,
+    val crop: Crop,
+    val deviceSerial: String?,
+    val leafFindings: List<String> = emptyList(),
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val plot: String? = null,           // optional field/plot label for trends
+) {
+    val hasSoil: Boolean get() = spectrum != null
+}

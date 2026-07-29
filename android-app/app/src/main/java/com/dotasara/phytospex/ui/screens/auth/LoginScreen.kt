@@ -1,0 +1,184 @@
+package com.dotasara.phytospex.ui.screens.auth
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dotasara.phytospex.R
+import com.dotasara.phytospex.presentation.AuthViewModel
+import com.dotasara.phytospex.ui.components.PrimaryButton
+import com.dotasara.phytospex.ui.components.ScreenScaffold
+import com.dotasara.phytospex.ui.components.ThinTextButton
+import com.dotasara.phytospex.ui.navigation.AppNavigator
+import com.dotasara.phytospex.ui.theme.AppTheme
+
+private const val PRIVACY_SUMMARY =
+    "Dotasara Agrotech processes your soil scans and account details to give you soil advice. " +
+        "You stay in control: export or delete your data any time from Settings → Privacy & data. " +
+        "Aggregate, anonymised soil data may help improve regional recommendations. We never sell your data."
+
+/** Auth entry, co-branded for Dotasara Agrotech. Real login / create-account
+ *  against the grower portal (AuthViewModel), with a guest option. */
+@Composable
+fun LoginScreen(
+    nav: AppNavigator,
+    vm: AuthViewModel = hiltViewModel(),
+) {
+    var signUp by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var consent by rememberSaveable { mutableStateOf(false) }
+    var showNotice by rememberSaveable { mutableStateOf(false) }
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val busy = ui.busy
+
+    val valid = email.contains("@") && password.length >= 6 && (!signUp || (name.isNotBlank() && consent))
+
+    ScreenScaffold(contentAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(24.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ic_dotasara_logo), null, Modifier.size(30.dp))
+            Text(
+                stringResource(R.string.brand_company),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = AppTheme.dimens.sm),
+            )
+        }
+
+        Spacer(Modifier.height(28.dp))
+        Icon(Icons.Rounded.Spa, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+        Spacer(Modifier.height(AppTheme.dimens.md))
+        Text(
+            if (signUp) "Create your account" else stringResource(R.string.login_title),
+            style = MaterialTheme.typography.displayMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            stringResource(R.string.login_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = AppTheme.colors.textMuted,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(AppTheme.dimens.xl))
+
+        if (signUp) {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it },
+                label = { Text("Your name") }, singleLine = true, enabled = !busy,
+                shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(AppTheme.dimens.md))
+        }
+        OutlinedTextField(
+            value = email, onValueChange = { email = it; vm.clearError() },
+            label = { Text("Email") }, singleLine = true, enabled = !busy,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(AppTheme.dimens.md))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it; vm.clearError() },
+            label = { Text("Password") }, singleLine = true, enabled = !busy,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (signUp) {
+            Spacer(Modifier.height(AppTheme.dimens.sm))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !busy)
+                Text(
+                    "I agree to how my soil data is used (you can export or delete it any time).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppTheme.colors.textMuted,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            ThinTextButton(text = "View privacy notice", onClick = { showNotice = true })
+        }
+
+        if (showNotice) {
+            AlertDialog(
+                onDismissRequest = { showNotice = false },
+                confirmButton = { TextButton(onClick = { showNotice = false }) { Text("Close") } },
+                title = { Text("Privacy notice") },
+                text = { Text(PRIVACY_SUMMARY) },
+            )
+        }
+
+        if (ui.error != null) {
+            Spacer(Modifier.height(AppTheme.dimens.sm))
+            Text(
+                ui.error!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppTheme.colors.statusBad,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Spacer(Modifier.height(AppTheme.dimens.lg))
+        PrimaryButton(
+            text = if (signUp) "Create account" else stringResource(R.string.login_button),
+            loading = busy,
+            enabled = valid,
+            onClick = {
+                if (signUp) vm.register(name, email, password, consent) { nav.toHomeReplacing() }
+                else vm.login(email, password) { nav.toHomeReplacing() }
+            },
+        )
+
+        Spacer(Modifier.height(AppTheme.dimens.sm))
+        ThinTextButton(
+            text = if (signUp) "Have an account? Log in" else "New here? Create an account",
+            onClick = { signUp = !signUp; vm.clearError() },
+        )
+        ThinTextButton(
+            text = stringResource(R.string.guest_button),
+            onClick = { vm.continueAsGuest { nav.toHomeReplacing() } },
+        )
+
+        Spacer(Modifier.height(AppTheme.dimens.xl))
+        Text(
+            stringResource(R.string.brand_byline),
+            style = MaterialTheme.typography.labelSmall,
+            color = AppTheme.colors.textMuted,
+        )
+    }
+}

@@ -1,0 +1,570 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:ns1="urn:oasis:names:tc:xliff:document:1.2">
+    <string-array name="cal_cotton_maturity_actions">
+        <item>नाइट्रोजन बंद करें।</item>
+        <item>एक-समान टिंडा खुलने के लिए सिंचाई कम करें।</item>
+    </string-array>
+    <string-array name="cal_cotton_reproductive_actions">
+        <item>टिंडा भरने के लिए पानी और पोटैशियम पर्याप्त रखें।</item>
+        <item>पानी की कमी से बचें; कमी स्पष्ट हो तभी सूक्ष्म-पोषक छिड़कें।</item>
+    </string-array>
+    <string-array name="cal_cotton_sowing_actions">
+        <item>बेसल P और K के साथ हल्की नाइट्रोजन खुराक डालें।</item>
+        <item>समान अंकुरण के लिए नमी रखें।</item>
+    </string-array>
+    <string-array name="cal_cotton_vegetative_actions">
+        <item>अभी नाइट्रोजन की टॉप-ड्रेसिंग करें।</item>
+        <item>शुरुआती रस-चूसक कीट (हरा तेला, सफेद मक्खी) पर नियंत्रण करें।</item>
+    </string-array>
+    <string-array name="cal_generic_maturity_actions">
+        <item>नाइट्रोजन बंद करें — इस चरण में यह केवल पकाई में देरी करती है।</item>
+        <item>कटाई नज़दीक आते ही सिंचाई कम करते जाएँ।</item>
+    </string-array>
+    <string-array name="cal_generic_reproductive_actions">
+        <item>अभी भारी ताज़ा नाइट्रोजन न दें; पोटैशियम पर्याप्त रखें।</item>
+        <item>फूल आने के दौरान फसल को पानी की कमी न होने दें।</item>
+    </string-array>
+    <string-array name="cal_generic_sowing_actions">
+        <item>पूरा फॉस्फोरस और पोटाश तथा कुछ नाइट्रोजन बुवाई के समय बेसल खुराक के रूप में डालें।</item>
+        <item>समान अंकुरण के लिए मिट्टी में अच्छी नमी रखें।</item>
+    </string-array>
+    <string-array name="cal_generic_vegetative_actions">
+        <item>बची हुई नाइट्रोजन (यूरिया) की टॉप-ड्रेसिंग अभी करें।</item>
+        <item>मिट्टी नम रखें और खरपतवार जल्दी नियंत्रित करें।</item>
+    </string-array>
+    <string-array name="cal_maize_maturity_actions">
+        <item>नाइट्रोजन और सिंचाई कम करते जाएँ।</item>
+        <item>कटाई से पहले भुट्टों को सूखने दें।</item>
+    </string-array>
+    <string-array name="cal_maize_reproductive_actions">
+        <item>अभी फसल को पानी की कमी न होने दें — यही उपज तय करती है।</item>
+        <item>पोटैशियम पर्याप्त रखें; ताज़ा भारी नाइट्रोजन से बचें।</item>
+    </string-array>
+    <string-array name="cal_maize_sowing_actions">
+        <item>बेसल P और K के साथ नाइट्रोजन की शुरुआती खुराक डालें।</item>
+        <item>समान उगाव के लिए बीज-क्यारी नम रखें।</item>
+    </string-array>
+    <string-array name="cal_maize_vegetative_actions">
+        <item>घुटने तक ऊँचाई पर नाइट्रोजन की टॉप-ड्रेसिंग करें।</item>
+        <item>लगातार नमी बनाए रखें और खरपतवार नियंत्रित करें।</item>
+    </string-array>
+    <string-array name="cal_pulses_maturity_actions">
+        <item>फली पकते ही सिंचाई बंद करें।</item>
+        <item>बिखरने से बचाने के लिए सही नमी पर कटाई करें।</item>
+    </string-array>
+    <string-array name="cal_pulses_reproductive_actions">
+        <item>ताज़ा नाइट्रोजन से बचें; कमी स्पष्ट हो तभी पर्ण-छिड़काव लाभकारी है।</item>
+        <item>फूल और फली भरते समय नमी पर्याप्त रखें।</item>
+    </string-array>
+    <string-array name="cal_pulses_sowing_actions">
+        <item>पूरा फॉस्फोरस और बहुत थोड़ी शुरुआती नाइट्रोजन दें — दालें अपनी नाइट्रोजन खुद बनाती हैं।</item>
+        <item>उपलब्ध हो तो बीज को राइज़ोबियम कल्चर से उपचारित करें।</item>
+    </string-array>
+    <string-array name="cal_pulses_vegetative_actions">
+        <item>नाइट्रोजन स्थिरीकरण पर निर्भर रहें — यूरिया अधिक न डालें।</item>
+        <item>अच्छी ग्रंथियों के लिए फॉस्फोरस और हल्की सिंचाई सुनिश्चित करें।</item>
+    </string-array>
+    <string-array name="cal_rice_maturity_actions">
+        <item>नाइट्रोजन बंद करें।</item>
+        <item>कटाई से लगभग 10 दिन पहले खेत का पानी निकाल दें।</item>
+    </string-array>
+    <string-array name="cal_rice_reproductive_actions">
+        <item>बाली-आरंभ की नाइट्रोजन खुराक दें; पोटैशियम दाना भरने में मदद करता है।</item>
+        <item>फूल आने पर खेत कभी न सूखने दें — यह बहुत संवेदनशील है।</item>
+    </string-array>
+    <string-array name="cal_rice_sowing_actions">
+        <item>रोपाई से पहले P और K तथा कुछ नाइट्रोजन बेसल के रूप में डालें।</item>
+        <item>पौध जमने तक 2–5 सेमी खड़ा पानी रखें।</item>
+    </string-array>
+    <string-array name="cal_rice_vegetative_actions">
+        <item>सक्रिय कल्ले फूटने पर नाइट्रोजन की टॉप-ड्रेसिंग करें।</item>
+        <item>पानी की पतली परत रखें और खेत की निराई करें।</item>
+    </string-array>
+    <string-array name="cal_sugarcane_maturity_actions">
+        <item>नाइट्रोजन रोक दें।</item>
+        <item>शर्करा बढ़ाने के लिए कटाई से पहले सिंचाई कम करें।</item>
+    </string-array>
+    <string-array name="cal_sugarcane_reproductive_actions">
+        <item>पूरी सिंचाई और पर्याप्त पोटाश सुनिश्चित करें।</item>
+        <item>गिरने से बचाने के लिए गन्नों को सहारा दें या बाँधें।</item>
+    </string-array>
+    <string-array name="cal_sugarcane_sowing_actions">
+        <item>बेसल P और K के साथ कुछ नाइट्रोजन डालें।</item>
+        <item>अच्छे अंकुरण के लिए खेत नम रखें।</item>
+    </string-array>
+    <string-array name="cal_sugarcane_vegetative_actions">
+        <item>नाइट्रोजन की टॉप-ड्रेसिंग करें और कतारों पर मिट्टी चढ़ाएँ।</item>
+        <item>कतारों के बीच निराई करें और नमी बनाए रखें।</item>
+    </string-array>
+    <string-array name="cal_vegetables_maturity_actions">
+        <item>चक्र के अंत में नाइट्रोजन कम करें।</item>
+        <item>तुड़ाई अवधि भर स्थिर नमी बनाए रखें।</item>
+    </string-array>
+    <string-array name="cal_vegetables_reproductive_actions">
+        <item>फल गुणवत्ता के लिए पोटैशियम और कैल्शियम दें।</item>
+        <item>एक-समान सिंचाई करें — नमी में उतार-चढ़ाव से फल फटते हैं और ब्लॉसम-एंड रॉट होता है।</item>
+    </string-array>
+    <string-array name="cal_vegetables_sowing_actions">
+        <item>बेसल P और K के साथ हल्की नाइट्रोजन खुराक डालें।</item>
+        <item>स्वस्थ पौध को नम मिट्टी में रोपें।</item>
+    </string-array>
+    <string-array name="cal_vegetables_vegetative_actions">
+        <item>एक बड़ी खुराक के बजाय नाइट्रोजन थोड़ा-थोड़ा बार-बार दें।</item>
+        <item>वृद्धि रुकने से बचाने के लिए नमी स्थिर रखें।</item>
+    </string-array>
+    <string-array name="cal_wheat_maturity_actions">
+        <item>अब और नाइट्रोजन न डालें।</item>
+        <item>दाना भरते समय हल्की सिंचाई दें, फिर कटाई के लिए खेत सूखने दें।</item>
+    </string-array>
+    <string-array name="cal_wheat_reproductive_actions">
+        <item>भारी नाइट्रोजन रोकें; गाँठ, बूटिंग और फूल पर सिंचाई सुनिश्चित करें।</item>
+        <item>पीले/भूरे रतुआ की निगरानी करें और जल्दी उपचार करें।</item>
+    </string-array>
+    <string-array name="cal_wheat_sowing_actions">
+        <item>पूरा P (DAP/SSP) और K तथा लगभग आधी नाइट्रोजन बेसल के रूप में डालें।</item>
+        <item>क्राउन-रूट आरंभ (~21 दिन) पर पहली सिंचाई मौसम की सबसे अहम होती है।</item>
+    </string-array>
+    <string-array name="cal_wheat_vegetative_actions">
+        <item>बची हुई यूरिया की टॉप-ड्रेसिंग अभी करें, अच्छा हो CRI सिंचाई के साथ।</item>
+        <item>खरपतवार जल्दी हटाएँ ताकि वे फसल की नाइट्रोजन न छीनें।</item>
+    </string-array>
+    <plurals name="baseline_ref">
+        <item quantity="one">आस-पास के %1$d PHYTOSPEX स्कैन से संदर्भ — यह आपके नमूने का माप नहीं है।</item>
+        <item quantity="other">आस-पास के %1$d PHYTOSPEX स्कैन से संदर्भ — यह आपके नमूने का माप नहीं है।</item>
+    </plurals>
+    <plurals name="unit_acre">
+        <item quantity="one">%1$s एकड़</item>
+        <item quantity="other">%1$s एकड़</item>
+    </plurals>
+    <string msgid="5976598919945601918" name="abc_action_bar_home_description">"होम पेज पर जाएं"</string>
+    <string msgid="8388173803310557296" name="abc_action_bar_up_description">"वापस जाएं"</string>
+    <string msgid="3937310113216875497" name="abc_action_menu_overflow_description">"ज़्यादा विकल्प"</string>
+    <string msgid="4692188335987374352" name="abc_action_mode_done">"हो गया"</string>
+    <string msgid="1189761859438369441" name="abc_activity_chooser_view_see_all">"सभी देखें"</string>
+    <string msgid="2165779757652331008" name="abc_activitychooserview_choose_application">"कोई ऐप्लिकेशन चुनें"</string>
+    <string msgid="4215997306490295099" name="abc_capital_off">"बंद"</string>
+    <string msgid="884982626291842264" name="abc_capital_on">"चालू"</string>
+    <string msgid="8833365367933412986" name="abc_menu_alt_shortcut_label">"Alt+"</string>
+    <string msgid="2223301931652355242" name="abc_menu_ctrl_shortcut_label">"Ctrl+"</string>
+    <string msgid="838001238306846836" name="abc_menu_delete_shortcut_label">"delete"</string>
+    <string msgid="7986526966204849475" name="abc_menu_enter_shortcut_label">"enter"</string>
+    <string msgid="375214403600139847" name="abc_menu_function_shortcut_label">"Function+"</string>
+    <string msgid="4192209724446364286" name="abc_menu_meta_shortcut_label">"Meta+"</string>
+    <string msgid="4741552369836443843" name="abc_menu_shift_shortcut_label">"Shift+"</string>
+    <string msgid="5473865519181928982" name="abc_menu_space_shortcut_label">"space"</string>
+    <string msgid="6180552449598693998" name="abc_menu_sym_shortcut_label">"Sym+"</string>
+    <string msgid="5520303668377388990" name="abc_prepend_shortcut_label">"Menu+"</string>
+    <string msgid="7208076849092622260" name="abc_search_hint">"खोजें…"</string>
+    <string msgid="3741173234950517107" name="abc_searchview_description_clear">"क्‍वेरी हटाएं"</string>
+    <string msgid="693312494995508443" name="abc_searchview_description_query">"सर्च क्वेरी"</string>
+    <string msgid="3417662926640357176" name="abc_searchview_description_search">"खोजें"</string>
+    <string msgid="1486535517437947103" name="abc_searchview_description_submit">"क्वेरी सबमिट करें"</string>
+    <string msgid="2293578557972875415" name="abc_searchview_description_voice">"बोलकर खोजें"</string>
+    <string msgid="8875138169939072951" name="abc_shareactionprovider_share_with">"इससे शेयर करें:"</string>
+    <string msgid="9055268688411532828" name="abc_shareactionprovider_share_with_application">"<ns1:g id="APPLICATION_NAME">%s</ns1:g> से शेयर करें"</string>
+    <string msgid="1656852541809559762" name="abc_toolbar_collapse_description">"छोटा करें"</string>
+    <string name="action_continue">जारी रखें</string>
+    <string name="action_done">हो गया</string>
+    <string name="action_retry">पुनः प्रयास</string>
+    <string name="action_save">सहेजें</string>
+    <string name="action_share">साझा करें</string>
+    <string name="app_tagline">मिट्टी को समझें।</string>
+    <string name="brand_byline">डोटासरा एग्रोटेक का उत्पाद</string>
+    <string name="brand_copyright">© डोटासरा एग्रोटेक</string>
+    <string name="cal_cotton_maturity_name">टिंडा खुलना</string>
+    <string name="cal_cotton_maturity_summary">टिंडा खुलना और परिपक्वता।</string>
+    <string name="cal_cotton_maturity_window">110–160 दिन</string>
+    <string name="cal_cotton_reproductive_name">फूल–टिंडा</string>
+    <string name="cal_cotton_reproductive_summary">फूल और टिंडा विकास — सबसे अधिक माँग।</string>
+    <string name="cal_cotton_reproductive_window">60–110 दिन</string>
+    <string name="cal_cotton_sowing_name">बुवाई</string>
+    <string name="cal_cotton_sowing_summary">अंकुरण और पौध अवस्था।</string>
+    <string name="cal_cotton_sowing_window">0–30 दिन</string>
+    <string name="cal_cotton_vegetative_name">स्क्वेयरिंग</string>
+    <string name="cal_cotton_vegetative_summary">वानस्पतिक वृद्धि और स्क्वेयर बनना।</string>
+    <string name="cal_cotton_vegetative_window">30–60 दिन</string>
+    <string name="cal_generic_maturity_name">परिपक्वता</string>
+    <string name="cal_generic_maturity_summary">दाना/फल भरना और पकना।</string>
+    <string name="cal_generic_maturity_window">75+ दिन</string>
+    <string name="cal_generic_reproductive_name">फूल अवस्था</string>
+    <string name="cal_generic_reproductive_summary">फूल और फल बनना — नमी के प्रति सबसे संवेदनशील चरण।</string>
+    <string name="cal_generic_reproductive_window">45–75 दिन</string>
+    <string name="cal_generic_sowing_name">भूमि तैयारी और बुवाई</string>
+    <string name="cal_generic_sowing_summary">बीज-क्यारी और शुरुआती जड़ स्थापना।</string>
+    <string name="cal_generic_sowing_window">बुवाई के 0–20 दिन बाद</string>
+    <string name="cal_generic_vegetative_name">वानस्पतिक वृद्धि</string>
+    <string name="cal_generic_vegetative_summary">पत्तियाँ और जड़ें बढ़ती हैं — नाइट्रोजन की सबसे अधिक माँग।</string>
+    <string name="cal_generic_vegetative_window">20–45 दिन</string>
+    <string name="cal_maize_maturity_name">दाना भरना</string>
+    <string name="cal_maize_maturity_summary">दाना भरने से परिपक्वता तक।</string>
+    <string name="cal_maize_maturity_window">70–100 दिन</string>
+    <string name="cal_maize_reproductive_name">नर-मंजरी–सिल्किंग</string>
+    <string name="cal_maize_reproductive_summary">नर-मंजरी और सिल्किंग — नमी के प्रति सबसे संवेदनशील।</string>
+    <string name="cal_maize_reproductive_window">45–70 दिन</string>
+    <string name="cal_maize_sowing_name">बुवाई</string>
+    <string name="cal_maize_sowing_summary">अंकुरण और शुरुआती वृद्धि।</string>
+    <string name="cal_maize_sowing_window">0–20 दिन</string>
+    <string name="cal_maize_vegetative_name">घुटने तक ऊँचाई</string>
+    <string name="cal_maize_vegetative_summary">तेज़ वानस्पतिक वृद्धि (घुटने तक, V6–V8)।</string>
+    <string name="cal_maize_vegetative_window">20–45 दिन</string>
+    <string name="cal_pulses_maturity_name">परिपक्वता</string>
+    <string name="cal_pulses_maturity_summary">फली पकना और सूखना।</string>
+    <string name="cal_pulses_maturity_window">70–100 दिन</string>
+    <string name="cal_pulses_reproductive_name">फूल–फली अवस्था</string>
+    <string name="cal_pulses_reproductive_summary">फूल आना और फली भरना।</string>
+    <string name="cal_pulses_reproductive_window">40–70 दिन</string>
+    <string name="cal_pulses_sowing_name">बुवाई</string>
+    <string name="cal_pulses_sowing_summary">अंकुरण और ग्रंथि बनना शुरू।</string>
+    <string name="cal_pulses_sowing_window">0–20 दिन</string>
+    <string name="cal_pulses_vegetative_name">वानस्पतिक</string>
+    <string name="cal_pulses_vegetative_summary">शाखाएँ बनना; जड़-ग्रंथियाँ नाइट्रोजन स्थिर करती हैं।</string>
+    <string name="cal_pulses_vegetative_window">20–40 दिन</string>
+    <string name="cal_rice_maturity_name">पकना</string>
+    <string name="cal_rice_maturity_summary">दाना भरने से पकने तक।</string>
+    <string name="cal_rice_maturity_window">75–110 दिन</string>
+    <string name="cal_rice_reproductive_name">बाली–फूल अवस्था</string>
+    <string name="cal_rice_reproductive_summary">बाली बनने से फूल आने तक।</string>
+    <string name="cal_rice_reproductive_window">45–75 दिन</string>
+    <string name="cal_rice_sowing_name">रोपाई</string>
+    <string name="cal_rice_sowing_summary">रोपाई और जड़ पकड़ना।</string>
+    <string name="cal_rice_sowing_window">0–20 दिन</string>
+    <string name="cal_rice_vegetative_name">कल्ले फूटना</string>
+    <string name="cal_rice_vegetative_summary">सक्रिय कल्ले फूटना — नाइट्रोजन की सबसे अधिक माँग।</string>
+    <string name="cal_rice_vegetative_window">20–45 दिन</string>
+    <string name="cal_sugarcane_maturity_name">पकना</string>
+    <string name="cal_sugarcane_maturity_summary">पकना और शर्करा जमा होना।</string>
+    <string name="cal_sugarcane_maturity_window">270–360 दिन</string>
+    <string name="cal_sugarcane_reproductive_name">मुख्य वृद्धि</string>
+    <string name="cal_sugarcane_reproductive_summary">मुख्य वृद्धि — नाइट्रोजन, पोटाश और पानी की सबसे अधिक माँग।</string>
+    <string name="cal_sugarcane_reproductive_window">120–270 दिन</string>
+    <string name="cal_sugarcane_sowing_name">रोपाई</string>
+    <string name="cal_sugarcane_sowing_summary">अंकुरण और स्थापना।</string>
+    <string name="cal_sugarcane_sowing_window">0–45 दिन</string>
+    <string name="cal_sugarcane_vegetative_name">कल्ले फूटना</string>
+    <string name="cal_sugarcane_vegetative_summary">कल्ले फूटना और शुरुआती वृद्धि।</string>
+    <string name="cal_sugarcane_vegetative_window">45–120 दिन</string>
+    <string name="cal_vegetables_maturity_name">कटाई</string>
+    <string name="cal_vegetables_maturity_summary">फल आना और बार-बार तुड़ाई।</string>
+    <string name="cal_vegetables_maturity_window">70+ दिन</string>
+    <string name="cal_vegetables_reproductive_name">फूल–फल अवस्था</string>
+    <string name="cal_vegetables_reproductive_summary">फूल आना और फल बनना।</string>
+    <string name="cal_vegetables_reproductive_window">40–70 दिन</string>
+    <string name="cal_vegetables_sowing_name">रोपाई</string>
+    <string name="cal_vegetables_sowing_summary">नर्सरी से रोपाई तक।</string>
+    <string name="cal_vegetables_sowing_window">0–20 दिन</string>
+    <string name="cal_vegetables_vegetative_name">वानस्पतिक</string>
+    <string name="cal_vegetables_vegetative_summary">पत्तेदार वृद्धि।</string>
+    <string name="cal_vegetables_vegetative_window">20–40 दिन</string>
+    <string name="cal_wheat_maturity_name">दाना भरना</string>
+    <string name="cal_wheat_maturity_summary">दाना भरने से पकने तक।</string>
+    <string name="cal_wheat_maturity_window">90–120 दिन</string>
+    <string name="cal_wheat_reproductive_name">गाँठ–फूल अवस्था</string>
+    <string name="cal_wheat_reproductive_summary">गाँठ बनना, बाली फूलना और फूल आना।</string>
+    <string name="cal_wheat_reproductive_window">45–90 दिन</string>
+    <string name="cal_wheat_sowing_name">बुवाई / CRI</string>
+    <string name="cal_wheat_sowing_summary">बुवाई से क्राउन-रूट आरंभ तक।</string>
+    <string name="cal_wheat_sowing_window">0–20 दिन</string>
+    <string name="cal_wheat_vegetative_name">कल्ले फूटना</string>
+    <string name="cal_wheat_vegetative_summary">कल्ले फूटना — नाइट्रोजन की सबसे अधिक माँग।</string>
+    <string name="cal_wheat_vegetative_window">20–45 दिन</string>
+    <string msgid="881409763997275156" name="call_notification_answer_action">"जवाब दें"</string>
+    <string msgid="8793775615905189152" name="call_notification_answer_video_action">"वीडियो"</string>
+    <string msgid="3229508546291798546" name="call_notification_decline_action">"अस्वीकार करें"</string>
+    <string msgid="2659457946726154263" name="call_notification_hang_up_action">"कॉल काटें"</string>
+    <string msgid="6107532579223922871" name="call_notification_incoming_text">"आने वाला (इनकमिंग) कॉल"</string>
+    <string msgid="8623827134497363134" name="call_notification_ongoing_text">"पहले से जारी कॉल"</string>
+    <string msgid="59049573811482460" name="call_notification_screening_text">"इनकमिंग कॉल को स्क्रीन किया जा रहा है"</string>
+    <string name="cd_read_aloud">ज़ोर से पढ़ें</string>
+    <string name="cd_share">साझा करें</string>
+    <string msgid="406453423630273620" name="close_drawer">"नेविगेशन मेन्यू बंद करें"</string>
+    <string msgid="7573152094250666567" name="close_sheet">"शीट बंद करें"</string>
+    <string msgid="2523291102206661146" name="common_google_play_services_enable_button">चालू करें</string>
+    <string msgid="227660514972886228" name="common_google_play_services_enable_text">जब तक आप Google Play सेवाएं चालू नहीं करते, %1$s काम नहीं करेगा.</string>
+    <string msgid="5122002158466380389" name="common_google_play_services_enable_title">Google Play सेवाएं चालू करें</string>
+    <string msgid="7153882981874058840" name="common_google_play_services_install_button">इंस्टॉल करें</string>
+    <string name="common_google_play_services_install_text">%1$s उन Google Play सेवाओं के बिना नहीं चलेगा जो आपके डिवाइस में उपलब्ध नहीं हैं.</string>
+    <string msgid="7215213145546190223" name="common_google_play_services_install_title">Google Play सेवाएं इंस्टॉल करें</string>
+    <string name="common_google_play_services_notification_channel_name">Google Play सेवाएं उपलब्ध हैं</string>
+    <string name="common_google_play_services_notification_ticker">Google Play सेवाओं से जुड़ी गड़बड़ी</string>
+    <string name="common_google_play_services_unknown_issue">%1$s को Google Play सेवाओं के साथ समस्या आ रही है. कृपया फिर से कोशिश करें.</string>
+    <string name="common_google_play_services_unsupported_text">%1$s उन Google Play सेवाओं के बिना नहीं चलेगा, जो आपके डिवाइस पर काम नहीं करती हैं.</string>
+    <string msgid="6556509956452265614" name="common_google_play_services_update_button">अपडेट करें</string>
+    <string msgid="9053896323427875356" name="common_google_play_services_update_text">%1$s तब तक नहीं चलेगा जब तक आप Google Play सेवाओं को अपडेट नहीं करते.</string>
+    <string msgid="6006316683626838685" name="common_google_play_services_update_title">Google Play सेवाओं को अपडेट करें</string>
+    <string name="common_google_play_services_updating_text">%1$s उन Google Play सेवाओं के बिना नहीं चलेगा जो अभी अपडेट हो रही हैं.</string>
+    <string name="common_google_play_services_wear_update_text">Google Play सेवाओं के नए वर्शन की ज़रूरत है. यह जल्द ही अपने आप अपडेट हो जाएगा.</string>
+    <string name="common_open_on_phone">फ़ोन पर खोलें</string>
+    <string name="common_signin_button_text">साइन इन करें</string>
+    <string name="common_signin_button_text_long">Google के ज़रिए साइन इन करें</string>
+    <string name="connect_hint">डिवाइस चालू करें और रोशनी के पल्स होने का इंतज़ार करें, फिर स्कैन करें।</string>
+    <string name="connect_scan">डिवाइस खोजें</string>
+    <string name="connect_title">अपना PHYTOSPEX कनेक्ट करें</string>
+    <string name="crop_name_cotton">कपास</string>
+    <string name="crop_name_general">सामान्य</string>
+    <string name="crop_name_maize">मक्का</string>
+    <string name="crop_name_pulses">दालें</string>
+    <string name="crop_name_rice">धान</string>
+    <string name="crop_name_sugarcane">गन्ना</string>
+    <string name="crop_name_vegetables">सब्ज़ियाँ</string>
+    <string name="crop_name_wheat">गेहूँ</string>
+    <string msgid="8038256446254964252" name="default_error_message">"अमान्य इनपुट"</string>
+    <string msgid="6312721426453364202" name="default_popup_window_title">"पॉप-अप विंडो"</string>
+    <string name="device_calibrate">कैलिब्रेट करें</string>
+    <string name="device_scan">मिट्टी स्कैन करें</string>
+    <string name="dose_caution">⚠ सुझाई गई मात्रा बहुत अधिक लगी और सुरक्षित सीमा तक घटा दी गई — सही खुराक की पुष्टि स्थानीय कृषि विशेषज्ञ से करें।</string>
+    <string name="dose_safe_borax">≈ 2–4 किग्रा/एकड़ बोरैक्स</string>
+    <string name="dose_safe_dap">≈ 40–60 किग्रा/एकड़ DAP बुवाई के समय</string>
+    <string name="dose_safe_fym">2–10 टन/एकड़ अच्छी सड़ी खाद/कम्पोस्ट</string>
+    <string name="dose_safe_generic">सुरक्षित दर का उपयोग करें और स्थानीय स्तर पर पुष्टि करें</string>
+    <string name="dose_safe_gypsum">≈ 100–400 किग्रा/एकड़ जिप्सम (अधिक केवल सुधार के लिए)</string>
+    <string name="dose_safe_lime">चूना-आवश्यकता जाँच के अनुसार</string>
+    <string name="dose_safe_mop">≈ 15–50 किग्रा/एकड़ म्यूरेट ऑफ़ पोटाश</string>
+    <string name="dose_safe_sop">≈ 15–50 किग्रा/एकड़ SOP</string>
+    <string name="dose_safe_ssp">≈ 100–150 किग्रा/एकड़ SSP</string>
+    <string name="dose_safe_urea">≈ 40–130 किग्रा/एकड़ यूरिया, बाँटकर</string>
+    <string name="dose_safe_zinc">≈ 8–10 किग्रा/एकड़ ज़िंक सल्फेट</string>
+    <string msgid="1890207353314751437" name="dropdown_menu">"ड्रॉपडाउन मेन्यू"</string>
+    <string name="fert_area_larger">अधिक क्षेत्रफल</string>
+    <string name="fert_area_smaller">कम क्षेत्रफल</string>
+    <string name="fert_bags">≈ %1$s बैग (%2$d किग्रा)</string>
+    <string name="fert_nut_b">बोरॉन (B)</string>
+    <string name="fert_nut_ca_s">कैल्शियम / सल्फर</string>
+    <string name="fert_nut_k">पोटैशियम (K)</string>
+    <string name="fert_nut_n">नाइट्रोजन (N)</string>
+    <string name="fert_nut_om">जैविक पदार्थ</string>
+    <string name="fert_nut_p">फॉस्फोरस (P)</string>
+    <string name="fert_nut_ph">pH सुधारक</string>
+    <string name="fert_nut_zn">ज़िंक (Zn)</string>
+    <string name="fert_plot_area">खेत का क्षेत्रफल</string>
+    <string name="fert_price_note">मात्रा और कीमतें अनुमानित हैं — खुराक सुझाई गई सीमा के बीच की है और खुदरा कीमतें ब्रांड, क्षेत्र और मौसम के अनुसार बदलती हैं। अपने स्थानीय विक्रेता से पुष्टि करें।</string>
+    <string name="fert_prod_borax">बोरैक्स</string>
+    <string name="fert_prod_dap">DAP</string>
+    <string name="fert_prod_fym">गोबर खाद / कम्पोस्ट</string>
+    <string name="fert_prod_gypsum">जिप्सम</string>
+    <string name="fert_prod_lime">कृषि चूना</string>
+    <string name="fert_prod_mop">MOP</string>
+    <string name="fert_prod_sop">SOP</string>
+    <string name="fert_prod_ssp">SSP</string>
+    <string name="fert_prod_urea">यूरिया</string>
+    <string name="fert_prod_zinc">ज़िंक सल्फेट</string>
+    <string name="fert_rate">%1$s/एकड़</string>
+    <string name="fert_total">अनुमानित कुल</string>
+    <string name="guest_banner">आप अतिथि हैं। अपने स्कैन सहेजने और सिंक करने के लिए खाता बनाएँ।</string>
+    <string name="guest_button">अतिथि के रूप में जारी रखें</string>
+    <string name="hl_band_attention">मिट्टी पर ध्यान दें</string>
+    <string name="hl_band_fair">काफ़ी स्वस्थ मिट्टी</string>
+    <string name="hl_band_healthy">स्वस्थ मिट्टी</string>
+    <string name="hl_band_poor">खराब मिट्टी — जल्द कदम उठाएँ</string>
+    <string name="hl_no_soil">पूर्ण निदान के लिए मिट्टी स्कैन जोड़ें</string>
+    <string name="hl_with_issues">%1$s · ध्यान दें %2$s</string>
+    <string name="home_ai_camera">एआई कैमरा</string>
+    <string name="home_connect_device">डिवाइस कनेक्ट करें</string>
+    <string name="home_field_info">खेत और मिट्टी की जानकारी</string>
+    <string name="home_greeting">आपका खेत</string>
+    <string name="home_new_scan">नई मिट्टी जाँच</string>
+    <string name="home_recent">हाल के परिणाम</string>
+    <string name="howto_body1">सभी पाठ्यांक डिवाइस के 8-तरंगदैर्घ्य प्रकाश स्कैन से आते हैं — कोई रासायनिक जाँच नहीं। किसी मान के नीचे की सीमा उसका विश्वास बैंड है; जितनी चौड़ी उतनी कम निश्चितता। परिणामों को मार्गदर्शन मानें, सटीक प्रयोगशाला संख्या नहीं।</string>
+    <string name="howto_body2">सूक्ष्म-पोषक (Zn, Fe, B, Mn, Cu) केवल प्रकाश से नहीं पढ़े जा सकते, इसलिए नहीं दिखाए गए — उनके लिए अभिकर्मक प्रयोगशाला जाँच कराएँ।</string>
+    <string msgid="6827826412747255547" name="in_progress">"जारी है"</string>
+    <string msgid="7933458017204019916" name="indeterminate">"कुछ विकल्पों को चुना गया"</string>
+    <string name="level_word_high">अधिक</string>
+    <string name="level_word_low">कम</string>
+    <string name="level_word_marginal">थोड़ा कम</string>
+    <string name="level_word_optimal">अच्छा</string>
+    <string name="level_word_unknown">अनिश्चित</string>
+    <string name="login_button">लॉग इन करें</string>
+    <string name="login_email_hint">ईमेल या फ़ोन</string>
+    <string name="login_subtitle">अपने खेतों को सहेजने के लिए साइन इन करें, या अतिथि के रूप में जारी रखें।</string>
+    <string name="login_title">स्वागत है</string>
+    <string msgid="2988463736136100848" name="m3c_bottom_sheet_collapse_description">"बॉटम शीट को छोटा करें"</string>
+    <string msgid="1555567894577437024" name="m3c_bottom_sheet_dismiss_description">"बॉटम शीट को खारिज करें"</string>
+    <string msgid="8403354765404029791" name="m3c_bottom_sheet_drag_handle_description">"खींचकर छोड़ने वाला हैंडल"</string>
+    <string msgid="6670819569745899763" name="m3c_bottom_sheet_expand_description">"बॉटम शीट को बड़ा करें"</string>
+    <string msgid="3010635850035863127" name="m3c_bottom_sheet_pane_title">"बॉटम शीट"</string>
+    <string msgid="8166741421776570875" name="m3c_date_input_headline">"डाली गई तारीख"</string>
+    <string msgid="229313757840775812" name="m3c_date_input_headline_description">"डाली गई तारीख: %1$s"</string>
+    <string msgid="6116910750161463197" name="m3c_date_input_invalid_for_pattern">"तारीख सही फ़ॉर्मैट में नहीं डाली गई है: %1$s"</string>
+    <string msgid="2521768508935305279" name="m3c_date_input_invalid_not_allowed">"यह तारीख सही नहीं है: %1$s"</string>
+    <string msgid="7052898923934555305" name="m3c_date_input_invalid_year_range">"तारीख को साल की सही रेंज में नहीं डाला गया है %1$s - %2$s"</string>
+    <string msgid="2895559812010326913" name="m3c_date_input_label">"तारीख"</string>
+    <string msgid="1237013946323089826" name="m3c_date_input_no_input_description">"कोई नहीं"</string>
+    <string msgid="7306227249789210568" name="m3c_date_input_title">"तारीख चुनें"</string>
+    <string msgid="7605002211875882969" name="m3c_date_picker_headline">"चुनी गई तारीख"</string>
+    <string msgid="3664277305226978227" name="m3c_date_picker_headline_description">"फ़िलहाल, यह तारीख चुनी गई है: %1$s"</string>
+    <string msgid="8436650776581492840" name="m3c_date_picker_navigate_to_year_description">"साल %1$s पर जाएं"</string>
+    <string msgid="5811000998184572395" name="m3c_date_picker_no_selection_description">"कोई नहीं"</string>
+    <string msgid="7813882352367152251" name="m3c_date_picker_scroll_to_earlier_years">"पिछले सालों की तारीख देखने के लिए स्क्रोल करें"</string>
+    <string msgid="5727367015496556177" name="m3c_date_picker_scroll_to_later_years">"बाद वाले सालों की तारीख देखने के लिए स्क्रोल करें"</string>
+    <string msgid="1804346892470238807" name="m3c_date_picker_switch_to_calendar_mode">"कैलेंडर इनपुट मोड पर स्विच करें"</string>
+    <string msgid="395627960681594326" name="m3c_date_picker_switch_to_day_selection">"किसी साल को चुनने के लिए स्वाइप करें या दिन को चुनने की सेटिंग पर वापस जाने के लिए टैप करें"</string>
+    <string msgid="2219746470065162704" name="m3c_date_picker_switch_to_input_mode">"टेक्स्ट इनपुट मोड पर स्विच करें"</string>
+    <string msgid="7142101321095356500" name="m3c_date_picker_switch_to_next_month">"अगले महीने पर सेट करें"</string>
+    <string msgid="228438865139394590" name="m3c_date_picker_switch_to_previous_month">"पिछले महीने पर सेट करें"</string>
+    <string msgid="791651718641787594" name="m3c_date_picker_switch_to_year_selection">"साल चुनने के लिए स्विच करें"</string>
+    <string msgid="7430790972741451689" name="m3c_date_picker_title">"तारीख चुनें"</string>
+    <string msgid="3199387177749801575" name="m3c_date_picker_today_description">"आज"</string>
+    <string msgid="2068382232816991922" name="m3c_date_picker_year_picker_pane_title">"साल चुनने का विकल्प दिख रहा है"</string>
+    <string msgid="3190049423327661366" name="m3c_date_range_input_invalid_range_input">"तारीख की दी गई सीमा गलत है"</string>
+    <string msgid="3148384720560189467" name="m3c_date_range_input_title">"तारीखें डालें"</string>
+    <string msgid="2138321128465719402" name="m3c_date_range_picker_day_in_range">"रेंज में"</string>
+    <string msgid="4947636797751277713" name="m3c_date_range_picker_end_headline">"खत्म होने की तारीख"</string>
+    <string msgid="602077859540990149" name="m3c_date_range_picker_scroll_to_next_month">"अगले महीने की तारीख देखने के लिए स्क्रोल करें"</string>
+    <string msgid="4592174524846109496" name="m3c_date_range_picker_scroll_to_previous_month">"पिछले महीने की तारीख देखने के लिए स्क्रोल करें"</string>
+    <string msgid="4665981448952749820" name="m3c_date_range_picker_start_headline">"शुरू होने की तारीख"</string>
+    <string msgid="3134165431120340385" name="m3c_date_range_picker_title">"तारीखें चुनें"</string>
+    <string msgid="7617233117134790350" name="m3c_dialog">"डायलॉग"</string>
+    <string msgid="3177828188723359358" name="m3c_dropdown_menu_collapsed">"छोटा किया गया"</string>
+    <string msgid="2360841780724299882" name="m3c_dropdown_menu_expanded">"बड़ा किया गया"</string>
+    <string msgid="8687821690726149911" name="m3c_dropdown_menu_toggle">"ड्रॉपडाउन मेन्यू टॉगल करें"</string>
+    <string msgid="6152806324422087846" name="m3c_search_bar_search">"खोजें"</string>
+    <string msgid="6152755701819882931" name="m3c_snackbar_dismiss">"खारिज करें"</string>
+    <string msgid="7655536806087401899" name="m3c_suggestions_available">"सुझाव यहां मौजूद हैं"</string>
+    <string msgid="2786685010796619560" name="m3c_time_picker_am">"AM"</string>
+    <string msgid="2349193472625211372" name="m3c_time_picker_hour">"घंटा"</string>
+    <string msgid="9179527532316922345" name="m3c_time_picker_hour_24h_suffix">"%1$d घंटे"</string>
+    <string msgid="8876759303332837035" name="m3c_time_picker_hour_selection">"घंटा चुनें"</string>
+    <string msgid="3458167507790628988" name="m3c_time_picker_hour_suffix">"%1$d बजे"</string>
+    <string msgid="6973808109666874069" name="m3c_time_picker_hour_text_field">"घंटे के लिए"</string>
+    <string msgid="4313071914266462005" name="m3c_time_picker_minute">"मिनट"</string>
+    <string msgid="4699133535056739733" name="m3c_time_picker_minute_selection">"मिनट चुनें"</string>
+    <string msgid="5064177921781937179" name="m3c_time_picker_minute_suffix">"%1$d मिनट"</string>
+    <string msgid="7661234488295443182" name="m3c_time_picker_minute_text_field">"मिनट के लिए"</string>
+    <string msgid="5865171949528594571" name="m3c_time_picker_period_toggle_description">"AM या PM चुनें"</string>
+    <string msgid="6616362054113087709" name="m3c_time_picker_pm">"PM"</string>
+    <string msgid="1805687647081129904" name="m3c_tooltip_long_press_label">"टूलटिप देखें"</string>
+    <string msgid="5460405025248574620" name="m3c_tooltip_pane_description">"टूलटिप"</string>
+    <string msgid="542007171693138492" name="navigation_menu">"नेविगेशन मेन्यू"</string>
+    <string msgid="6610465462668679431" name="not_selected">"नहीं चुना गया"</string>
+    <string name="note_cec_low">पोषक-धारण क्षमता कम है — थोड़ा-थोड़ा बार-बार दें। चिकनी मिट्टी + कार्बन से आकलित।</string>
+    <string name="note_cec_ok">पोषक-धारण क्षमता (चिकनी मिट्टी + जैविक कार्बन से आकलित)।</string>
+    <string name="note_moisture_high">गीली — मिट्टी में काम करने से पहले सूखने दें।</string>
+    <string name="note_moisture_low">सूखी — बुवाई या टॉप-ड्रेसिंग से पहले सिंचाई करें।</string>
+    <string name="note_moisture_ok">काम लायक अच्छी नमी।</string>
+    <string name="note_nutrient_high">%1$s भरपूर है।</string>
+    <string name="note_nutrient_low">%1$s अच्छी उपज के लिए कम है।</string>
+    <string name="note_nutrient_marginal">%1$s मध्यम है — माँग वाली फसलों के लिए बढ़ाएँ।</string>
+    <string name="note_nutrient_ok">%1$s पर्याप्त दिखता है।</string>
+    <string name="note_oc_high">जैविक कार्बन भरपूर है।</string>
+    <string name="note_oc_low">जैविक कार्बन कम है — इसे बढ़ाना सबसे असरदार है। कम्पोस्ट/गोबर खाद डालें।</string>
+    <string name="note_oc_marginal">थोड़ा कम — फसल अवशेष और खाद लौटाते रहें।</string>
+    <string name="note_oc_ok">जैविक कार्बन स्वस्थ है।</string>
+    <string name="note_om_low">कम — जैविक कार्बन से आकलित (× 1.72)।</string>
+    <string name="note_om_ok">जैविक कार्बन से आकलित।</string>
+    <string name="note_ph_acidic">अम्लीय — फॉस्फोरस बाँध सकती है और वृद्धि रोक सकती है।</string>
+    <string name="note_ph_alkaline">क्षारीय — लोहा और ज़िंक कम उपलब्ध होते हैं।</string>
+    <string name="note_ph_ok">अधिकांश फसलों के लिए आरामदायक सीमा में।</string>
+    <string name="note_salinity_high">खारी — जड़ों पर दबाव और जल-ग्रहण कम कर सकती है।</string>
+    <string name="note_salinity_marginal">थोड़ी खारी — लवण-संवेदनशील फसलों पर ध्यान दें।</string>
+    <string name="note_salinity_ok">लवणता ठीक दिखती है।</string>
+    <string name="note_texture">बनावट ≈ %1$s। यह तय करती है कि मिट्टी पानी और पोषक तत्व कैसे रोकती है।</string>
+    <string name="nutrient_name_nitrogen">नाइट्रोजन</string>
+    <string name="nutrient_name_phosphorus">फॉस्फोरस</string>
+    <string name="nutrient_name_potassium">पोटैशियम</string>
+    <string name="param_name_cec">CEC</string>
+    <string name="param_name_clay">मिट्टी की बनावट</string>
+    <string name="param_name_moisture">नमी</string>
+    <string name="param_name_nitrogen">नाइट्रोजन (N)</string>
+    <string name="param_name_organic_carbon">जैविक कार्बन</string>
+    <string name="param_name_organic_matter">जैविक पदार्थ</string>
+    <string name="param_name_ph">pH</string>
+    <string name="param_name_phosphorus">फॉस्फोरस (P)</string>
+    <string name="param_name_potassium">पोटैशियम (K)</string>
+    <string name="param_name_salinity">लवणता (EC)</string>
+    <string name="param_short_cec">CEC</string>
+    <string name="param_short_clay">मिट्टी की बनावट</string>
+    <string name="param_short_moisture">नमी</string>
+    <string name="param_short_nitrogen">नाइट्रोजन</string>
+    <string name="param_short_organic_carbon">जैविक कार्बन</string>
+    <string name="param_short_organic_matter">जैविक पदार्थ</string>
+    <string name="param_short_ph">pH</string>
+    <string name="param_short_phosphorus">फॉस्फोरस</string>
+    <string name="param_short_potassium">पोटैशियम</string>
+    <string name="param_short_salinity">लवणता</string>
+    <string msgid="5941395253238309765" name="range_end">"रेंज की सीमा"</string>
+    <string msgid="7097486360902471446" name="range_start">"रेंज की शुरुआत"</string>
+    <string name="rec_gypsum_dose">≈ 100–200 किग्रा/एकड़ जिप्सम; एक मौसम बाद दोबारा जाँचें</string>
+    <string name="rec_gypsum_reason">मिट्टी क्षारीय है (pH %1$s); जिप्सम और कम्पोस्ट संरचना और उपलब्धता सुधारते हैं।</string>
+    <string name="rec_gypsum_title">जिप्सम डालें और जैविक पदार्थ बढ़ाएँ</string>
+    <string name="rec_k_dose">≈ 15–25 किग्रा/एकड़ म्यूरेट ऑफ़ पोटाश</string>
+    <string name="rec_k_reason">पोटैशियम कम है (%1$s किग्रा/हे॰); यह जल उपयोग और रोग-प्रतिरोध में मदद करता है।</string>
+    <string name="rec_k_title">पोटैशियम (MOP) डालें</string>
+    <string name="rec_lime_dose">pH धीरे-धीरे बढ़ाएँ; चूना-आवश्यकता जाँच से पुष्टि करें</string>
+    <string name="rec_lime_reason">मिट्टी अम्लीय है (pH %1$s), जिससे फॉस्फोरस और पोषक तत्व बँध जाते हैं।</string>
+    <string name="rec_lime_title">कृषि चूना डालें</string>
+    <string name="rec_maintain_reason">मुख्य संकेतक स्वस्थ सीमा में हैं। जैविक पदार्थ डालते रहें और हर मौसम दोबारा जाँचें।</string>
+    <string name="rec_maintain_title">अपनी मिट्टी बनाए रखें</string>
+    <string name="rec_moisture_high_dose">ऊपरी मिट्टी सूखने दें; जल-जमाव से बचें</string>
+    <string name="rec_moisture_high_reason">मिट्टी गीली है (%1$s%%); जल-जमाव से जड़ों को हवा नहीं मिलती।</string>
+    <string name="rec_moisture_high_title">सिंचाई रोकें, जल-निकासी सुधारें</string>
+    <string name="rec_moisture_low_dose">खेत क्षमता तक पानी दें; वाष्पीकरण कम करने के लिए मल्च लगाएँ</string>
+    <string name="rec_moisture_low_reason">मिट्टी में नमी कम है (%1$s%%) — अंकुर और पोषक ग्रहण प्रभावित होंगे।</string>
+    <string name="rec_moisture_low_title">सिंचाई करें और मल्च लगाएँ</string>
+    <string name="rec_n_reason">उपलब्ध नाइट्रोजन कम है (%1$s किग्रा/हे॰)।</string>
+    <string name="rec_n_stage_maturity">इतनी देर से नाइट्रोजन न डालें — इससे पकाई में देरी होती है; इसे अगली फसल के लिए बचाएँ।</string>
+    <string name="rec_n_stage_reproductive">फूल आने पर भारी नाइट्रोजन न दें; कमी स्पष्ट हो तभी हल्का पर्ण-छिड़काव करें।</string>
+    <string name="rec_n_stage_sowing">कुछ हिस्सा अभी बुवाई के समय बेसल खुराक के रूप में डालें और बाकी टॉप-ड्रेसिंग के लिए रखें।</string>
+    <string name="rec_n_stage_vegetative">यह सबसे अधिक माँग वाला चरण है — नाइट्रोजन की टॉप-ड्रेसिंग अभी करें।</string>
+    <string name="rec_n_title">नाइट्रोजन (यूरिया) डालें</string>
+    <string name="rec_om_dose">2–3 टन/एकड़ अच्छी सड़ी गोबर की खाद या कम्पोस्ट</string>
+    <string name="rec_om_reason">जैविक पदार्थ %1$s है (%2$s%%); यह मिट्टी के जीवों को पोषण देता है और पानी व पोषक तत्व रोकता है।</string>
+    <string name="rec_om_title">जैविक पदार्थ बढ़ाएँ</string>
+    <string name="rec_p_dose">≈ 40–50 किग्रा/एकड़ DAP बुवाई के समय (या 100 किग्रा/एकड़ SSP)</string>
+    <string name="rec_p_reason">फॉस्फोरस कम है (%1$s किग्रा/हे॰); जड़ क्षेत्र के पास बुवाई के समय डालें।</string>
+    <string name="rec_p_title">फॉस्फोरस (DAP या SSP) डालें</string>
+    <string name="rec_salinity_dose">जल-निकासी सुधारें और अच्छे पानी से धोएँ; MOP के बजाय SOP चुनें</string>
+    <string name="rec_salinity_reason">लवणता अधिक है (EC %1$s dS/m); यह जड़ों पर दबाव डालती है और जल-ग्रहण सीमित करती है।</string>
+    <string name="rec_salinity_title">लवणता का प्रबंधन करें</string>
+    <string name="rec_scan_reason">सिर्फ़ फ़ोटो से मिट्टी की रसायन-जाँच नहीं हो सकती। पोषक सलाह के लिए मिट्टी का नमूना स्कैन करें।</string>
+    <string name="rec_scan_title">मिट्टी स्कैन करें</string>
+    <string name="rec_urea_general">≈ 40 किग्रा/एकड़ यूरिया, बाँटकर</string>
+    <string name="rec_urea_pulses">≈ 10–15 किग्रा/एकड़ यूरिया शुरुआती खुराक (दालें अपनी नाइट्रोजन स्वयं बनाती हैं)</string>
+    <string name="rec_urea_rice_maize_cane">≈ 45–55 किग्रा/एकड़ यूरिया, 2–3 बार में बाँटकर</string>
+    <string name="rec_urea_vegetables">≈ 30–40 किग्रा/एकड़ यूरिया, थोड़ा-थोड़ा बार-बार</string>
+    <string name="rec_urea_wheat_cotton">≈ 35–45 किग्रा/एकड़ यूरिया, 2 बार में बाँटकर</string>
+    <string name="result_disclaimer">केवल मार्गदर्शन — बड़े प्रयोग के लिए स्थानीय कृषि विशेषज्ञ से पुष्टि करें। फसल: %1$s।</string>
+    <string name="result_not_found">यह परिणाम नहीं मिल सका।</string>
+    <string name="result_title">परिणाम</string>
+    <string name="score_of_100">100 में से</string>
+    <string msgid="6264217191555673260" name="search_menu_title">"खोजें"</string>
+    <string name="sec_crop_calendar">फसल कैलेंडर · अभी क्या करें</string>
+    <string name="sec_fert_plan">उर्वरक योजना · अनुमानित लागत</string>
+    <string name="sec_how_to_read">इसे कैसे पढ़ें</string>
+    <string name="sec_leaf_check">पत्ती जाँच</string>
+    <string name="sec_recommendations">सिफ़ारिशें</string>
+    <string name="sec_soil_readings">मिट्टी के पाठ्यांक</string>
+    <string name="sec_spectrum">स्पेक्ट्रम</string>
+    <string name="sec_typical_soil">आपके आस-पास की सामान्य मिट्टी</string>
+    <string msgid="6043586758067023" name="selected">"चुना गया"</string>
+    <string name="share_chooser">रिपोर्ट साझा करें</string>
+    <string name="share_csv">CSV निर्यात करें</string>
+    <string name="share_full">पूरी रिपोर्ट साझा करें (PDF)</string>
+    <string name="share_shc">मृदा स्वास्थ्य कार्ड (PDF)</string>
+    <string name="share_sms">सारांश SMS से भेजें</string>
+    <string name="signup_button">खाता बनाएँ</string>
+    <string name="speech_score">मिट्टी स्कोर 100 में से %1$d।</string>
+    <string name="speech_top">मुख्य सुझाव: %1$s।</string>
+    <string name="stage_disclaimer">समय अनुमानित है और किस्म, बुवाई की तारीख़ और मौसम के अनुसार बदलता है।</string>
+    <string name="stage_hint">अभी क्या करना है यह देखने के लिए अपनी फसल की मौजूदा अवस्था चुनें — नाइट्रोजन का समय, सिंचाई और उस अवस्था के मुख्य काम।</string>
+    <string name="stage_prompt">आपकी %1$s फसल किस अवस्था में है?</string>
+    <string name="stage_prompt_generic">आपकी फसल किस अवस्था में है?</string>
+    <string msgid="4139871816613051306" name="state_empty">"कोई भी तार नहीं लगा है"</string>
+    <string msgid="5834637030682409883" name="state_off">"बंद है"</string>
+    <string msgid="1490883874751719580" name="state_on">"चालू है"</string>
+    <string msgid="6277540029070332960" name="status_bar_notification_info_overflow">"999+"</string>
+    <string name="status_fair">ठीक</string>
+    <string name="status_good">अच्छा</string>
+    <string name="status_high">अधिक</string>
+    <string name="status_low">कम</string>
+    <string msgid="2561197295334830845" name="switch_role">"स्विच करें"</string>
+    <string msgid="1672349317127674378" name="tab">"टैब"</string>
+    <string msgid="5946805113151406391" name="template_percent">"<ns1:g id="PERCENTAGE">%1$d</ns1:g> प्रतिशत."</string>
+    <string name="texture_clay">चिकनी</string>
+    <string name="texture_clay_loam">चिकनी दोमट</string>
+    <string name="texture_loam">दोमट</string>
+    <string name="texture_sandy">रेतीली</string>
+    <string name="texture_sandy_loam">रेतीली दोमट</string>
+    <string msgid="3765533235322692011" name="tooltip_description">"टूलटिप"</string>
+    <string msgid="3124740595719787496" name="tooltip_label">"टूलटिप दिखाएं"</string>
+    <string name="unit_kg">%1$s किग्रा</string>
+    <string name="unit_tonnes">%1$s टन</string>
+</resources>

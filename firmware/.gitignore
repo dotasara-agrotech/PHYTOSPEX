@@ -1,0 +1,8 @@
+.pio/
+.pioenvs/
+.piolibdeps/
+.vscode/
+mock/node_modules/
+*.log
+.DS_Store
+.claude-flow/

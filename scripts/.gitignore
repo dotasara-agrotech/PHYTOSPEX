@@ -1,0 +1,7 @@
+# NEVER commit the firmware release signing key — it's the offline secret that
+# gates every OTA. Only the matching PUBLIC key belongs in the repo (config.h,
+# portal/firmware.js). sign_firmware.js writes *_priv.pem in the CWD.
+*_priv.pem
+release_priv.pem
+*.bin
+manifest.json

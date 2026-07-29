@@ -1,0 +1,16 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base app theme: transparent shell; Compose owns all real styling. -->
+    <style name="Theme.Phytospex" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@color/beige_background</item>
+        <item name="android:navigationBarColor">@color/beige_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+    </style>
+
+    <!-- Splash screen (androidx core-splashscreen). -->
+    <style name="Theme.Phytospex.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/beige_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Phytospex</item>
+    </style>
+</resources>

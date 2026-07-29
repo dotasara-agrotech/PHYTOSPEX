@@ -1,0 +1,5 @@
+-keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.AuthViewModel
+-keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.AuthViewModel
+-keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.FieldInfoViewModel
+-keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.FieldInfoViewModel
+-keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.SettingsViewModel

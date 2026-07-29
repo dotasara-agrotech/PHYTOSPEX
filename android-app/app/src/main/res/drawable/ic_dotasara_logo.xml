@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Dotasara Agrotech emblem: a ring cradling a growing sprout. -->
+    <path
+        android:strokeColor="#7C8B6A"
+        android:strokeWidth="2.2"
+        android:fillColor="#00000000"
+        android:pathData="M24,4 A20,20 0 1 1 23.99,4" />
+    <!-- Stem -->
+    <path
+        android:strokeColor="#637154"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M24,36 L24,20" />
+    <!-- Left leaf -->
+    <path
+        android:fillColor="#7C8B6A"
+        android:pathData="M24,26 C18,26 13,22 12,15 C19,15 24,19 24,26 Z" />
+    <!-- Right leaf -->
+    <path
+        android:fillColor="#C08457"
+        android:pathData="M24,22 C30,22 35,18 36,11 C29,11 24,15 24,22 Z" />
+</vector>

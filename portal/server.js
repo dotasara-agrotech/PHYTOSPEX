@@ -1,0 +1,444 @@
+// PHYTOSPEX grower portal.
+//   npm install && npm start          → http://localhost:4000
+//   TLS_KEY=… TLS_CERT=… npm start     → https (see README "Run over HTTPS")
+// Receives soil scans from the app (matching docs/API_CONTRACT.md Part E),
+// handles farmer accounts, serves a staff-protected admin panel, and learns
+// regional soil baselines from the fleet (fleet.js).
+
+const express = require("express");
+const path = require("path");
+const fs = require("fs");
+const crypto = require("crypto");
+const db = require("./db");
+const { hashPassword, verifyPassword, newToken } = require("./auth");
+const staff = require("./staff");
+const fleet = require("./fleet");
+const firmware = require("./firmware");
+
+const app = express();
+const PORT = Number(process.env.PORT || 4000);
+const useTls = !!(process.env.TLS_KEY && process.env.TLS_CERT);
+const startedAt = Date.now();
+
+// --- privacy / DPDP config ---
+const POLICY_VERSION = process.env.PRIVACY_POLICY_VERSION || "1.0";
+const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || 0); // 0 = keep indefinitely
+const publicConsent = (u) => (u.consent ? { given: !!u.consent.given, at: u.consent.at || null, policyVersion: u.consent.policyVersion || null } : { given: false, at: null, policyVersion: null });
+
+// Behind a TLS-terminating proxy? honour X-Forwarded-* so req.secure is correct.
+if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY === "true" ? true : process.env.TRUST_PROXY);
+
+app.use(express.json({ limit: "6mb" }));
+
+// Baseline security headers (no external deps).
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  if (useTls || req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  next();
+});
+
+// --- auth helpers ---
+function bearer(req) {
+  const h = req.get("authorization") || "";
+  return h.startsWith("Bearer ") ? h.slice(7) : null;
+}
+function optionalAuth(req, _res, next) {
+  const t = bearer(req);
+  req.userId = t ? db.userIdForToken(t) : null;
+  next();
+}
+function requireAuth(req, res, next) {
+  const t = bearer(req);
+  const uid = t ? db.userIdForToken(t) : null;
+  if (!uid) return res.status(401).json({ error: "unauthorized" });
+  req.userId = uid;
+  next();
+}
+// Grower OR staff token (for fleet reference data the app consumes).
+function anyAuth(req, res, next) {
+  const t = bearer(req);
+  const uid = t && db.userIdForToken(t);
+  if (uid) { req.userId = uid; return next(); }
+  const sid = t && db.staffIdForToken(t);
+  if (sid) { req.staff = db.findStaffById(sid); return next(); }
+  return res.status(401).json({ error: "unauthorized", message: "Sign-in required." });
+}
+const requireStaff = staff.requireStaff;
+const requireAdmin = staff.requireAdmin;
+const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email });
+
+// Scope a list to the signed-in staff's org. Superadmin (HQ) sees everything, or
+// a single org via ?org=<slug|id>; org admin/staff see only their own org.
+function scopedList(req, list, orgOf) {
+  if (req.staff && req.staff.role === "superadmin") {
+    const f = req.query.org;
+    if (!f) return list;
+    const org = db.findOrgBySlug(f) || db.findOrgById(f);
+    return org ? list.filter((x) => orgOf(x) === org.id) : list;
+  }
+  return list.filter((x) => orgOf(x) === (req.staff && req.staff.orgId));
+}
+const visibleScans = (req) => scopedList(req, db.allScans(), (s) => s.orgId);
+const visibleUsers = (req) => scopedList(req, db.allUsers(), (u) => u.orgId);
+const visibleEvents = (req) => scopedList(req, db.allEvents(), (e) => e.orgId);
+
+const orgName = (id) => { const o = id && db.findOrgById(id); return o ? o.name : null; };
+function humanAgo(ms) {
+  if (ms == null || !isFinite(ms)) return "—";
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60); if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60); if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+// --- health check (unauthenticated, for load balancers) ---
+app.get("/healthz", (_req, res) => res.json({ ok: true, tls: useTls }));
+
+// --- tenancy + staff auth + team management ---
+db.ensureTenancy();
+staff.seedStaff();
+staff.registerStaffRoutes(app);
+
+// --- grower auth API ---
+app.post("/api/v1/auth/register", (req, res) => {
+  const { name, email, password, orgCode, consent } = req.body || {};
+  if (!email || !password || password.length < 6)
+    return res.status(400).json({ error: "invalid", message: "Email and a 6+ char password are required." });
+  if (db.findUserByEmail(email))
+    return res.status(409).json({ error: "exists", message: "An account with this email already exists." });
+  // Join an org via its code (slug); otherwise land in the default org.
+  const org = (orgCode && db.findOrgBySlug(orgCode)) || db.defaultOrg();
+  const user = db.addUser({
+    id: crypto.randomUUID(),
+    name: (name || String(email).split("@")[0]).trim(),
+    email: String(email).trim(),
+    orgId: org ? org.id : null,
+    passwordHash: hashPassword(password),
+    createdAt: new Date().toISOString(),
+    // DPDP: record consent given at signup (the app shows the notice + version).
+    consent: { given: consent !== false, at: new Date().toISOString(), policyVersion: POLICY_VERSION },
+  });
+  const token = newToken();
+  db.setToken(token, user.id);
+  db.logEvent("grower.registered", `${user.name} registered${org ? " in " + org.name : ""}`, org ? org.id : null);
+  res.status(201).json({ token, user: publicUser(user) });
+});
+
+app.post("/api/v1/auth/login", (req, res) => {
+  const { email, password } = req.body || {};
+  const user = email && db.findUserByEmail(email);
+  if (!user || !verifyPassword(password || "", user.passwordHash))
+    return res.status(401).json({ error: "bad_credentials", message: "Wrong email or password." });
+  const token = newToken();
+  db.setToken(token, user.id);
+  res.json({ token, user: publicUser(user) });
+});
+
+app.get("/api/v1/auth/me", requireAuth, (req, res) => {
+  const u = db.findUserById(req.userId);
+  u ? res.json({ user: publicUser(u), consent: publicConsent(u) }) : res.status(404).json({ error: "not_found" });
+});
+
+// --- privacy / DPDP ---
+// Public notice so the app can show the policy + record its version with consent.
+app.get("/api/v1/privacy", (_req, res) => {
+  res.json({
+    policyVersion: POLICY_VERSION,
+    retentionDays: RETENTION_DAYS, // 0 = retained until the grower erases it
+    controller: process.env.ORG_HQ_NAME || "Dotasara Agrotech",
+    summary: "Your soil scans and account details are processed to give you soil advice. " +
+      "You can export or delete your data any time. Aggregate, anonymised soil data may be " +
+      "used to improve regional recommendations.",
+  });
+});
+
+// Right to access / portability — the grower's full record.
+app.get("/api/v1/me/export", requireAuth, (req, res) => {
+  const u = db.findUserById(req.userId);
+  if (!u) return res.status(404).json({ error: "not_found" });
+  const scans = db.allScans().filter((s) => s.userId === u.id);
+  res.setHeader("Content-Disposition", 'attachment; filename="phytospex_my_data.json"');
+  res.json({
+    exportedAt: new Date().toISOString(),
+    account: { id: u.id, name: u.name, email: u.email, createdAt: u.createdAt, org: orgName(u.orgId) },
+    consent: publicConsent(u),
+    scans,
+  });
+});
+
+// Withdraw / re-grant consent.
+app.post("/api/v1/me/consent", requireAuth, (req, res) => {
+  const given = !!(req.body || {}).given;
+  const u = db.updateUser(req.userId, { consent: { given, at: new Date().toISOString(), policyVersion: POLICY_VERSION } });
+  if (!u) return res.status(404).json({ error: "not_found" });
+  db.logEvent(given ? "consent.granted" : "consent.withdrawn", `${u.name} ${given ? "granted" : "withdrew"} data consent`, u.orgId);
+  res.json({ consent: publicConsent(u) });
+});
+
+// Right to erasure — delete the account; anonymise scans so aggregate baselines survive.
+app.delete("/api/v1/me", requireAuth, (req, res) => {
+  const u = db.findUserById(req.userId);
+  if (!u) return res.status(404).json({ error: "not_found" });
+  const anonymized = db.anonymizeUserScans(u.id);
+  db.removeUser(u.id);
+  db.logEvent("account.erased", `A grower account was erased (${anonymized} scans anonymised)`, u.orgId);
+  fleet.requestTrain("erasure");
+  res.json({ ok: true, scansAnonymized: anonymized });
+});
+
+// --- scans: ingest (app → portal, grower token optional) ---
+app.post("/api/v1/scans", optionalAuth, (req, res) => {
+  const p = req.body || {};
+  const r = p.result || {};
+  // Stamp the scan's org from the grower's account (else the default org).
+  const grower = req.userId ? db.findUserById(req.userId) : null;
+  const orgId = (grower && grower.orgId) || (db.defaultOrg() && db.defaultOrg().id) || null;
+  const record = {
+    id: crypto.randomUUID(),
+    userId: req.userId || null,
+    orgId,
+    receivedAt: new Date().toISOString(),
+    capturedAt: p.capturedAt || r.createdAtMs || Date.now(),
+    deviceSerial: p.deviceSerial || r.deviceSerial || null,
+    crop: p.crop || r.crop || "None",
+    score: p.score ?? r.score ?? 0,
+    headline: r.headline || "",
+    plot: r.plot || null,
+    lat: r.lat ?? null,
+    lon: r.lon ?? null,
+    parameters: r.parameters || [],
+    recommendations: r.recommendations || [],
+    spectrum: r.spectrum || null,
+    leafFindings: r.leafFindings || [],
+  };
+  db.addScan(record);
+  db.logEvent("scan.ingested", `${record.crop} scan synced from ${record.deviceSerial || "an unpaired device"}`,
+    orgId, { deviceSerial: record.deviceSerial, score: record.score });
+  fleet.requestTrain("ingest"); // fold the new scan into the regional baselines
+  res.status(201).json({ id: record.id, status: "stored" });
+});
+
+const summary = (s) => ({
+  id: s.id, capturedAt: s.capturedAt, deviceSerial: s.deviceSerial,
+  crop: s.crop, score: s.score, headline: s.headline, plot: s.plot, lat: s.lat, lon: s.lon,
+});
+
+// --- scans: read (staff only, org-scoped) ---
+app.get("/api/v1/scans", requireStaff, (req, res) => res.json(visibleScans(req).map(summary)));
+app.get("/api/v1/scans/:id", requireStaff, (req, res) => {
+  const s = db.getScan(req.params.id);
+  // Hide cross-org scans (404, not 403, so their existence isn't leaked).
+  if (!s || (req.staff.role !== "superadmin" && s.orgId !== req.staff.orgId))
+    return res.status(404).json({ error: "not_found" });
+  res.json(s);
+});
+
+app.get("/api/v1/stats", requireStaff, (req, res) => {
+  const scans = visibleScans(req);
+  const byCrop = {};
+  const devices = new Set();
+  let sum = 0;
+  scans.forEach((s) => {
+    byCrop[s.crop] = (byCrop[s.crop] || 0) + 1;
+    if (s.deviceSerial) devices.add(s.deviceSerial);
+    sum += s.score || 0;
+  });
+  res.json({
+    scans: scans.length,
+    users: visibleUsers(req).length,
+    devices: devices.size,
+    avgScore: scans.length ? Math.round(sum / scans.length) : 0,
+    byCrop,
+  });
+});
+
+app.get("/api/v1/users", requireStaff, (req, res) => res.json(visibleUsers(req).map(publicUser)));
+
+// --- Growers (users enriched with activity) ---
+app.get("/api/v1/growers", requireStaff, (req, res) => {
+  const scans = visibleScans(req);
+  res.json(visibleUsers(req).map((u) => {
+    const mine = scans.filter((s) => s.userId === u.id);
+    const last = mine[0]; // scans stored newest-first
+    return {
+      id: u.id, name: u.name, email: u.email, createdAt: u.createdAt,
+      scanCount: mine.length,
+      lastScanAt: last ? last.capturedAt : null,
+      lastScore: last ? last.score : null,
+    };
+  }));
+});
+
+// --- Devices / fleet (derived from scans) ---
+app.get("/api/v1/devices", requireStaff, (req, res) => {
+  const map = new Map();
+  visibleScans(req).forEach((s) => {
+    if (!s.deviceSerial) return;
+    const d = map.get(s.deviceSerial) || { serial: s.deviceSerial, scans: 0, lastSeen: 0, crops: new Set() };
+    d.scans++;
+    d.lastSeen = Math.max(d.lastSeen, s.capturedAt || 0);
+    if (s.crop) d.crops.add(s.crop);
+    map.set(s.deviceSerial, d);
+  });
+  res.json([...map.values()].map((d) => ({ serial: d.serial, scans: d.scans, lastSeen: d.lastSeen, crops: [...d.crops] }))
+    .sort((a, b) => b.lastSeen - a.lastSeen));
+});
+
+// --- Analytics (parameter stats, deficiency prevalence, geo, distributions) ---
+app.get("/api/v1/analytics", requireStaff, (req, res) => {
+  const scans = visibleScans(req);
+  const paramSum = {}, paramCount = {}, low = {}, total = scans.length || 1;
+  const geo = [];
+  const buckets = { poor: 0, attention: 0, fair: 0, healthy: 0 };
+  const byDay = {};
+
+  scans.forEach((s) => {
+    (s.parameters || []).forEach((p) => {
+      paramSum[p.key] = (paramSum[p.key] || 0) + (p.value || 0);
+      paramCount[p.key] = (paramCount[p.key] || 0) + 1;
+      if (fleet.isDeficient(p.key, p.level)) low[p.key] = (low[p.key] || 0) + 1;
+    });
+    if (s.lat != null && s.lon != null) geo.push({ lat: s.lat, lon: s.lon, score: s.score, crop: s.crop });
+    const sc = s.score || 0;
+    if (sc < 45) buckets.poor++; else if (sc < 60) buckets.attention++; else if (sc < 75) buckets.fair++; else buckets.healthy++;
+    const day = new Date(s.capturedAt || Date.now()).toISOString().slice(0, 10);
+    byDay[day] = (byDay[day] || 0) + 1;
+  });
+
+  const paramAverages = Object.keys(paramSum).map((k) => ({
+    key: k, avg: paramSum[k] / paramCount[k], deficientPct: Math.round(((low[k] || 0) / total) * 100), samples: paramCount[k],
+  }));
+  res.json({
+    total: scans.length,
+    paramAverages,
+    buckets,
+    geo,
+    timeSeries: Object.keys(byDay).sort().map((d) => ({ date: d, count: byDay[d] })),
+  });
+});
+
+// --- Observability / ops (staff only, org-scoped) ---
+app.get("/api/v1/ops", requireStaff, (req, res) => {
+  const scans = visibleScans(req);
+  const now = Date.now();
+  const dayMs = 86400000;
+
+  // Fleet health, derived from scan-sync recency (the portal only "sees" a device
+  // when it syncs). active < 24h · idle < 7d · stale ≥ 7d.
+  const dmap = new Map();
+  scans.forEach((s) => {
+    if (!s.deviceSerial) return;
+    const d = dmap.get(s.deviceSerial) || { serial: s.deviceSerial, scans: 0, lastSeen: 0, orgId: s.orgId, crops: new Set() };
+    d.scans++; d.lastSeen = Math.max(d.lastSeen, s.capturedAt || 0);
+    if (s.crop) d.crops.add(s.crop);
+    dmap.set(s.deviceSerial, d);
+  });
+  const statusOf = (lastSeen) => {
+    const ageH = (now - lastSeen) / 3600000;
+    return ageH < 24 ? "active" : ageH < 24 * 7 ? "idle" : "stale";
+  };
+  const devices = [...dmap.values()]
+    .map((d) => ({ serial: d.serial, org: orgName(d.orgId), scans: d.scans, crops: [...d.crops], lastSeen: d.lastSeen, lastSeenAgo: humanAgo(now - d.lastSeen), status: statusOf(d.lastSeen) }))
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+  const summary = { total: devices.length, active: 0, idle: 0, stale: 0 };
+  devices.forEach((d) => { summary[d.status]++; });
+
+  // Usage
+  const byDay = {};
+  scans.forEach((s) => { const day = new Date(s.capturedAt || now).toISOString().slice(0, 10); byDay[day] = (byDay[day] || 0) + 1; });
+  const usage = {
+    last24hScans: scans.filter((s) => now - (s.capturedAt || 0) < dayMs).length,
+    last7dScans: scans.filter((s) => now - (s.capturedAt || 0) < 7 * dayMs).length,
+    byDay: Object.keys(byDay).sort().slice(-14).map((d) => ({ date: d, count: byDay[d] })),
+  };
+
+  const lastIngest = scans.map((s) => s.receivedAt).filter(Boolean).sort().slice(-1)[0] || null;
+  const events = visibleEvents(req).slice(0, 40);
+  const model = db.readFleetModel();
+  const usersInScope = visibleUsers(req);
+  const consented = usersInScope.filter((u) => u.consent && u.consent.given).length;
+
+  res.json({
+    system: {
+      uptimeMs: now - startedAt,
+      now: new Date(now).toISOString(),
+      tls: useTls,
+      scans: scans.length,
+      growers: visibleUsers(req).length,
+      devices: devices.length,
+      lastIngestAt: lastIngest,
+      lastIngestAgo: lastIngest ? humanAgo(now - Date.parse(lastIngest)) : "—",
+      events: db.allEvents().length,
+      training: model ? { trainedAt: model.trainedAt, scanCount: model.scanCount, regions: (model.regions || []).length } : null,
+    },
+    fleet: { summary, devices },
+    usage,
+    privacy: { policyVersion: POLICY_VERSION, retentionDays: RETENTION_DAYS, consentedGrowers: consented, totalGrowers: usersInScope.length },
+    events,
+  });
+});
+
+// --- Retention purge (admin+, org-scoped): delete scans past the retention window ---
+app.post("/api/v1/admin/retention/purge", requireStaff, requireAdmin, (req, res) => {
+  if (RETENTION_DAYS <= 0)
+    return res.json({ removed: 0, retentionDays: RETENTION_DAYS, message: "Retention is disabled (RETENTION_DAYS=0); nothing purged." });
+  const cutoff = Date.now() - RETENTION_DAYS * 86400000;
+  // Org admins purge only their own org; superadmin purges all (or ?org=).
+  let scopeOrgId = null;
+  if (req.staff.role !== "superadmin") scopeOrgId = req.staff.orgId;
+  else if (req.query.org) { const o = db.findOrgBySlug(req.query.org) || db.findOrgById(req.query.org); scopeOrgId = o ? o.id : "__none__"; }
+  const removed = db.deleteScansOlderThan(cutoff, scopeOrgId);
+  if (removed) { db.logEvent("retention.purge", `${removed} scan(s) older than ${RETENTION_DAYS}d purged`, scopeOrgId); fleet.requestTrain("retention"); }
+  res.json({ removed, retentionDays: RETENTION_DAYS, cutoff: new Date(cutoff).toISOString() });
+});
+
+// --- CSV export (staff only, org-scoped) ---
+app.get("/api/v1/export/scans.csv", requireStaff, (req, res) => {
+  const scans = visibleScans(req);
+  const cols = ["capturedAt", "deviceSerial", "crop", "plot", "score", "lat", "lon",
+    "OrganicCarbon", "Moisture", "Clay", "OrganicMatter", "Cec", "Nitrogen", "Ph", "Salinity", "Phosphorus", "Potassium"];
+  const rows = [cols.join(",")];
+  scans.forEach((s) => {
+    const pv = {};
+    (s.parameters || []).forEach((p) => { pv[p.key] = p.value; });
+    const cell = (k) => {
+      if (k === "capturedAt") return new Date(s.capturedAt || 0).toISOString();
+      if (["deviceSerial", "crop", "plot", "score", "lat", "lon"].includes(k)) return s[k] ?? "";
+      return pv[k] ?? "";
+    };
+    rows.push(cols.map((k) => `"${String(cell(k)).replace(/"/g, '""')}"`).join(","));
+  });
+  res.setHeader("Content-Type", "text/csv");
+  res.setHeader("Content-Disposition", 'attachment; filename="phytospex_scans.csv"');
+  res.send(rows.join("\n"));
+});
+
+// --- Fleet-learning routes ---
+fleet.registerFleetRoutes(app, { requireStaff, anyAuth });
+firmware.registerFirmwareRoutes(app, { requireStaff, requireAdmin, anyAuth, logEvent: db.logEvent });
+
+app.use(express.static(path.join(__dirname, "public")));
+
+// --- listen (HTTP or HTTPS) ---
+function onListen(scheme) {
+  console.log(`PHYTOSPEX portal on ${scheme}://localhost:${PORT}`);
+  fleet.scheduleTraining(); // train once now (+ optional interval), then on every ingest
+}
+
+if (useTls) {
+  const https = require("https");
+  const options = { key: fs.readFileSync(process.env.TLS_KEY), cert: fs.readFileSync(process.env.TLS_CERT) };
+  https.createServer(options, app).listen(PORT, () => onListen("https"));
+  // Optional plain-HTTP → HTTPS redirect helper on a second port.
+  const rport = Number(process.env.HTTP_REDIRECT_PORT || 0);
+  if (rport) require("http").createServer((req, res) => {
+    const host = (req.headers.host || `localhost:${PORT}`).split(":")[0];
+    res.writeHead(301, { Location: `https://${host}:${PORT}${req.url}` });
+    res.end();
+  }).listen(rport, () => console.log(`  ↳ HTTP→HTTPS redirect on :${rport}`));
+} else {
+  app.listen(PORT, () => onListen("http"));
+}

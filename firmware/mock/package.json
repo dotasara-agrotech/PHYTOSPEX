@@ -1,0 +1,13 @@
+{
+  "name": "phytospex-mock-device",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mock PHYTOSPEX device (HTTP + WebSocket) for developing the app without hardware",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node mock-device.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

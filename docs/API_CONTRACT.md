@@ -1,0 +1,347 @@
+# PHYTOSPEX — API Contract
+
+The single source of truth shared by the **app** and the **firmware**. Both
+sides implement exactly this so they can be built and tested in parallel (the
+app against a mock, the device against these shapes).
+
+- Transport to device: **HTTP/1.1** + **WebSocket** over the device SoftAP.
+- Device base URL: `http://192.168.4.1` (ESP32-S3 SoftAP default gateway).
+- WebSocket: `ws://192.168.4.1/ws`.
+- Encoding: JSON, UTF-8. Units: SI unless noted. Time: ms since boot for device
+  uptime; ISO-8601 for app/portal.
+- Versioning: every payload carries `"apiVersion": 1`.
+
+---
+
+## Part A — Device SoftAP
+
+- SSID: `PHYTOSPEX-XXXX` where `XXXX` = last 2 bytes of MAC (hex, uppercase).
+- Security: WPA2 with a **unique per-device passphrase** derived on-device from
+  `sha256(factory_salt ‖ full_6-byte_MAC)` → an 11-char key `XXXXX-XXXXX` (base32,
+  no ambiguous glyphs). Because it uses the *full* MAC + a secret salt, the SSID
+  (which only exposes the low 2 bytes) does **not** reveal it, and a leaked key
+  can't open other units. The key is **never sent over the API** — it's printed on
+  the unit's **label + WiFi-join QR** (`WIFI:T:WPA;S:<ssid>;P:<pass>;;`), which the
+  app scans (or the user types) to join. *(Legacy shared `phytospex` remains only if
+  `AP_PER_DEVICE_PASSWORD=0`.)*
+- Channel: auto. Gateway/AP IP: `192.168.4.1`.
+
+> **App follow-up:** the app's fixed `DEVICE_AP_PASSPHRASE` is now obsolete — the
+> pairing flow must take the per-device key from the scanned QR / label (WifiConnector).
+
+---
+
+## Part B — Device REST API
+
+### `GET /api/info` — identity + static specs
+```json
+{
+  "apiVersion": 1,
+  "serialNumber": "PHX-24-0A1B2C",
+  "model": "PHYTOSPEX-1",
+  "hardwareRev": "combined_v2",
+  "firmwareVersion": "0.1.0",
+  "mcu": "ESP32-S3",
+  "channels": [405,470,530,590,660,740,850,940],
+  "features": ["scan","calibrate","telemetry","selftest"],
+  "manufactured": "2026-05",
+  "factoryCal": { "date": "2026-05-12", "referenceTile": "pass", "serialVerified": true },
+  "uptimeMs": 84213
+}
+```
+`factoryCal` is the end-of-line golden-tile record tying the serial to its
+pass/fail result (optional; omitted on units without a stored record).
+
+### `GET /api/telemetry` — live device health
+```json
+{
+  "apiVersion": 1,
+  "battery": { "percent": 78, "voltage": 3.92, "charging": false, "source": "MAX17048" },
+  "temperatureC": 27.4,
+  "temperatureSource": "TMP117",
+  "signalRssi": -47,
+  "calibration": { "state": "valid", "ageSec": 640, "tempAtCalC": 27.1 },
+  "busy": false,
+  "uptimeMs": 84213
+}
+```
+`calibration.state` ∈ `none | valid | stale`. `busy` = a scan/calibration is
+running (reject new commands with 409).
+
+### `GET /api/calibration` — current calibration detail
+```json
+{ "apiVersion": 1, "state": "valid", "white": true, "dark": true,
+  "ageSec": 640, "tempAtCalC": 27.1, "channels": 8 }
+```
+
+### `POST /api/calibrate` — run a reference capture
+Request:
+```json
+{ "type": "white" }      // "white" | "dark"
+```
+Response (also streamed on WS): `202 Accepted`
+```json
+{ "apiVersion": 1, "accepted": true, "type": "white", "op": "cal-8842" }
+```
+Progress + completion arrive on the WebSocket (see Part C). `409` if `busy`.
+
+**Integrity:** calibration only "takes" when the optical path produced a real
+signal. If the white reference reads at the noise floor (no light reaching the
+sensor) or white−dark shows no per-channel dynamic range (dead/absent LEDs or
+photodiode), the device sends `cal.done` with `"ok": false` and the calibration
+state stays `none`. A board with no optics therefore can **not** reach a
+`valid` calibration — it can't be tricked into "calibrated".
+
+### `POST /api/scan` — run a soil reflectance scan
+Request:
+```json
+{ "integrationMs": 40, "averages": 4, "note": "plot A" }   // all optional
+```
+Response: `202 Accepted`
+```json
+{ "apiVersion": 1, "accepted": true, "op": "scan-1207" }
+```
+Live per-wavelength samples stream on WS; a final `scan.result` frame (below) is
+sent on completion and is also retrievable via `GET /api/scan/last`.
+
+**Integrity:** if the optical ADC isn't responding, the request is rejected up
+front with `500 sensor` (never accepted). If the front end passes but the scan
+itself yields no real per-channel signal (sensor blocked/faulty mid-scan), the
+device emits a WS `error` frame with `"error":"sensor"` **instead of** a
+`scan.result` — it never returns a fabricated-looking spectrum. Requires a
+`valid` calibration (`412` otherwise).
+
+### `GET /api/scan/last` — last completed scan (for reconnect/retry)
+```json
+{
+  "apiVersion": 1,
+  "op": "scan-1207",
+  "timestampMs": 84100,
+  "integrationMs": 40,
+  "averages": 4,
+  "temperatureC": 27.5,
+  "calibrationApplied": true,
+  "channels": [
+    { "nm": 405, "raw": 118234, "reflectance": 0.182 },
+    { "nm": 470, "raw": 201559, "reflectance": 0.311 },
+    { "nm": 530, "raw": 268110, "reflectance": 0.402 },
+    { "nm": 590, "raw": 240880, "reflectance": 0.371 },
+    { "nm": 660, "raw": 205770, "reflectance": 0.318 },
+    { "nm": 740, "raw": 356820, "reflectance": 0.548 },
+    { "nm": 850, "raw": 402190, "reflectance": 0.606 },
+    { "nm": 940, "raw": 388440, "reflectance": 0.585 }
+  ]
+}
+```
+`reflectance` is 0–1, calibration-applied (raw/white after dark subtraction).
+`raw` is the 24-bit ADS1220 count for diagnostics.
+
+### `POST /api/selftest` — device self-test (synchronous)
+Checks each subsystem and returns the result directly (`409` if busy). The
+firmware reads a cached snapshot the main loop keeps fresh — including a **live
+optical probe** (ADS1220 config register read-back + an LED-on/off photodiode
+delta), so the "Optical ADC" and "LED channels" checks reflect the *real*
+hardware state, not just "we called begin()". A board with no photodiode/LEDs/ADC
+returns `fail` on those checks (and `overall: "fail"`). The mock simulates the
+full set; run it with `NO_OPTICS=1` to emulate a device with no optical front end.
+```json
+{
+  "apiVersion": 1,
+  "op": "selftest-970",
+  "overall": "warn",
+  "checks": [
+    { "name": "Battery gauge", "status": "pass", "detail": "82%  ·  4.01 V" },
+    { "name": "Temperature sensor", "status": "pass", "detail": "27.3 °C" },
+    { "name": "Optical ADC", "status": "pass", "detail": "initialised" },
+    { "name": "LED channels", "status": "pass", "detail": "8 channels" },
+    { "name": "Calibration", "status": "warn", "detail": "not calibrated" }
+  ]
+}
+```
+`status` ∈ `pass | warn | fail`; `overall` = worst of the checks.
+
+### `GET /api/events` — on-device event/error log
+A ring buffer of faults + notable events (boot/reset reason, optical faults, scan
+refusals, OTA applied), kept in RTC RAM so it **survives resets/OTA reboots** — for
+field diagnostics + warranty triage. Oldest→newest.
+```json
+{ "apiVersion": 1, "capacity": 24, "count": 2, "dropped": 0, "nextSeq": 2,
+  "events": [
+    { "seq": 0, "uptimeMs": 40,   "level": "info",  "code": "boot",  "message": "fw 0.1.0 reset=1" },
+    { "seq": 1, "uptimeMs": 8200, "level": "error", "code": "scan",  "message": "refused — optical sensor not responding" }
+  ] }
+```
+`level` ∈ `info | warn | error`. `dropped` counts entries overwritten once the ring is full.
+
+### Errors
+Standard shape, non-2xx:
+```json
+{ "apiVersion": 1, "error": "busy", "message": "A scan is in progress" }
+```
+Codes: `400` bad request, `409` busy, `412` not-calibrated (scan requires
+calibration when `requireCalibration` true), `500` sensor fault.
+
+---
+
+## Part C — Device WebSocket (`/ws`)
+
+Server→client frames, each an object with a `type`. Client may send
+`{"type":"ping"}`; server replies `{"type":"pong"}`.
+
+- Telemetry tick (~1 Hz):
+  ```json
+  { "type":"telemetry", "battery":{"percent":78,"voltage":3.92,"charging":false},
+    "temperatureC":27.4, "busy":false }
+  ```
+- Calibration progress:
+  ```json
+  { "type":"cal.progress", "op":"cal-8842", "calType":"white", "pct":62 }
+  { "type":"cal.done", "op":"cal-8842", "calType":"white", "ok":true }
+  ```
+- Scan progress — one per wavelength as it's measured:
+  ```json
+  { "type":"scan.sample", "op":"scan-1207", "index":3, "of":8,
+    "nm":590, "raw":240880, "reflectance":0.371 }
+  ```
+- Scan result — final, same body as `GET /api/scan/last` with `"type":"scan.result"`.
+- Faults: `{ "type":"error", "op":"scan-1207", "error":"sensor", "message":"..." }`.
+
+---
+
+## Part C-OTA — Signed firmware update (device)
+
+The device is offline (it hosts the AP), so the **app relays** a signed image it
+fetched from the portal. Signature scheme: **ECDSA P-256 over SHA-256(image)**,
+DER, base64. The device verifies version + hash + signature against the release
+public key baked into firmware before flashing — a tampered/unsigned image is
+refused. See `scripts/sign_firmware.js`.
+
+### `GET /api/ota/status`
+```json
+{ "apiVersion":1, "firmwareVersion":"0.1.0", "hardwareRev":"combined_v2", "updating":false }
+```
+
+### `POST /api/ota` — stream a signed image
+Body = raw firmware `.bin`. Manifest in headers:
+```
+X-FW-Version:   0.2.0
+X-FW-Sha256:    <hex sha-256 of the body>
+X-FW-Signature: <base64 DER ECDSA-P256 sig over the sha-256 digest>
+```
+- `200 { "ok":true, "applying":true, "to":"0.2.0" }` — verified; device reboots into the new image ~0.8 s later.
+- `400 { "error":"not_newer" | "sha_mismatch" | "bad_signature" | "bad_request", "message":… }`.
+- `409 { "error":"busy" }` while a scan/calibration/update is in progress.
+
+A freshly-flashed image boots *pending verification*; the firmware confirms it
+healthy after a passing optical self-test, else the bootloader rolls back on the
+next reset (full anti-rollback needs the rollback sdkconfig / secure boot).
+
+---
+
+## Part C-BLE — BLE provisioning (device)
+
+A frictionless alternative to the QR-label + WiFi-picker first-connect: the unit
+advertises a BLE GATT service (advertised **name = AP SSID**); the app reads the
+identity and the AP passphrase over an **encrypted (bonded)** link, then joins the
+device WiFi automatically. The AP and the HTTP/WS API above are unchanged — BLE
+only hands over the credentials.
+
+**GATT service** `6e40fe00-b5a3-f393-e0a9-e50e24dcca9e`
+
+| Characteristic | UUID | Access | Value |
+|---|---|---|---|
+| Identity | `6e40fe01-…` | read (plaintext) | `{ "apiVersion":1, "serial":"PHX-24-0A1B2C", "model":"PHYTOSPEX-1", "hwRev":"combined_v2", "fw":"0.1.0", "apSsid":"PHYTOSPEX-0A1B2C" }` |
+| AP passphrase | `6e40fe02-…` | read (**encrypted** — requires pairing/bond) | the WPA2 passphrase string |
+
+Pairing is ESP32 "just works" bonding (encrypted, no display/keypad) — enough to
+defeat a passive sniffer. The app parses the identity with `BleProvisioning.parseIdentity`
+and joins via the existing `DevicePairing` flow. The passphrase is the *same*
+per-device key the label/QR carries (`Sensors::apPassphrase()`).
+
+---
+
+## Part D — Internet data the app consumes (farmer soil context)
+
+Provider-agnostic; the app defines these interfaces and adapts a real provider
+(e.g. Open-Meteo for weather — no key; a soil dataset such as SoilGrids/ISRIC or
+a govt soil-health API for regional soil). Shapes the app expects:
+
+### Weather (by GPS)
+```json
+{ "tempC": 31.2, "humidity": 44, "rainfallMm24h": 0.0,
+  "forecast": [ { "date":"2026-07-24", "tMinC":26, "tMaxC":34, "rainMm":2.1 } ],
+  "source": "open-meteo" }
+```
+
+### Regional soil snapshot (by GPS)
+```json
+{ "soilType": "sandy loam", "typicalPh": [6.2, 7.1],
+  "typicalOrganicCarbonPct": [0.4, 0.8], "source": "soilgrids",
+  "note": "General regional reference, not a measurement of your sample." }
+```
+
+These are clearly labelled **reference** data in the UI, distinct from the
+device's measured values.
+
+---
+
+## Part E — Portal sync (client → portal; server built later)
+
+Configurable `portalBaseUrl`; **unset ⇒ disabled**.
+
+### `POST {portalBaseUrl}/api/v1/scans`
+```json
+{
+  "apiVersion": 1,
+  "clientId": "app-uuid",
+  "user": { "id": "guest-uuid", "guest": true },
+  "device": { "serialNumber": "PHX-24-0A1B2C", "firmwareVersion": "0.1.0" },
+  "location": { "lat": 31.10, "lon": 77.17, "accuracyM": 8.0 },
+  "capturedAt": "2026-07-23T18:30:00Z",
+  "crop": "wheat",
+  "spectrum": [ { "nm":405, "reflectance":0.182 }, "…" ],
+  "result": {
+    "score": 68,
+    "parameters": [
+      { "key":"ph", "value":6.4, "unit":"", "status":"ok" },
+      { "key":"organicMatter", "value":0.9, "unit":"%", "status":"low" },
+      { "key":"nitrogen", "value":180, "unit":"kg/ha", "status":"low" }
+    ],
+    "recommendations": [
+      { "kind":"fertilizer", "title":"Urea", "dose":"55 kg/acre",
+        "reason":"Low available nitrogen for wheat at tillering." }
+    ]
+  },
+  "photos": [ { "ref":"local://uuid", "kind":"leaf" } ]
+}
+```
+Response: `201` with server id; app marks the `sync_queue` row synced. Idempotent
+on `clientId` + `capturedAt` + device serial.
+
+---
+
+## Part E-FW — Portal firmware distribution (signed OTA)
+
+The portal stores signed images and serves the newest to the app, which relays
+it to the device (Part C-OTA). Same signature scheme; the portal verifies on
+upload so it only ever serves validly-signed images.
+
+- `GET /api/v1/firmware/latest?hwRev=combined_v2&channel=stable&current=0.1.0`
+  (signed-in) → `{ "available":true, "version":"0.2.0", "size":…, "sha256":…,
+  "sig":…, "imageUrl":"/api/v1/firmware/0.2.0/image?hwRev=combined_v2", … }` or
+  `{ "available":false, "reason":"up_to_date" | "no_build" }`.
+- `GET /api/v1/firmware/:version/image?hwRev=…` (signed-in) → the `.bin` (octet-stream).
+- `GET /api/v1/firmware` (staff) → all published manifests.
+- `POST /api/v1/firmware` (staff **admin**) → publish `{version, hwRev, channel?,
+  notes?, sha256, sig, imageBase64}`; rejected `400 bad_signature` unless the
+  sha-256 + signature verify against the release key.
+
+---
+
+## Part F — Mock device (for app dev without hardware)
+
+A tiny Node/Python mock implementing Part B + C (+ Part C-OTA) with canned but
+realistic data lets the app be built and demoed before firmware exists. A
+reference mock lives at `firmware/mock/` (see roadmap Phase 6) — its `POST
+/api/ota` runs the identical signature check. The app's `DeviceApi` base URL is
+swappable to the mock's address for development.

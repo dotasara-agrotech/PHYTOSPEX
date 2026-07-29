@@ -1,0 +1,262 @@
+// Tiny file-backed JSON store (no native deps). Fine for a starter portal;
+// swap for Postgres/SQLite when the fleet grows.
+//
+// Storage location is configurable so the store can live outside the repo in
+// production and so tests can point at a scratch file:
+//   DATA_DIR=/var/lib/phytospex   → <DATA_DIR>/store.json + fleet-model.json
+//   STORE_FILE=/path/store.json   → explicit store path (fleet model sits beside it)
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const FILE = process.env.STORE_FILE || path.join(DATA_DIR, "store.json");
+const FLEET_FILE = path.join(path.dirname(FILE), "fleet-model.json");
+
+const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staff: [], staffTokens: {}, events: [], firmware: [] };
+
+const FIRMWARE_DIR = path.join(path.dirname(FILE), "firmware"); // signed .bin images live beside the store
+
+const EVENT_CAP = 500; // ring-buffer the activity log so the store can't grow unbounded
+
+const slugify = (n) => String(n).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+function ensure() {
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  if (!fs.existsSync(FILE)) fs.writeFileSync(FILE, JSON.stringify(EMPTY, null, 2));
+}
+
+function read() {
+  ensure();
+  // Merge onto EMPTY so stores written by older versions gain new keys.
+  return { ...EMPTY, ...JSON.parse(fs.readFileSync(FILE, "utf8")) };
+}
+
+function write(data) {
+  ensure();
+  fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
+}
+
+module.exports = {
+  storePath: () => FILE,
+  // --- firmware (signed OTA images) ---
+  firmwareDir: () => FIRMWARE_DIR,
+  listFirmware() {
+    return read().firmware;
+  },
+  addFirmware(manifest) {
+    const d = read();
+    // Replace any existing manifest for the same version+hwRev, then append.
+    d.firmware = d.firmware.filter((f) => !(f.version === manifest.version && f.hwRev === manifest.hwRev));
+    d.firmware.push(manifest);
+    write(d);
+    return manifest;
+  },
+  // --- users (growers) ---
+  findUserByEmail(email) {
+    return read().users.find((u) => u.email.toLowerCase() === String(email).toLowerCase());
+  },
+  findUserById(id) {
+    return read().users.find((u) => u.id === id);
+  },
+  addUser(user) {
+    const d = read();
+    d.users.push(user);
+    write(d);
+    return user;
+  },
+  updateUser(id, patch) {
+    const d = read();
+    const u = d.users.find((x) => x.id === id);
+    if (!u) return null;
+    Object.assign(u, patch);
+    write(d);
+    return u;
+  },
+  // DPDP erasure: remove the account + its tokens. Scans are handled separately
+  // (detached/anonymised) so aggregate fleet baselines survive without PII.
+  removeUser(id) {
+    const d = read();
+    const before = d.users.length;
+    d.users = d.users.filter((u) => u.id !== id);
+    Object.keys(d.tokens).forEach((t) => { if (d.tokens[t] === id) delete d.tokens[t]; });
+    write(d);
+    return before !== d.users.length;
+  },
+  // --- grower tokens ---
+  setToken(token, userId) {
+    const d = read();
+    d.tokens[token] = userId;
+    write(d);
+  },
+  userIdForToken(token) {
+    return read().tokens[token] || null;
+  },
+  clearToken(token) {
+    const d = read();
+    delete d.tokens[token];
+    write(d);
+  },
+  // --- staff (portal operators) ---
+  findStaffByEmail(email) {
+    return read().staff.find((s) => s.email.toLowerCase() === String(email).toLowerCase());
+  },
+  findStaffById(id) {
+    return read().staff.find((s) => s.id === id);
+  },
+  addStaff(member) {
+    const d = read();
+    d.staff.push(member);
+    write(d);
+    return member;
+  },
+  updateStaff(id, patch) {
+    const d = read();
+    const m = d.staff.find((s) => s.id === id);
+    if (!m) return null;
+    Object.assign(m, patch);
+    write(d);
+    return m;
+  },
+  removeStaff(id) {
+    const d = read();
+    const before = d.staff.length;
+    d.staff = d.staff.filter((s) => s.id !== id);
+    // Revoke that member's tokens too.
+    Object.keys(d.staffTokens).forEach((t) => { if (d.staffTokens[t] === id) delete d.staffTokens[t]; });
+    write(d);
+    return before !== d.staff.length;
+  },
+  allStaff() {
+    return read().staff;
+  },
+  setStaffToken(token, staffId) {
+    const d = read();
+    d.staffTokens[token] = staffId;
+    write(d);
+  },
+  staffIdForToken(token) {
+    return read().staffTokens[token] || null;
+  },
+  clearStaffToken(token) {
+    const d = read();
+    delete d.staffTokens[token];
+    write(d);
+  },
+  // --- scans ---
+  addScan(scan) {
+    const d = read();
+    d.scans.unshift(scan);
+    write(d);
+    return scan;
+  },
+  allScans() {
+    return read().scans;
+  },
+  scansForUser(userId) {
+    return read().scans.filter((s) => s.userId === userId);
+  },
+  getScan(id) {
+    return read().scans.find((s) => s.id === id);
+  },
+  // Detach a grower's scans from their identity (erasure keeps the soil data for
+  // aggregate baselines but drops the personal link + geolocation).
+  anonymizeUserScans(userId) {
+    const d = read();
+    let n = 0;
+    d.scans.forEach((s) => { if (s.userId === userId) { s.userId = null; s.lat = null; s.lon = null; n++; } });
+    if (n) write(d);
+    return n;
+  },
+  // Retention purge: drop scans captured before cutoffMs (optionally one org). Returns count.
+  deleteScansOlderThan(cutoffMs, orgId = null) {
+    const d = read();
+    const before = d.scans.length;
+    d.scans = d.scans.filter((s) => {
+      const old = (s.capturedAt || 0) < cutoffMs;
+      const inScope = !orgId || s.orgId === orgId;
+      return !(old && inScope);
+    });
+    const removed = before - d.scans.length;
+    if (removed) write(d);
+    return removed;
+  },
+  allUsers() {
+    return read().users;
+  },
+  // --- observability: append-only activity/event log (capped) ---
+  addEvent(evt) {
+    const d = read();
+    d.events.unshift(evt);
+    if (d.events.length > EVENT_CAP) d.events.length = EVENT_CAP;
+    write(d);
+    return evt;
+  },
+  allEvents() {
+    return read().events;
+  },
+  logEvent(type, message, orgId = null, extra = {}) {
+    return module.exports.addEvent({ id: crypto.randomUUID(), at: new Date().toISOString(), type, message, orgId, ...extra });
+  },
+  // --- organizations (tenants) ---
+  allOrgs() {
+    return read().orgs;
+  },
+  findOrgById(id) {
+    return read().orgs.find((o) => o.id === id) || null;
+  },
+  findOrgBySlug(slug) {
+    const s = String(slug || "").toLowerCase();
+    return read().orgs.find((o) => o.slug === s) || null;
+  },
+  addOrg(org) {
+    const d = read();
+    d.orgs.push(org);
+    write(d);
+    return org;
+  },
+  hqOrg() {
+    return read().orgs.find((o) => o.kind === "hq") || null;
+  },
+  defaultOrg() {
+    return read().orgs.find((o) => o.slug === "default") || null;
+  },
+  // Ensure the tenant model exists and backfill any org-less legacy records.
+  // Idempotent — safe to call on every boot. Returns { hq, def }.
+  ensureTenancy() {
+    const d = read();
+    let changed = false;
+    let hq = d.orgs.find((o) => o.kind === "hq");
+    if (!hq) {
+      hq = { id: crypto.randomUUID(), name: process.env.ORG_HQ_NAME || "Dotasara Agrotech", slug: "hq", kind: "hq", createdAt: new Date().toISOString() };
+      d.orgs.push(hq); changed = true;
+    }
+    let def = d.orgs.find((o) => o.slug === "default");
+    if (!def) {
+      def = { id: crypto.randomUUID(), name: "Unassigned", slug: "default", kind: "tenant", createdAt: new Date().toISOString() };
+      d.orgs.push(def); changed = true;
+    }
+    // Backfill: staff → HQ, growers → default, scans → their grower's org (else default).
+    d.staff.forEach((s) => { if (!s.orgId) { s.orgId = hq.id; changed = true; } });
+    d.users.forEach((u) => { if (!u.orgId) { u.orgId = def.id; changed = true; } });
+    const userOrg = Object.fromEntries(d.users.map((u) => [u.id, u.orgId]));
+    d.scans.forEach((s) => { if (!s.orgId) { s.orgId = (s.userId && userOrg[s.userId]) || def.id; changed = true; } });
+    if (changed) write(d);
+    return { hq, def };
+  },
+  slugify,
+  // --- fleet-learning model (separate file; rebuilt from scans) ---
+  fleetModelPath: () => FLEET_FILE,
+  readFleetModel() {
+    try {
+      return JSON.parse(fs.readFileSync(FLEET_FILE, "utf8"));
+    } catch {
+      return null;
+    }
+  },
+  writeFleetModel(model) {
+    fs.mkdirSync(path.dirname(FLEET_FILE), { recursive: true });
+    fs.writeFileSync(FLEET_FILE, JSON.stringify(model, null, 2));
+    return model;
+  },
+};

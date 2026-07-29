@@ -1,0 +1,453 @@
+<resources>
+    <string name="app_name">PHYTOSPEX</string>
+    <string name="app_tagline">Soil, understood.</string>
+
+    <!-- Branding (Dotasara Agrotech) -->
+    <string name="brand_company">Dotasara Agrotech</string>
+    <string name="brand_byline">A Dotasara Agrotech product</string>
+    <string name="brand_copyright">© Dotasara Agrotech</string>
+
+    <!-- Contact us — REPLACE these placeholders with real Dotasara Agrotech details -->
+    <string name="contact_email">support@dotasara-agrotech.com</string>
+    <string name="contact_phone">+91 00000 00000</string>
+    <string name="contact_website">https://dotasara-agrotech.com</string>
+    <string name="contact_address">Dotasara Agrotech, India</string>
+    <string name="contact_hours">Mon–Sat, 9:00–18:00 IST</string>
+
+    <!-- Auth -->
+    <string name="login_title">Welcome</string>
+    <string name="login_subtitle">Sign in to sync your fields, or continue as a guest.</string>
+    <string name="login_email_hint">Email or phone</string>
+    <string name="login_button">Log in</string>
+    <string name="signup_button">Create account</string>
+    <string name="guest_button">Continue as guest</string>
+    <string name="guest_banner">You\'re a guest. Create an account to back up and sync your scans.</string>
+
+    <!-- Home -->
+    <string name="home_greeting">Your field</string>
+    <string name="home_new_scan">New soil scan</string>
+    <string name="home_connect_device">Connect device</string>
+    <string name="home_ai_camera">AI camera</string>
+    <string name="home_field_info">Field &amp; soil info</string>
+    <string name="home_recent">Recent results</string>
+
+    <!-- Device -->
+    <string name="connect_title">Connect your PHYTOSPEX</string>
+    <string name="connect_hint">Turn on the device and wait for the light to pulse, then scan.</string>
+    <string name="connect_scan">Scan for devices</string>
+    <string name="device_calibrate">Calibrate</string>
+    <string name="device_scan">Scan soil</string>
+
+    <!-- Generic -->
+    <string name="action_retry">Retry</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_save">Save</string>
+    <string name="action_share">Share</string>
+
+    <!-- ================================================================= -->
+    <!-- Offline soil advice (RecommendationEngine). Resolved via           -->
+    <!-- StringProvider so advice is generated in the in-app language.      -->
+    <!-- %1$s / %2$s are positional; keep them and keep %% for a literal %. -->
+    <!-- ================================================================= -->
+
+    <!-- pH -->
+    <string name="rec_lime_title">Apply agricultural lime</string>
+    <string name="rec_lime_dose">Raise pH gradually; confirm with a lime-requirement test</string>
+    <string name="rec_lime_reason">Soil is acidic (pH %1$s), which locks up phosphorus and nutrients.</string>
+    <string name="rec_gypsum_title">Apply gypsum and add organic matter</string>
+    <string name="rec_gypsum_dose">≈ 100–200 kg/acre gypsum; retest after a season</string>
+    <string name="rec_gypsum_reason">Soil is alkaline (pH %1$s); gypsum and compost improve structure and availability.</string>
+
+    <!-- Nitrogen (+ crop-specific urea dose + stage timing) -->
+    <string name="rec_n_title">Apply nitrogen (urea)</string>
+    <string name="rec_n_reason">Available nitrogen is low (%1$s kg/ha).</string>
+    <string name="rec_urea_rice_maize_cane">≈ 45–55 kg/acre urea, in 2–3 split doses</string>
+    <string name="rec_urea_wheat_cotton">≈ 35–45 kg/acre urea, in 2 splits</string>
+    <string name="rec_urea_vegetables">≈ 30–40 kg/acre urea, little and often</string>
+    <string name="rec_urea_pulses">≈ 10–15 kg/acre urea as a starter (pulses fix their own N)</string>
+    <string name="rec_urea_general">≈ 40 kg/acre urea, in split doses</string>
+    <string name="rec_n_stage_sowing">Apply part now as a basal dose at sowing and keep the rest for top-dressing.</string>
+    <string name="rec_n_stage_vegetative">This is the peak-demand stage — top-dress the nitrogen now.</string>
+    <string name="rec_n_stage_reproductive">Hold heavy nitrogen at flowering; give only a light foliar feed if clearly deficient.</string>
+    <string name="rec_n_stage_maturity">Don\'t apply nitrogen this late — it only delays maturity; save it for the next crop.</string>
+
+    <!-- Phosphorus / Potassium -->
+    <string name="rec_p_title">Apply phosphorus (DAP or SSP)</string>
+    <string name="rec_p_dose">≈ 40–50 kg/acre DAP at sowing (or 100 kg/acre SSP)</string>
+    <string name="rec_p_reason">Phosphorus is low (%1$s kg/ha); apply near the root zone at sowing.</string>
+    <string name="rec_k_title">Apply potassium (MOP)</string>
+    <string name="rec_k_dose">≈ 15–25 kg/acre muriate of potash</string>
+    <string name="rec_k_reason">Potassium is low (%1$s kg/ha); it aids water use and disease resistance.</string>
+
+    <!-- Organic matter -->
+    <string name="rec_om_title">Add organic matter</string>
+    <string name="rec_om_dose">2–3 t/acre well-rotted farmyard manure or compost</string>
+    <string name="rec_om_reason">Organic matter is %1$s (%2$s%%); it feeds soil life and holds water and nutrients.</string>
+
+    <!-- Salinity / moisture -->
+    <string name="rec_salinity_title">Manage salinity</string>
+    <string name="rec_salinity_dose">Improve drainage and leach with good-quality water; prefer SOP over MOP</string>
+    <string name="rec_salinity_reason">Salinity is high (EC %1$s dS/m); it stresses roots and limits water uptake.</string>
+    <string name="rec_moisture_low_title">Irrigate and mulch</string>
+    <string name="rec_moisture_low_dose">Water to field capacity; mulch to cut evaporation</string>
+    <string name="rec_moisture_low_reason">Soil moisture is low (%1$s%%) — seedlings and nutrient uptake will suffer.</string>
+    <string name="rec_moisture_high_title">Hold irrigation, improve drainage</string>
+    <string name="rec_moisture_high_dose">Let the topsoil dry; avoid waterlogging</string>
+    <string name="rec_moisture_high_reason">Soil is wet (%1$s%%); waterlogging starves roots of air.</string>
+
+    <!-- Healthy / no-action -->
+    <string name="rec_maintain_title">Maintain your soil</string>
+    <string name="rec_maintain_reason">Key indicators are in a healthy range. Keep adding organic matter and retest each season.</string>
+
+    <!-- Level words (used inside the organic-matter reason) -->
+    <string name="level_word_low">low</string>
+    <string name="level_word_marginal">on the low side</string>
+    <string name="level_word_high">high</string>
+    <string name="level_word_optimal">good</string>
+    <string name="level_word_unknown">uncertain</string>
+
+    <!-- ================================================================= -->
+    <!-- Result headline + per-parameter notes (SoilResultAssembler).       -->
+    <!-- ================================================================= -->
+
+    <!-- Headline + no-scan fallback -->
+    <string name="hl_no_soil">Add a soil scan for a full diagnosis</string>
+    <string name="hl_band_healthy">Healthy soil</string>
+    <string name="hl_band_fair">Fairly healthy soil</string>
+    <string name="hl_band_attention">Soil needs attention</string>
+    <string name="hl_band_poor">Poor soil — act soon</string>
+    <string name="hl_with_issues">%1$s · watch %2$s</string>
+    <string name="rec_scan_title">Run a soil scan</string>
+    <string name="rec_scan_reason">Photos alone can\'t measure soil chemistry. Scan a soil sample for nutrient advice.</string>
+
+    <!-- Short parameter names for the headline "watch …" list -->
+    <string name="param_short_organic_carbon">organic carbon</string>
+    <string name="param_short_organic_matter">organic matter</string>
+    <string name="param_short_moisture">moisture</string>
+    <string name="param_short_clay">clay</string>
+    <string name="param_short_cec">CEC</string>
+    <string name="param_short_nitrogen">nitrogen</string>
+    <string name="param_short_ph">pH</string>
+    <string name="param_short_salinity">salinity</string>
+    <string name="param_short_phosphorus">phosphorus</string>
+    <string name="param_short_potassium">potassium</string>
+
+    <!-- Organic carbon / matter -->
+    <string name="note_oc_low">Low organic carbon — the strongest thing you can build. Add compost/FYM.</string>
+    <string name="note_oc_marginal">A little low — keep returning residues and manure.</string>
+    <string name="note_oc_high">Rich in organic carbon.</string>
+    <string name="note_oc_ok">Healthy organic carbon.</string>
+    <string name="note_om_low">Low — derived from organic carbon (× 1.72).</string>
+    <string name="note_om_ok">Derived from organic carbon.</string>
+
+    <!-- Moisture -->
+    <string name="note_moisture_low">Dry — irrigate before sowing or top-dressing.</string>
+    <string name="note_moisture_high">Wet — let it drain before working the soil.</string>
+    <string name="note_moisture_ok">Good working moisture.</string>
+
+    <!-- CEC -->
+    <string name="note_cec_low">Low nutrient-holding capacity — feed little and often. Derived from clay + carbon.</string>
+    <string name="note_cec_ok">Nutrient-holding capacity (derived from clay + organic carbon).</string>
+
+    <!-- pH -->
+    <string name="note_ph_acidic">Acidic — can lock up phosphorus and stunt growth.</string>
+    <string name="note_ph_alkaline">Alkaline — iron and zinc get less available.</string>
+    <string name="note_ph_ok">In the comfortable range for most crops.</string>
+
+    <!-- Salinity -->
+    <string name="note_salinity_high">Salty — can stress roots and cut water uptake.</string>
+    <string name="note_salinity_marginal">Slightly salty — watch salt-sensitive crops.</string>
+    <string name="note_salinity_ok">Salinity looks fine.</string>
+
+    <!-- Nutrients (N/P/K share the template; %1$s is the nutrient name) -->
+    <string name="note_nutrient_low">%1$s is low for a good yield.</string>
+    <string name="note_nutrient_marginal">%1$s is moderate — top up for demanding crops.</string>
+    <string name="note_nutrient_high">%1$s is plentiful.</string>
+    <string name="note_nutrient_ok">%1$s looks sufficient.</string>
+    <string name="nutrient_name_nitrogen">Nitrogen</string>
+    <string name="nutrient_name_phosphorus">Phosphorus</string>
+    <string name="nutrient_name_potassium">Potassium</string>
+
+    <!-- Texture (Clay); %1$s is the texture class -->
+    <string name="note_texture">Texture ≈ %1$s. Affects how the soil holds water and nutrients.</string>
+    <string name="texture_sandy">sandy</string>
+    <string name="texture_sandy_loam">sandy loam</string>
+    <string name="texture_loam">loam</string>
+    <string name="texture_clay_loam">clay loam</string>
+    <string name="texture_clay">clay</string>
+
+    <!-- Crop names (chips / calendar prompt) + crop-calendar prompts -->
+    <string name="crop_name_general">General</string>
+    <string name="crop_name_wheat">Wheat</string>
+    <string name="crop_name_rice">Rice</string>
+    <string name="crop_name_maize">Maize</string>
+    <string name="crop_name_cotton">Cotton</string>
+    <string name="crop_name_sugarcane">Sugarcane</string>
+    <string name="crop_name_vegetables">Vegetables</string>
+    <string name="crop_name_pulses">Pulses</string>
+    <string name="stage_prompt">Which stage is your %1$s in?</string>
+    <string name="stage_prompt_generic">Which crop stage are you in?</string>
+    <string name="stage_hint">Pick your crop\'s current stage to see what to do now — nitrogen timing, irrigation and the key tasks for that stage.</string>
+    <string name="stage_disclaimer">Timing is indicative and shifts with variety, sowing date and weather.</string>
+
+    <!-- ================================================================= -->
+    <!-- Fertilizer plan (FertilizerCatalog + plan card) + units            -->
+    <!-- ================================================================= -->
+    <string name="fert_prod_urea">Urea</string>
+    <string name="fert_prod_dap">DAP</string>
+    <string name="fert_prod_ssp">SSP</string>
+    <string name="fert_prod_mop">MOP</string>
+    <string name="fert_prod_sop">SOP</string>
+    <string name="fert_prod_zinc">Zinc sulphate</string>
+    <string name="fert_prod_borax">Borax</string>
+    <string name="fert_prod_gypsum">Gypsum</string>
+    <string name="fert_prod_lime">Agricultural lime</string>
+    <string name="fert_prod_fym">Farmyard manure / compost</string>
+    <string name="fert_nut_n">Nitrogen (N)</string>
+    <string name="fert_nut_p">Phosphorus (P)</string>
+    <string name="fert_nut_k">Potassium (K)</string>
+    <string name="fert_nut_zn">Zinc (Zn)</string>
+    <string name="fert_nut_b">Boron (B)</string>
+    <string name="fert_nut_ca_s">Calcium / Sulphur</string>
+    <string name="fert_nut_ph">pH amendment</string>
+    <string name="fert_nut_om">Organic matter</string>
+    <string name="fert_plot_area">Plot area</string>
+    <string name="fert_total">Estimated total</string>
+    <string name="fert_area_smaller">Smaller area</string>
+    <string name="fert_area_larger">Larger area</string>
+    <string name="fert_bags">≈ %1$s bags (%2$d kg)</string>
+    <string name="fert_rate">%1$s/acre</string>
+    <string name="fert_price_note">Amounts and prices are indicative — doses use the mid of the suggested range and retail prices vary by brand, region and season. Confirm at your local dealer.</string>
+    <string name="unit_kg">%1$s kg</string>
+    <string name="unit_tonnes">%1$s t</string>
+    <plurals name="unit_acre">
+        <item quantity="one">%1$s acre</item>
+        <item quantity="other">%1$s acres</item>
+    </plurals>
+
+    <!-- Dose safety net (DoseGuard) — shown when a dose is capped -->
+    <string name="dose_caution">⚠ The suggested amount looked too high and was capped to a safe range — confirm the exact dose with a local agronomist.</string>
+    <string name="dose_safe_generic">use a safe rate and confirm locally</string>
+    <string name="dose_safe_urea">≈ 40–130 kg/acre urea, in split doses</string>
+    <string name="dose_safe_dap">≈ 40–60 kg/acre DAP at sowing</string>
+    <string name="dose_safe_ssp">≈ 100–150 kg/acre SSP</string>
+    <string name="dose_safe_mop">≈ 15–50 kg/acre muriate of potash</string>
+    <string name="dose_safe_sop">≈ 15–50 kg/acre SOP</string>
+    <string name="dose_safe_gypsum">≈ 100–400 kg/acre gypsum (more only for reclamation)</string>
+    <string name="dose_safe_lime">as per a lime-requirement test</string>
+    <string name="dose_safe_zinc">≈ 8–10 kg/acre zinc sulphate</string>
+    <string name="dose_safe_borax">≈ 2–4 kg/acre borax</string>
+    <string name="dose_safe_fym">2–10 t/acre well-rotted manure/compost</string>
+
+    <!-- ================================================================= -->
+    <!-- Result screen chrome (sections, scaffold, notes, param names)      -->
+    <!-- ================================================================= -->
+    <string name="result_title">Result</string>
+    <string name="action_done">Done</string>
+    <string name="result_not_found">This result could not be found.</string>
+    <string name="cd_read_aloud">Read aloud</string>
+    <string name="cd_share">Share</string>
+    <string name="share_shc">Soil Health Card (PDF)</string>
+    <string name="share_full">Share full report (PDF)</string>
+    <string name="share_sms">Send summary as SMS</string>
+    <string name="share_csv">Export CSV</string>
+    <string name="share_chooser">Share report</string>
+    <string name="score_of_100">of 100</string>
+
+    <string name="sec_soil_readings">Soil readings</string>
+    <string name="sec_leaf_check">Leaf check</string>
+    <string name="sec_recommendations">Recommendations</string>
+    <string name="sec_fert_plan">Fertilizer plan · estimated cost</string>
+    <string name="sec_crop_calendar">Crop calendar · what to do now</string>
+    <string name="sec_spectrum">Spectrum</string>
+    <string name="sec_how_to_read">How to read this</string>
+    <string name="sec_typical_soil">Typical soil near you</string>
+
+    <string name="howto_body1">All readings come from the device\'s 8-wavelength light scan — no chemical probes. The range under a value is its confidence band; wider means less certain. Use results as guidance, not exact lab numbers.</string>
+    <string name="howto_body2">Micronutrients (Zn, Fe, B, Mn, Cu) can\'t be read by light alone, so they aren\'t shown — use a reagent lab test for those.</string>
+    <string name="result_disclaimer">Guidance only — for large applications, confirm with a local agronomist. Crop: %1$s.</string>
+    <string name="speech_score">Soil score %1$d out of 100.</string>
+    <string name="speech_top">Top suggestion: %1$s.</string>
+
+    <!-- Status chips + full parameter names (rows / regional baseline) -->
+    <string name="status_low">Low</string>
+    <string name="status_fair">Fair</string>
+    <string name="status_good">Good</string>
+    <string name="status_high">High</string>
+    <string name="param_name_organic_carbon">Organic carbon</string>
+    <string name="param_name_moisture">Moisture</string>
+    <string name="param_name_clay">Clay</string>
+    <string name="param_name_organic_matter">Organic matter</string>
+    <string name="param_name_cec">CEC</string>
+    <string name="param_name_nitrogen">Nitrogen (N)</string>
+    <string name="param_name_ph">pH</string>
+    <string name="param_name_salinity">Salinity (EC)</string>
+    <string name="param_name_phosphorus">Phosphorus (P)</string>
+    <string name="param_name_potassium">Potassium (K)</string>
+    <plurals name="baseline_ref">
+        <item quantity="one">Reference from %1$d nearby PHYTOSPEX scan — not a measurement of your sample.</item>
+        <item quantity="other">Reference from %1$d nearby PHYTOSPEX scans — not a measurement of your sample.</item>
+    </plurals>
+
+    <!-- ================================================================= -->
+    <!-- Onboarding (first-run walkthrough) + Home guided first-scan        -->
+    <!-- ================================================================= -->
+    <string name="onb_skip">Skip</string>
+    <string name="onb_next">Next</string>
+    <string name="onb_get_started">Get started</string>
+    <string name="onb_s1_title">Welcome to PHYTOSPEX</string>
+    <string name="onb_s1_body">Test your soil in minutes and get simple, local advice — no lab needed.</string>
+    <string name="onb_s2_title">1. Connect your device</string>
+    <string name="onb_s2_body">Turn on your PHYTOSPEX and join its Wi-Fi. Scan the QR on the label to pair securely.</string>
+    <string name="onb_s3_title">2. Calibrate</string>
+    <string name="onb_s3_body">Place the white and dark caps when prompted. Calibration keeps every reading accurate.</string>
+    <string name="onb_s4_title">3. Scan the soil</string>
+    <string name="onb_s4_body">Fill the cup with your soil sample, choose the crop, and tap Scan. Results come in seconds.</string>
+    <string name="onb_s5_title">4. Read your results</string>
+    <string name="onb_s5_body">See soil health, a costed fertilizer plan and a crop calendar — in your language. Tap the speaker to hear it read aloud.</string>
+    <string name="home_first_scan_title">Ready for your first scan?</string>
+    <string name="home_first_scan_body">Connect your PHYTOSPEX and test a soil sample — we\'ll guide you through it.</string>
+
+    <!-- ================================================================= -->
+    <!-- Scan journey: shared actions · Analyzing · Calibrate · Connect · Scan -->
+    <!-- ================================================================= -->
+    <string name="action_try_again">Try again</string>
+    <string name="action_cancel">Cancel</string>
+
+    <string name="analyzing_title">Analyzing your soil…</string>
+    <string name="analyzing_body">Reading the spectrum and matching soil indicators.</string>
+
+    <!-- Calibrate -->
+    <string name="cal_title">Calibration</string>
+    <string name="cal_run_white">Run white reference</string>
+    <string name="cal_run_dark">Run dark reference</string>
+    <string name="cal_white_title">Place the white cap</string>
+    <string name="cal_white_body">Fit the white reference cap over the sensor window, then run the white reference.</string>
+    <string name="cal_measuring_white">Measuring white reference…</string>
+    <string name="cal_dark_title">Now the dark reference</string>
+    <string name="cal_dark_body">Remove the cap and cover the sensor completely so no light gets in, then run the dark reference.</string>
+    <string name="cal_measuring_dark">Measuring dark reference…</string>
+    <string name="cal_done_title">Calibrated</string>
+    <string name="cal_done_body">Your device is calibrated and ready to scan.</string>
+    <string name="cal_error_title">Calibration problem</string>
+    <string name="cal_error_default">Something went wrong. Please try again.</string>
+
+    <!-- Connect -->
+    <string name="connect_action">Connect device</string>
+    <string name="connect_pair_new">Pair a new device</string>
+    <string name="connect_pair_title">Pair your device</string>
+    <string name="connect_pair_body">Scan the QR code on your PHYTOSPEX label — or type the network name and password printed next to it.</string>
+    <string name="connect_scan_qr">Scan QR code</string>
+    <string name="connect_field_network">Network (PHYTOSPEX-…)</string>
+    <string name="connect_field_password">Password</string>
+    <string name="connect_pair_confirm">Pair &amp; connect</string>
+    <string name="connect_idle_title">Turn on your PHYTOSPEX</string>
+    <string name="connect_step1">Press the power button and wait for the light to pulse.</string>
+    <string name="connect_step2">Tap Connect device below.</string>
+    <string name="connect_step3">Choose your PHYTOSPEX in the WiFi picker that appears.</string>
+    <string name="connect_idle_note">Your phone joins the device\'s own WiFi. Keep mobile data on if you also want weather and AI while connected.</string>
+    <string name="connect_dialog_note">If a WiFi dialog appears, choose your PHYTOSPEX and tap Connect.</string>
+    <string name="connect_failed_title">Couldn\'t connect</string>
+    <string name="connect_failed_hint">Make sure the device is on and its light is pulsing, then try again.</string>
+
+    <!-- Scan -->
+    <string name="scan_title">Soil scan</string>
+    <string name="scan_start">Start scan</string>
+    <string name="scan_done_body">Opening your result…</string>
+    <string name="scan_failed_default">The scan failed.</string>
+    <string name="scan_before_title">Before you scan</string>
+    <string name="scan_before_body">Press the sensor window flat against the prepared soil so no outside light gets in, then start the scan and hold still.</string>
+    <string name="scan_crop_section">Crop (for tailored advice)</string>
+    <string name="scan_plot_section">Plot / field (optional)</string>
+    <string name="scan_plot_placeholder">e.g. North field</string>
+    <string name="scan_plot_hint_empty">Name a plot to track its soil over time. Add fields (with GPS) in Fields &amp; plots.</string>
+    <string name="scan_plot_hint_saved">Pick a saved field to add its GPS, or type a one-off plot name.</string>
+    <string name="scan_scanning">Scanning…</string>
+    <string name="scan_wavelength">Wavelength %1$d of %2$d</string>
+    <string name="scan_hold_still">Keep the sensor pressed flat and still.</string>
+    <string name="scan_error_title">Scan didn\'t finish</string>
+
+    <!-- ================================================================= -->
+    <!-- Home + Settings (+ shared section/labels)                          -->
+    <!-- ================================================================= -->
+    <string name="sec_help_support">Help &amp; support</string>
+    <string name="manual_title">Manual &amp; help</string>
+    <string name="contact_title">Contact us</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Home -->
+    <string name="home_greeting_named">Hello, %1$s</string>
+    <string name="home_guest_session">Guest session</string>
+    <string name="home_device_connected">Connected</string>
+    <string name="home_device_battery">Connected · battery %1$d%%</string>
+    <string name="home_device_none_title">No device connected</string>
+    <string name="home_device_none_body">Turn on your PHYTOSPEX and connect over WiFi.</string>
+    <string name="home_status_live">Live</string>
+    <string name="home_sec_start">Start</string>
+    <string name="home_new_scan_sub">Connect, calibrate and test a soil sample</string>
+    <string name="home_ai_camera_sub">Photograph leaves for a visual check</string>
+    <string name="home_sec_explore">Explore</string>
+    <string name="home_field_info_sub">Weather and local soil for your location</string>
+    <string name="home_plots">Fields &amp; plots</string>
+    <string name="home_plots_sub">Manage your plots and their GPS</string>
+    <string name="home_history">History</string>
+    <string name="home_history_sub">Your past results</string>
+    <string name="home_manual_sub">How to use PHYTOSPEX, step by step</string>
+    <string name="home_contact_sub">Reach Dotasara Agrotech support</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_sec_language">Language</string>
+    <string name="settings_app_language">App language</string>
+    <string name="settings_lang_system">System</string>
+    <string name="settings_sec_display">Display</string>
+    <string name="settings_sunlight">Sunlight mode</string>
+    <string name="settings_sunlight_sub">Higher contrast for reading outdoors</string>
+    <string name="settings_text_size">Text size</string>
+    <string name="settings_text_normal">Normal</string>
+    <string name="settings_text_large">Large</string>
+    <string name="settings_text_larger">Larger</string>
+    <string name="settings_manual_sub">How to use PHYTOSPEX</string>
+    <string name="settings_contact_sub">Dotasara Agrotech support</string>
+    <string name="settings_sec_privacy">Privacy &amp; data</string>
+    <string name="settings_policy_version">Policy v%1$s</string>
+    <string name="settings_retention_days">data kept %1$d days</string>
+    <string name="settings_export">Export my data</string>
+    <string name="settings_delete_account">Delete my account &amp; data</string>
+    <string name="settings_local_note">You\'re using this app locally — no personal data is stored on our servers.</string>
+    <string name="settings_delete_title">Delete your account?</string>
+    <string name="settings_delete_body">This permanently deletes your account. Your scans are anonymised and kept only as aggregate regional data. This can\'t be undone.</string>
+    <string name="settings_sec_account">Account</string>
+    <string name="settings_sign_out">Sign out</string>
+
+    <!-- Device detail -->
+    <string name="dev_title">Device</string>
+    <string name="cd_device_health">Device health</string>
+    <string name="cd_disconnect">Disconnect</string>
+    <string name="dev_sec_health">Health</string>
+    <string name="dev_sec_device">Device</string>
+    <string name="dev_serial">Serial number</string>
+    <string name="dev_model">Model</string>
+    <string name="dev_firmware">Firmware</string>
+    <string name="dev_channels">Channels</string>
+    <string name="dev_signal">Signal</string>
+    <string name="dev_battery">Battery</string>
+    <string name="dev_temperature">Temperature</string>
+    <string name="dev_calibration">Calibration</string>
+    <string name="dev_battery_text">%1$d%%  ·  %2$s V</string>
+    <string name="dev_batt_charging">Charging</string>
+    <string name="dev_batt_critical">Critical</string>
+    <string name="dev_temp_check">Check</string>
+    <string name="dev_temp_normal">Normal</string>
+    <string name="dev_cal_not">Not calibrated</string>
+    <string name="dev_cal_valid_age">Valid · %1$s</string>
+    <string name="dev_cal_valid">Valid</string>
+    <string name="dev_cal_stale">Stale · re-calibrate</string>
+    <string name="dev_cal_needed">Needed</string>
+    <string name="dev_cal_ready">Ready</string>
+    <string name="dev_cal_chip_stale">Stale</string>
+    <string name="dev_age_now">just now</string>
+    <string name="dev_age_min">%1$d min ago</string>
+    <string name="dev_age_hr">%1$d h ago</string>
+    <string name="dev_disconnected_body">Connect your PHYTOSPEX to see its details.</string>
+</resources>

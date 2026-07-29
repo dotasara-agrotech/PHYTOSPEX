@@ -1,0 +1,9 @@
+<resources>
+    <!-- Mirror of the Compose "Soil & Sage" tokens, for the splash + system chrome. -->
+    <color name="beige_background">#F3ECE0</color>
+    <color name="beige_surface">#FBF7F0</color>
+    <color name="sage_primary">#7C8B6A</color>
+    <color name="clay_secondary">#C08457</color>
+    <color name="warm_charcoal">#3A342B</color>
+    <color name="ic_launcher_background">#EAE0CF</color>
+</resources>

@@ -1,0 +1,13 @@
+{
+  "name": "phytospex-portal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PHYTOSPEX grower portal — receives soil scans, user auth, ops dashboard",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

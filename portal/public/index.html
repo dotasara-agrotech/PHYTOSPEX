@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PHYTOSPEX — Admin Panel</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Staff sign-in gate (shown until a valid staff token is present) -->
+  <div id="login" class="login-overlay" hidden>
+    <form id="login-form" class="login-card">
+      <div class="brand center">
+        <span class="mark">🌱</span>
+        <div>
+          <div class="title">PHYTOSPEX</div>
+          <div class="byline">Admin panel · staff sign-in</div>
+        </div>
+      </div>
+      <label>Email<input id="login-email" type="email" autocomplete="username" required /></label>
+      <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+      <p id="login-error" class="login-error" hidden></p>
+      <button type="submit" class="btn wide-btn">Sign in</button>
+      <p class="muted center small">Dotasara Agrotech · authorised staff only</p>
+    </form>
+  </div>
+
+  <div class="app" id="app" hidden>
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="mark">🌱</span>
+        <div>
+          <div class="title">PHYTOSPEX</div>
+          <div class="byline">Admin panel</div>
+        </div>
+      </div>
+      <nav id="nav">
+        <a data-view="overview" class="active">Overview</a>
+        <a data-view="scans">Scans</a>
+        <a data-view="growers">Growers</a>
+        <a data-view="devices">Fleet</a>
+        <a data-view="analytics">Analytics</a>
+        <a data-view="fleetlearning">Fleet learning</a>
+        <a data-view="ops">Ops</a>
+        <a data-view="team" id="nav-team" hidden>Team</a>
+      </nav>
+      <div class="side-foot">Dotasara Agrotech<br /><span class="muted">Grower portal · v0.1</span></div>
+    </aside>
+
+    <div class="content">
+      <header class="topbar">
+        <h1 id="page-title">Overview</h1>
+        <div class="actions">
+          <div id="org-filter-wrap" class="org-filter-wrap" hidden>
+            <select id="org-filter" class="org-filter" title="Scope to one organization"></select>
+          </div>
+          <button id="export-csv" class="btn ghost">Export CSV</button>
+          <button id="refresh" class="btn">Refresh</button>
+          <div class="staffbox">
+            <span id="staff-name" class="muted small"></span>
+            <button id="logout" class="btn ghost small">Sign out</button>
+          </div>
+        </div>
+      </header>
+      <main>
+        <section id="view-overview" class="view"></section>
+        <section id="view-scans" class="view" hidden></section>
+        <section id="view-growers" class="view" hidden></section>
+        <section id="view-devices" class="view" hidden></section>
+        <section id="view-analytics" class="view" hidden></section>
+        <section id="view-fleetlearning" class="view" hidden></section>
+        <section id="view-ops" class="view" hidden></section>
+        <section id="view-team" class="view" hidden></section>
+      </main>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
