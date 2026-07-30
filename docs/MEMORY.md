@@ -625,6 +625,90 @@ Model: `SoilParameter{key,value,unit,level,note,bandLow,bandHigh}`.
   KSP move in lockstep. The bad bump had also injected AGP-9-only flags
   (`android.builtInKotlin`, `android.newDsl`, …) into gradle.properties — removed.
 
+## Portal deployment (Google Cloud) — current state 2026-07-30
+Superseding the earlier `phytospex-git` service that was mistakenly created under
+**"My First Project"** (id `shaped-totem-503912-k2`). That old project's resources
+were identified and are being avoided; the intended production deployment now lives
+under the correct **PHYTOSPEX** Google Cloud project, fronted by an external HTTPS
+load balancer + custom domain.
+
+**Architecture** (all in region `asia-south1` / Mumbai):
+```
+User → HTTPS → admin.dotasaraagrotech.in
+     → External HTTPS Load Balancer (phytospex-admin-lb, IP 34.120.137.188, Premium tier, :443)
+     → Backend service (phytospex-backend, protocol HTTPS, Cloud CDN off, logging on @100%)
+     → Serverless NEG (phytospex-neg, endpoint type = Cloud Run)
+     → Cloud Run service (phytospex-backend) → PHYTOSPEX portal app
+```
+
+**Resources created**
+- Cloud Run service: `phytospex-backend` (asia-south1) — serverless, autoscales on requests.
+- Serverless NEG: `phytospex-neg` (asia-south1) → Cloud Run `phytospex-backend`.
+- External Application Load Balancer: `phytospex-admin-lb` — HTTPS frontend, port 443,
+  IP `34.120.137.188`, Premium network tier.
+- LB backend service: `phytospex-backend` — backend type Serverless NEG, protocol HTTPS,
+  CDN disabled, logging enabled (sample rate 1 = 100%).
+- Host/path routing: `admin.dotasaraagrotech.in` `/*` → backend `phytospex-backend`.
+- Managed cert (Certificate Manager): `phytospex-admin-cert` — Google-managed, **global**
+  scope, hostname `admin.dotasaraagrotech.in`, status **PENDING** (awaiting DNS auth).
+  Replaces the old expired/inactive cert `admin-dotasaraagrotech-cert`.
+- DNS authorization: `phytospex-admin-dns-auth`, domain `admin.dotasaraagrotech.in`,
+  type `FIXED_RECORD`.
+
+**Status:** everything created & wired **except SSL** — cert is PENDING DNS verification.
+
+**REMAINING (do later) — DNS + SSL activation:**
+1. At the DNS provider for `dotasaraagrotech.in`, add the ACME-challenge CNAME:
+   - Type `CNAME`, Name `_acme-challenge.admin` (FQDN `_acme-challenge.admin.dotasaraagrotech.in`)
+   - Value `6f5c7ecd-a922-4e9b-b992-58389d3d55fb.0.authorize.certificatemanager.goog`
+2. Wait for `phytospex-admin-cert` to flip PENDING → **ACTIVE**.
+3. Attach `phytospex-admin-cert` to the `phytospex-admin-lb` frontend (replacing the old
+   `admin-dotasaraagrotech-cert`).
+4. Point the site's public DNS `admin.dotasaraagrotech.in` A record at the LB IP
+   `34.120.137.188` (separate from the `_acme-challenge` CNAME above).
+
+**Confirmed on `phytospex-backend` (2026-07-30):**
+- ✅ GCS persistence mount at `/data` + `DATA_DIR=/data` (db.js file store).
+- ✅ Cloud Run **Max instances = 1** (single-writer JSON store).
+- ✅ `TRUST_PROXY=true`.
+- ✅ Latest deployed code includes the login-CSS fix
+  (`[hidden]{display:none!important}` in `portal/public/styles.css`).
+
+**Still to do (housekeeping, not blocking):**
+- Superadmin: `admin@dotasara.local` / `STAFF_PASSWORD` (was `admin@2552`) — rotate off the
+  plain env var and add a real-email admin.
+- PHYTOSPEX project's id/number: not captured yet — record when known.
+- Decide fate of the old `phytospex-git` service under "My First Project" (decommission?).
+- IAM to re-check if builds/deploys start failing: runtime SA needs `storage.objectAdmin`
+  on the bucket; build SA needs `cloudbuild.builds.builder` + `run.admin` +
+  `iam.serviceAccountUser`.
+
+## Portal — login hardening + add-staff bug fix (2026-07-30)
+- **Bug fixed:** the admin panel's 15 s auto-refresh ticker (`public/app.js`) used
+  to re-render the *active* view unconditionally, rebuilding its `innerHTML` — so
+  every 15 s it wiped whatever you were typing into the **Add staff** (and Add org)
+  form ("clears entry / can't write"). Ticker now calls a guarded `autoRefresh()`
+  that **skips the Team view** (admin data isn't live) and **skips any view while a
+  form field is focused**. Verified in-browser: old unconditional render → field
+  emptied; new `autoRefresh()` → typed value survives; full add-staff flow still
+  works end-to-end.
+- **Brute-force lockout added:** new `portal/ratelimit.js` — in-memory, **per-email**
+  failed-attempt counter (NOT per-IP: behind the Cloud Run LB `trust proxy` is on, so
+  `req.ip` is X-Forwarded-For-spoofable; a per-account lock can't be evaded by rotating
+  IPs). Default **5 attempts → 15-min lockout**, self-healing, with a "N attempts left"
+  warning at ≤2 remaining. Tunable via env `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES`
+  / `LOGIN_WINDOW_MINUTES` (lockout floored at 1 min). Applied to **both** staff login
+  (`staff.js`) and grower login (`server.js`). Returns HTTP **429 + `Retry-After`**.
+  Counters are process-local (fine at Max-instances=1) and **never** touch the JSON
+  store; a `staff.login_locked` event is persisted **once per lockout only** (avoids
+  disk-write amplification on the GCS-mounted store). Logic + HTTP flow verified here
+  (Node unit test w/ clock monkeypatch + curl: locks on the 5th fail, blocks even the
+  correct password while locked, other accounts unaffected, event written exactly once).
+- **OTP** (email/SMS one-time code) considered but deferred — needs an email/SMS
+  provider that isn't provisioned yet; rate-limiting is the dependency-free win now.
+- Both working copies were in sync for these files; the fix was mirrored to the
+  canonical copy too (`~/pcb phytospex/phytospex-app/portal/`).
+
 ## Open questions / to confirm later
 - Exact hotspot password policy (default `phytospex` documented; may randomize
   per-device + show on WS2812B pattern or a label).

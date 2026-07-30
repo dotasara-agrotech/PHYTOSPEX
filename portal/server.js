@@ -14,6 +14,7 @@ const { hashPassword, verifyPassword, newToken } = require("./auth");
 const staff = require("./staff");
 const fleet = require("./fleet");
 const firmware = require("./firmware");
+const loginGuard = require("./ratelimit");
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -129,9 +130,25 @@ app.post("/api/v1/auth/register", (req, res) => {
 
 app.post("/api/v1/auth/login", (req, res) => {
   const { email, password } = req.body || {};
+  // Same brute-force gate as staff login (in-memory, per-email lockout).
+  const gate = loginGuard.status(email);
+  if (gate.locked) {
+    res.setHeader("Retry-After", String(gate.retryAfterSec));
+    const mins = Math.max(1, Math.ceil(gate.retryAfterSec / 60));
+    return res.status(429).json({ error: "too_many_attempts", message: `Too many failed sign-in attempts. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`, retryAfterSec: gate.retryAfterSec });
+  }
   const user = email && db.findUserByEmail(email);
-  if (!user || !verifyPassword(password || "", user.passwordHash))
-    return res.status(401).json({ error: "bad_credentials", message: "Wrong email or password." });
+  if (!user || !verifyPassword(password || "", user.passwordHash)) {
+    const after = loginGuard.recordFailure(email);
+    if (after.locked) {
+      res.setHeader("Retry-After", String(after.retryAfterSec));
+      const mins = Math.max(1, Math.ceil(after.retryAfterSec / 60));
+      return res.status(429).json({ error: "too_many_attempts", message: `Too many failed sign-in attempts. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`, retryAfterSec: after.retryAfterSec });
+    }
+    const tail = after.remaining <= 2 ? ` ${after.remaining} attempt${after.remaining === 1 ? "" : "s"} left before a temporary lock.` : "";
+    return res.status(401).json({ error: "bad_credentials", message: `Wrong email or password.${tail}` });
+  }
+  loginGuard.reset(email);
   const token = newToken();
   db.setToken(token, user.id);
   res.json({ token, user: publicUser(user) });

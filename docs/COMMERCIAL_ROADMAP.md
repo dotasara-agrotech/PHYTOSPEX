@@ -108,8 +108,24 @@ curl-verified (available/basis/samples/parameters shape); builds in Studio.
   events, capped ring-buffer). Org-scoped, no cross-org leak. **Verified here**
   (curl + DOM: a fresh scan flipped a device to *active* and appeared in the feed).
 - Harden grower dashboards (aggregate views, exports — basics ✓). `[here]`
+- ⏳ **Live cloud deployment (GCP)** — portal now deploying under the correct
+  **PHYTOSPEX** Google Cloud project (region asia-south1), fronted by an external
+  HTTPS load balancer `phytospex-admin-lb` (IP `34.120.137.188`) → Serverless NEG
+  `phytospex-neg` → Cloud Run `phytospex-backend`, at custom domain
+  `admin.dotasaraagrotech.in`. TLS terminates at the LB (managed cert), so the
+  in-app `TLS_KEY/TLS_CERT` path is only for local `docker run`, not Cloud Run.
+  **Blocked on:** managed cert `phytospex-admin-cert` is PENDING DNS auth — add the
+  `_acme-challenge.admin` CNAME, wait for ACTIVE, attach to the LB. Full runbook +
+  carry-over checklist (persistence bucket, superadmin, project id) in
+  [MEMORY.md](MEMORY.md) → *Portal deployment (Google Cloud)*. `[here]`
 
 **Security spine** (do this early — it's a contract change, cheapest now)
+- ✅ **Login brute-force lockout** — `portal/ratelimit.js`: in-memory, per-email
+  failed-attempt counter (per-account, not per-IP, since `trust proxy` makes `req.ip`
+  spoofable behind the LB). 5 attempts → 15-min self-healing lockout (env-tunable),
+  HTTP 429 + `Retry-After`, "N attempts left" warning; one `staff.login_locked` event
+  per lockout (no per-attempt store writes). On staff + grower login. Verified here
+  (Node unit test + curl + in-browser). OTP deferred (needs an email/SMS provider).
 - ☆ **Per-device AP password** ✅ (firmware) — `Sensors::apPassphrase()` derives a
   unique WPA2 key `sha256(factory_salt ‖ full_MAC)` → 11-char `XXXXX-XXXXX` (base32,
   no ambiguous glyphs); `ApiServer::begin` takes it, `softAP` uses it; boot prints

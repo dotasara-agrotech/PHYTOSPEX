@@ -8,6 +8,18 @@
 const crypto = require("crypto");
 const db = require("./db");
 const { hashPassword, verifyPassword, newToken } = require("./auth");
+const loginGuard = require("./ratelimit");
+
+// 429 response for a locked-out email (shared by the login route).
+function lockedResponse(res, gate) {
+  const mins = Math.max(1, Math.ceil(gate.retryAfterSec / 60));
+  res.setHeader("Retry-After", String(gate.retryAfterSec));
+  return res.status(429).json({
+    error: "too_many_attempts",
+    message: `Too many failed sign-in attempts. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`,
+    retryAfterSec: gate.retryAfterSec,
+  });
+}
 
 const ROLES = ["superadmin", "admin", "staff"];
 const publicStaff = (s) => {
@@ -76,9 +88,26 @@ function requireSuperadmin(req, res, next) {
 function registerStaffRoutes(app) {
   app.post("/api/v1/staff/login", (req, res) => {
     const { email, password } = req.body || {};
+
+    // Brute-force gate: reject before touching the password if this email is locked.
+    const gate = loginGuard.status(email);
+    if (gate.locked) return lockedResponse(res, gate);
+
     const member = email && db.findStaffByEmail(email);
-    if (!member || !verifyPassword(password || "", member.passwordHash))
-      return res.status(401).json({ error: "bad_credentials", message: "Wrong email or password." });
+    if (!member || !verifyPassword(password || "", member.passwordHash)) {
+      const after = loginGuard.recordFailure(email);
+      // Persist an event ONLY when a lockout actually triggers (rare) — never on
+      // every attempt, or an attacker would amplify writes to the JSON store.
+      if (after.justLocked)
+        db.logEvent("staff.login_locked",
+          `Sign-in locked after ${loginGuard.config.MAX_ATTEMPTS} failed attempts for ${String(email).trim()} (from ${loginGuard.clientIp(req)})`,
+          member ? member.orgId : null);
+      if (after.locked) return lockedResponse(res, after);
+      const tail = after.remaining <= 2 ? ` ${after.remaining} attempt${after.remaining === 1 ? "" : "s"} left before a temporary lock.` : "";
+      return res.status(401).json({ error: "bad_credentials", message: `Wrong email or password.${tail}` });
+    }
+
+    loginGuard.reset(email); // clear the failure counter on success
     const token = newToken();
     db.setStaffToken(token, member.id);
     db.logEvent("staff.login", `${member.name} signed in`, member.orgId);

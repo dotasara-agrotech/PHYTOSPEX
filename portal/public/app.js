@@ -55,7 +55,22 @@ function startApp() {
   setupOrgFilter();
   if (!started) { wireApp(); started = true; }
   show("overview");
-  if (!ticker) ticker = setInterval(() => { const a = document.querySelector("#nav a.active"); if (a) render(a.dataset.view); }, 15000);
+  if (!ticker) ticker = setInterval(autoRefresh, 15000);
+}
+
+// Periodic refresh of the live views — but NEVER re-render while the user is
+// filling in a form: re-rendering rebuilds the view's innerHTML from scratch,
+// which would wipe the half-typed inputs (this was the "add staff clears my
+// entry" bug). Skip the admin "team" view entirely (its data isn't live) and
+// skip any view while a text field / select is focused.
+function autoRefresh() {
+  const a = document.querySelector("#nav a.active");
+  if (!a) return;
+  const view = a.dataset.view;
+  if (view === "team") return; // team management — no live polling needed
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return; // user is typing
+  render(view);
 }
 
 // Superadmin gets a top-bar org filter that scopes every data view.
