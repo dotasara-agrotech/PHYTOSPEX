@@ -1,0 +1,175 @@
+---
+import Base from "../../layouts/Base.astro";
+import SpectrumFigure from "../../components/SpectrumFigure.astro";
+import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
+import { getProducts } from "../../data/products";
+
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+const products = getProducts();
+
+const pillars = [
+  { title: t("home.pillar1.title"), body: t("home.pillar1.body") },
+  { title: t("home.pillar2.title"), body: t("home.pillar2.body") },
+  { title: t("home.pillar3.title"), body: t("home.pillar3.body") },
+];
+
+const audiences = [
+  { title: t("home.who.farmer"), body: t("home.who.farmerBody") },
+  { title: t("home.who.fpo"), body: t("home.who.fpoBody") },
+  { title: t("home.who.kvk"), body: t("home.who.kvkBody") },
+];
+---
+
+<Base locale={locale} path="/" title={t("site.name")} description={t("site.description")}>
+  <section class="hero">
+    <div class="wrap hero__inner">
+      <div class="hero__copy">
+        <p class="eyebrow">{t("home.hero.eyebrow")}</p>
+        <h1>{t("home.hero.title")}</h1>
+        <p class="lede">{t("home.hero.lede")}</p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.enquire")}</a>
+          <a class="btn btn--ghost" href={localePath(locale, "/how-it-works")}>{t("nav.howItWorks")}</a>
+        </div>
+        <p class="notice hero__note">{t("home.hero.note")}</p>
+      </div>
+      <div class="hero__figure">
+        <SpectrumFigure />
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--alt">
+    <div class="wrap">
+      <p class="eyebrow">{t("home.what.eyebrow")}</p>
+      <h2>{t("home.what.title")}</h2>
+      <p class="lede">{t("home.what.body")}</p>
+
+      <div class="grid grid--3 home__pillars">
+        {
+          pillars.map((p) => (
+            <article class="card">
+              <h3>{p.title}</h3>
+              <p class="small">{p.body}</p>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="grid grid--2 home__split">
+        <div>
+          <h2>{t("products.title")}</h2>
+          {
+            products.map((p) => (
+              <article class="card home__product">
+                <p class="eyebrow">{t("common.inDevelopment")}</p>
+                <h3>{p.name}</h3>
+                <p class="small muted">{t(p.taglineKey as any)}</p>
+                <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
+                  {t("cta.viewProduct")}
+                </a>
+              </article>
+            ))
+          }
+        </div>
+        <div>
+          <h2>{t("home.honesty.title")}</h2>
+          <p>{t("home.honesty.body")}</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--alt">
+    <div class="wrap">
+      <h2>{t("home.who.title")}</h2>
+      <div class="grid grid--3 home__pillars">
+        {
+          audiences.map((a) => (
+            <article class="card">
+              <h3>{a.title}</h3>
+              <p class="small">{a.body}</p>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--tight">
+    <div class="wrap home__cta">
+      <h2>{t("home.cta.title")}</h2>
+      <p class="lede">{t("home.cta.body")}</p>
+      <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.talk")}</a>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .hero {
+    padding-block: var(--s-16) var(--s-12);
+  }
+
+  .hero__inner {
+    display: grid;
+    gap: var(--s-12);
+    align-items: center;
+  }
+
+  @media (min-width: 56rem) {
+    .hero__inner {
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: var(--s-16);
+    }
+  }
+
+  .hero h1 {
+    font-size: var(--step-display);
+    font-weight: var(--weight-display);
+    margin-bottom: var(--s-6);
+  }
+
+  .hero__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-3);
+    margin-block: var(--s-8) var(--s-6);
+  }
+
+  .hero__note {
+    max-width: var(--measure);
+  }
+
+  .home__pillars {
+    margin-top: var(--s-8);
+  }
+
+  .home__split {
+    align-items: start;
+    gap: var(--s-12);
+  }
+
+  .home__product .btn {
+    margin-top: var(--s-4);
+  }
+
+  .home__cta {
+    text-align: center;
+    border-top: 1px solid var(--hairline);
+    padding-top: var(--s-12);
+  }
+
+  .home__cta p {
+    margin-inline: auto;
+    margin-bottom: var(--s-8);
+  }
+</style>

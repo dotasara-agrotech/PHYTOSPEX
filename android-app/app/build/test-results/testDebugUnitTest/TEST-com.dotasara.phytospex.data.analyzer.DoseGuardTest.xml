@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.dotasara.phytospex.data.analyzer.DoseGuardTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-07-31T11:37:03.367Z" hostname="Ronaks-MacBook-Air.local" time="0.001">
+  <properties/>
+  <testcase name="legit multi-product dose is not false-flagged" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.0"/>
+  <testcase name="real rule-engine doses are left untouched" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.0"/>
+  <testcase name="over-limit DAP and MOP are capped" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.001"/>
+  <testcase name="per-hectare doses are normalised to per-acre" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.0"/>
+  <testcase name="non-numeric and null doses are untouched" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.0"/>
+  <testcase name="bag-based over-application is caught" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.0"/>
+  <testcase name="tonne-scale fertilizer is caught" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.0"/>
+  <testcase name="grossly high urea is capped to the safe-urea resource and flagged" classname="com.dotasara.phytospex.data.analyzer.DoseGuardTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

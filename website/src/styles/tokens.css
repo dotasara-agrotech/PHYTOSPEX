@@ -1,0 +1,115 @@
+/*
+ * K01 — Brand system & design language.
+ *
+ * "Soil & Sage" — ported 1:1 from the PHYTOSPEX Android app's theme
+ * (android-app/.../ui/theme/Color.kt, whose own source of truth is
+ * docs/ARCHITECTURE.md §3). Warm, earthy, low-glare. The web and the app must
+ * look like the same company, so these hex values are copied, not re-picked.
+ *
+ * Typography follows the app's rule: hierarchy comes from LIGHT WEIGHTS +
+ * WHITESPACE + LETTER-SPACING, never from bold. The app uses the platform
+ * geometric sans so it renders with zero font downloads; the web does the same
+ * with a system stack, because a webfont is 30–100 kB a farmer on 3G pays for.
+ */
+
+:root {
+  /* --- Surfaces --- */
+  --beige: #f3ece0; /* page background */
+  --beige-alt: #eae0cf; /* alternating sections, scrims */
+  --cream: #fbf7f0; /* cards / raised surfaces */
+  --cream-muted: #f0e8da; /* inset fields */
+
+  /* --- Brand --- */
+  --sage: #7c8b6a; /* primary — plant / health-good */
+  --sage-dark: #637154; /* pressed / emphasis */
+  --clay: #c08457; /* secondary — soil / warm accent */
+  --clay-dark: #a96f45;
+
+  /* --- Ink --- */
+  --ink: #3a342b; /* primary text — warm charcoal, never pure black */
+  /* The app's muted tone is #8a8172, which measures 2.9–3.3:1 on these beiges —
+     under WCAG AA. Darkened along the same hue to the lightest value that clears
+     4.5:1 on every background we actually place it on (beige 5.03, beige-alt
+     4.52, cream-muted 4.86). The app can keep its value; a public site cannot. */
+  --ink-muted: #6a6358; /* captions, hints */
+  --hairline: #d9cdb8; /* 1px outlines / dividers */
+
+  /* Link colours, derived from sage/clay but darkened to clear AA as text.
+     --sage itself stays decorative (glyph, chart line, borders). */
+  --link: #5c694e; /* 5.02 on beige, 4.51 on beige-alt */
+  --link-hover: #885938; /* clay-derived, 5.05 / 4.53 */
+
+  /* --- Status --- */
+  --status-good: #7c8b6a;
+  --status-low: #c9a227;
+  --status-bad: #b4573b;
+  --info: #5e7c8b;
+
+  /* --- Type --- */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+
+  /* Fluid scale. clamp() means one value serves a 320 px phone and a desktop,
+     so there are no layout-shifting breakpoints on the type. */
+  --step-display: clamp(2.25rem, 1.6rem + 3.2vw, 4rem);
+  --step-h1: clamp(1.75rem, 1.35rem + 2vw, 2.75rem);
+  --step-h2: clamp(1.35rem, 1.15rem + 1vw, 1.85rem);
+  --step-h3: clamp(1.1rem, 1rem + 0.5vw, 1.3rem);
+  --step-body: clamp(1rem, 0.97rem + 0.15vw, 1.075rem);
+  --step-small: 0.875rem;
+  --step-tiny: 0.78rem;
+
+  --weight-display: 200; /* ExtraLight — matches app displayLarge */
+  --weight-heading: 300; /* Light — matches app headline/title */
+  --weight-body: 300; /* Light — matches app bodyLarge */
+  --weight-ui: 400; /* Normal — labels, buttons, dense data */
+
+  --tracking-display: 0.01em;
+  --tracking-label: 0.06em; /* letter-spacing carries emphasis instead of bold */
+
+  /* --- Space (8 px base, matching the app's Dimens) --- */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-6: 1.5rem;
+  --s-8: 2rem;
+  --s-12: 3rem;
+  --s-16: 4rem;
+  --s-24: 6rem;
+
+  --radius: 14px; /* app cards are generously rounded */
+  --radius-sm: 9px;
+  --measure: 65ch; /* readable line length */
+  --page-max: 1140px;
+
+  /* Shadows stay almost invisible — the app separates surfaces with hairlines
+     and tone, not elevation. */
+  --shadow-card: 0 1px 2px rgba(58, 52, 43, 0.04), 0 8px 24px rgba(58, 52, 43, 0.05);
+}
+
+/* "Night field" — the app's optional dark tokens. Respected when the visitor's
+   OS asks for dark; the palette stays warm rather than going blue-grey. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --beige: #211e19;
+    --beige-alt: #191712;
+    --cream: #2b2721;
+    --cream-muted: #34302a;
+    --sage: #9dac88;
+    --sage-dark: #b3c0a1;
+    --clay: #d59b71;
+    --clay-dark: #e0ac87;
+    --ink: #ede6d9;
+    --ink-muted: #a79e8e;
+    /* On the dark surfaces the app's own light tints already clear AA. */
+    --link: #b3c0a1;
+    --link-hover: #e0ac87;
+    --hairline: #4b463d;
+    --status-good: #9dac88;
+    --status-low: #d8b85a;
+    --status-bad: #d98a72;
+    --info: #8fa9b6;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2), 0 8px 24px rgba(0, 0, 0, 0.22);
+  }
+}

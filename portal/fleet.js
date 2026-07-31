@@ -9,6 +9,7 @@
 // aggregate when the store moves to Postgres. Retraining is triggered on ingest
 // (debounced) and optionally on an interval.
 const db = require("./db");
+const outcomes = require("./outcomes"); // outcome loop (Phase D) — requires db only, no cycle
 
 const GRID_DEG = Number(process.env.FLEET_GRID_DEG || 0.5);     // ~55 km cells at the equator
 const MIN_SAMPLES = Number(process.env.FLEET_MIN_SAMPLES || 3); // k-anonymity floor for served baselines
@@ -88,6 +89,11 @@ function groupBy(list, keyFn) {
   return m;
 }
 
+// Outcome summary is best-effort — a failure there must never break training.
+function safeOutcomeSummary() {
+  try { return outcomes.summaryForModel(); } catch (e) { console.error("[fleet] outcome summary failed:", e.message); return null; }
+}
+
 // Build the whole model from the scan store.
 function trainFleetModel(trigger = "manual") {
   const t0 = Date.now();
@@ -125,6 +131,7 @@ function trainFleetModel(trigger = "manual") {
     regions,
     crops,
     global: statsFor(scans),
+    outcomes: safeOutcomeSummary(), // grower-reported yield/feedback, folded in
     history,
   };
   db.writeFleetModel(model);

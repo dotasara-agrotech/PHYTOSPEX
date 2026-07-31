@@ -14,6 +14,10 @@ const { hashPassword, verifyPassword, newToken } = require("./auth");
 const staff = require("./staff");
 const fleet = require("./fleet");
 const firmware = require("./firmware");
+const advisory = require("./advisory");
+const economics = require("./economics");
+const outcomes = require("./outcomes");
+const pests = require("./pests");
 const loginGuard = require("./ratelimit");
 
 const app = express();
@@ -84,6 +88,7 @@ function scopedList(req, list, orgOf) {
 const visibleScans = (req) => scopedList(req, db.allScans(), (s) => s.orgId);
 const visibleUsers = (req) => scopedList(req, db.allUsers(), (u) => u.orgId);
 const visibleEvents = (req) => scopedList(req, db.allEvents(), (e) => e.orgId);
+const visibleOutcomes = (req) => scopedList(req, db.allOutcomes(), (o) => o.orgId);
 
 const orgName = (id) => { const o = id && db.findOrgById(id); return o ? o.name : null; };
 function humanAgo(ms) {
@@ -200,8 +205,9 @@ app.delete("/api/v1/me", requireAuth, (req, res) => {
   const u = db.findUserById(req.userId);
   if (!u) return res.status(404).json({ error: "not_found" });
   const anonymized = db.anonymizeUserScans(u.id);
+  const outcomesAnon = db.anonymizeUserOutcomes(u.id);
   db.removeUser(u.id);
-  db.logEvent("account.erased", `A grower account was erased (${anonymized} scans anonymised)`, u.orgId);
+  db.logEvent("account.erased", `A grower account was erased (${anonymized} scans, ${outcomesAnon} outcomes anonymised)`, u.orgId);
   fleet.requestTrain("erasure");
   res.json({ ok: true, scansAnonymized: anonymized });
 });
@@ -436,6 +442,14 @@ app.get("/api/v1/export/scans.csv", requireStaff, (req, res) => {
 // --- Fleet-learning routes ---
 fleet.registerFleetRoutes(app, { requireStaff, anyAuth });
 firmware.registerFirmwareRoutes(app, { requireStaff, requireAdmin, anyAuth, logEvent: db.logEvent });
+// --- Advisory grounding (Phase D): source-cited grounding + dose validation ---
+advisory.registerAdvisoryRoutes(app, { anyAuth, requireStaff });
+// --- Economic optimization (Phase D): price book + cost-effectiveness + budget plan ---
+economics.registerEconomicsRoutes(app, { anyAuth, requireStaff, requireAdmin });
+// --- Outcome loop (Phase D): grower yield/feedback capture + effectiveness analytics ---
+outcomes.registerOutcomeRoutes(app, { requireAuth, requireStaff, anyAuth, visibleOutcomes, requestTrain: fleet.requestTrain, crypto });
+// --- Disease/pest catalog (Phase D): grounds the AI leaf check with curated treatments ---
+pests.registerPestRoutes(app, { anyAuth });
 
 app.use(express.static(path.join(__dirname, "public")));
 

@@ -1,11 +1,13 @@
 package com.dotasara.phytospex.di
 
 import com.dotasara.phytospex.BuildConfig
+import com.dotasara.phytospex.data.advisory.AdvisoryApi
 import com.dotasara.phytospex.data.device.BoundSocketFactory
 import com.dotasara.phytospex.data.device.DeviceApi
 import com.dotasara.phytospex.data.device.NetworkBinder
 import com.dotasara.phytospex.data.internet.SoilApi
 import com.dotasara.phytospex.data.internet.WeatherApi
+import com.dotasara.phytospex.data.net.PortalConfig
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -111,4 +113,27 @@ object NetworkModule {
     @Singleton
     fun provideSoilApi(@Named("soil") retrofit: Retrofit): SoilApi =
         retrofit.create(SoilApi::class.java)
+
+    // --- Grower portal (advisory grounding, Part E-ADV) ---
+
+    // Retrofit rejects a blank base URL, but PORTAL_BASE_URL is legitimately empty
+    // on builds with no portal. Fall back to an unroutable placeholder so DI still
+    // constructs; AdvisoryRepository gates every call on PortalConfig.isConfigured,
+    // so nothing is ever sent there.
+    private const val NO_PORTAL = "https://portal.invalid/"
+
+    @Provides
+    @Singleton
+    @Named("portal")
+    fun providePortalRetrofit(@InternetClient client: OkHttpClient, json: Json): Retrofit =
+        Retrofit.Builder()
+            .baseUrl(if (PortalConfig.isConfigured) PortalConfig.baseUrl + "/" else NO_PORTAL)
+            .client(client)
+            .addConverterFactory(json.asConverterFactory(jsonMedia))
+            .build()
+
+    @Provides
+    @Singleton
+    fun provideAdvisoryApi(@Named("portal") retrofit: Retrofit): AdvisoryApi =
+        retrofit.create(AdvisoryApi::class.java)
 }

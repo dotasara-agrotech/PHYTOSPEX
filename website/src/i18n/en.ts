@@ -1,0 +1,262 @@
+/**
+ * English copy. Keys are shared with hi.ts — every key here must exist there.
+ *
+ * Two rules govern this copy and they are not stylistic:
+ *  1. Standing principle 9 — never overstate measurement confidence. The
+ *     instrument is not yet lab-calibrated (phase H07), so nothing here claims
+ *     laboratory accuracy, and the limitation is stated on the pages that matter.
+ *  2. The device is pre-certification (WPC/ETA + BIS, phases P01/P02). Until
+ *     those close it cannot be sold at scale, so the site offers pilots and
+ *     enquiries — not a checkout.
+ * Both should be revisited when H07 and P01/P02 land.
+ */
+export const en = {
+  /* --- Chrome --- */
+  "site.name": "Dotasara Agrotech",
+  "site.tagline": "Soil intelligence for Indian farms",
+  "site.description":
+    "Dotasara Agrotech builds field instruments and advisory software for Indian agriculture — starting with PHYTOSPEX, a handheld soil spectrometer.",
+
+  "nav.home": "Home",
+  "nav.products": "Products",
+  "nav.howItWorks": "How it works",
+  "nav.about": "About",
+  "nav.contact": "Contact",
+  "nav.menu": "Menu",
+  "nav.skip": "Skip to main content",
+
+  "lang.switch": "Language",
+  "lang.en": "English",
+  "lang.hi": "हिन्दी",
+
+  /* --- Shared --- */
+  "cta.enquire": "Request a demo",
+  "cta.talk": "Talk to us",
+  "cta.learnMore": "Learn more",
+  "cta.viewProduct": "View details",
+  "cta.allProducts": "All products",
+  "common.priceOnRequest": "Price on request",
+  "common.inDevelopment": "In field validation",
+  "common.available": "Available",
+  "common.backTo": "Back to",
+
+  /* --- Home --- */
+  "home.hero.eyebrow": "Dotasara Agrotech",
+  "home.hero.title": "Know your soil before you spend on it.",
+  "home.hero.lede":
+    "A farmer in India can wait weeks for a soil test, and often gets back numbers with no advice attached. We build handheld instruments and plain-language advisory software that shorten that loop to minutes — in the field, in your own language, without a signal.",
+  "home.hero.note":
+    "PHYTOSPEX is in field validation ahead of certification. We are running pilots with farmers, FPOs and KVKs now.",
+
+  "home.what.eyebrow": "What we make",
+  "home.what.title": "Instruments, and the advice that makes them useful",
+  "home.what.body":
+    "A reading on its own does not grow anything. Every device we build is paired with software that turns the measurement into a specific, costed action — how much of which input, when, and what it will cost for your plot.",
+
+  "home.pillar1.title": "Measure in the field",
+  "home.pillar1.body":
+    "A handheld optical instrument reads the soil directly. No sample posting, no lab queue, no waiting for a report.",
+  "home.pillar2.title": "Advice you can act on",
+  "home.pillar2.body":
+    "Readings become a ranked plan — which input, how much per acre, when to apply — grounded in ICAR and Soil Health Card guidance, with the sources shown.",
+  "home.pillar3.title": "Built for real conditions",
+  "home.pillar3.body":
+    "Works fully offline, in English and हिन्दी, on an entry-level phone. Sunlight-readable, and designed to be usable if reading is hard.",
+
+  "home.honesty.title": "What we will not claim",
+  "home.honesty.body":
+    "PHYTOSPEX is an optical instrument, not a chemistry laboratory. It is being validated against accredited lab results, and until that study is complete we report values with a confidence range and say so plainly in the app. We would rather tell you the limits of a reading than sell you a number you cannot trust.",
+
+  "home.who.title": "Who we build for",
+  "home.who.farmer": "Farmers",
+  "home.who.farmerBody": "A per-plot answer in minutes, in your language, without needing a data connection.",
+  "home.who.fpo": "FPOs & cooperatives",
+  "home.who.fpoBody": "One instrument serving many member plots, with records kept per farmer and per season.",
+  "home.who.kvk": "KVKs & institutions",
+  "home.who.kvkBody": "Field-extension tooling with exportable records and Soil Health Card-aligned output.",
+
+  "home.cta.title": "Running a pilot this season",
+  "home.cta.body":
+    "We are placing units with farmers, FPOs and agricultural institutions to validate the instrument in real field conditions. If that is you, we would like to hear from you.",
+
+  /* --- Products --- */
+  "products.title": "Products",
+  "products.lede":
+    "We build one device at a time, properly. Everything here is designed for Indian field conditions and priced for Indian buyers.",
+  "products.specs": "Specifications",
+  "products.whatItDoes": "What it does",
+  "products.status": "Status",
+
+  "product.phytospex.tagline": "Handheld soil spectrometer",
+  "product.phytospex.body1":
+    "PHYTOSPEX shines eight wavelengths of light — from violet through to near-infrared — into a soil sample and measures what comes back. The shape of that reflectance curve carries information about organic carbon, moisture, texture and nutrient status, which the instrument converts into soil health indicators.",
+  "product.phytospex.body2":
+    "It pairs with an Android phone over its own Wi-Fi hotspot, so it works in a field with no mobile signal. Readings, advice and history are stored on the phone and sync when you next have a connection.",
+  "product.phytospex.benefit1": "A soil reading in minutes, at the plot, without posting a sample",
+  "product.phytospex.benefit2": "Fertilizer advice as a ranked, costed plan per acre — not raw numbers",
+  "product.phytospex.benefit3": "Works entirely offline; English and हिन्दी throughout",
+  "product.phytospex.benefit4": "Export a PDF, CSV or Soil Health Card-style report for records",
+
+  "spec.group.optics": "Optics & sensing",
+  "spec.group.electronics": "Electronics",
+  "spec.group.software": "Software",
+  "spec.method": "Method",
+  "spec.wavelengths": "Wavelengths",
+  "spec.detector": "Detector",
+  "spec.reference": "Calibration",
+  "spec.mcu": "Processor",
+  "spec.construction": "Construction",
+  "spec.power": "Power",
+  "spec.connectivity": "Connectivity",
+  "spec.app": "Companion app",
+  "spec.offline": "Offline use",
+  "spec.updates": "Updates",
+  "spec.export": "Reports",
+
+  "product.notice.title": "Before you order",
+  "product.notice.body":
+    "PHYTOSPEX is completing regulatory certification and laboratory validation. We are not taking general orders yet. Pilot placements with farmers, FPOs, KVKs and institutions are open, and we will publish pricing and availability once certification is complete.",
+
+  /* --- How it works --- */
+  "how.title": "How it works",
+  "how.lede": "Four steps, start to finish, standing in the field.",
+  "how.step1.title": "Calibrate",
+  "how.step1.body":
+    "Take a white and dark reference reading. This corrects for the light source and the day's conditions, and takes a few seconds.",
+  "how.step2.title": "Scan the soil",
+  "how.step2.body":
+    "Hold the instrument against a prepared soil sample. Eight LEDs fire in sequence and the detector records the reflected light at each wavelength.",
+  "how.step3.title": "Read the result",
+  "how.step3.body":
+    "The app converts the spectrum into soil health indicators — organic carbon, nitrogen, phosphorus, potassium, pH, salinity and more — each shown with its confidence range and whether it is low, adequate or high.",
+  "how.step4.title": "Act on the advice",
+  "how.step4.body":
+    "You get a ranked plan: which input, how much per acre, when to apply, and what it costs for your plot size. Recommendations are grounded in published ICAR and Soil Health Card guidance, and every dose is checked against a safe maximum before it is shown to you.",
+  "how.safety.title": "On advice and safety",
+  "how.safety.body":
+    "Our advisory is a decision aid, not a prescription. It puts non-chemical and integrated practices first, caps every dose at a sourced safe maximum, and shows the source behind each recommendation. For anything unusual, confirm with your local agricultural officer or KVK.",
+
+  /* --- About --- */
+  "about.title": "About Dotasara Agrotech",
+  "about.lede": "An Indian agritech company building field instruments that farmers can actually use.",
+  "about.body1":
+    "Most soil testing in India is slow, distant and disconnected from the decision it is supposed to inform. A sample goes to a lab, a report comes back weeks later — often after the sowing window it was meant to guide — and the numbers on it rarely translate into what to buy on Saturday.",
+  "about.body2":
+    "We started Dotasara Agrotech to close that gap at the point where the decision is actually made: standing in the plot. That means the instrument has to be handheld, affordable and rugged; the software has to work with no signal and in the language the farmer thinks in; and the advice has to end in a specific, costed action.",
+  "about.body3":
+    "We are early. PHYTOSPEX is our first instrument and it is in field validation. We publish what works and what does not, and we would rather move slower than overstate what our instruments can measure.",
+  "about.principles.title": "How we work",
+  "about.principle1.title": "Say what we can measure",
+  "about.principle1.body":
+    "Every reading carries its confidence. Where our validation is incomplete, we say so, in the app and here.",
+  "about.principle2.title": "Safety before yield",
+  "about.principle2.body":
+    "Integrated and cultural practices come before chemicals; every dose is capped at a published safe maximum.",
+  "about.principle3.title": "India-first, not India-adapted",
+  "about.principle3.body":
+    "Vernacular, low-bandwidth and offline are the design starting point, not a later port.",
+  "about.principle4.title": "Your data is yours",
+  "about.principle4.body":
+    "We collect the minimum we need, keep it in India, and let you see, correct or delete it.",
+
+  /* --- Contact --- */
+  "contact.title": "Talk to us",
+  "contact.lede":
+    "Pilot placements, institutional enquiries, partnerships, or just a question about the instrument — this reaches us directly.",
+  "contact.form.title": "Send an enquiry",
+  "contact.form.name": "Your name",
+  "contact.form.phone": "Phone number",
+  "contact.form.email": "Email (optional)",
+  "contact.form.orgType": "I am enquiring as",
+  "contact.form.orgFarmer": "A farmer",
+  "contact.form.orgFpo": "An FPO or cooperative",
+  "contact.form.orgInstitution": "A KVK, university or government body",
+  "contact.form.orgOther": "Something else",
+  "contact.form.district": "District & state",
+  "contact.form.message": "What would you like to ask?",
+  "contact.form.submit": "Send enquiry",
+  "contact.form.consent":
+    "By sending this you agree that we may contact you about your enquiry. We will not share your details with anyone else. See our privacy policy.",
+  "contact.direct.title": "Reach us directly",
+  "contact.direct.email": "Email",
+  "contact.direct.responseTime": "We reply to enquiries within two working days.",
+
+  /* --- Legal --- */
+  "legal.title": "Legal & privacy",
+  "legal.lede": "The policies that govern how we handle your data and how we sell.",
+  "legal.privacy": "Privacy policy",
+  "legal.privacyDesc": "What we collect, why, how long we keep it, and your rights under the DPDP Act.",
+  "legal.terms": "Terms of use",
+  "legal.termsDesc": "The terms that apply to this website and our services.",
+  "legal.lastUpdated": "Last updated",
+  "legal.draftNotice":
+    "This policy is published in draft while the company completes its statutory registrations. It states our actual practice today and will be reissued in final form, reviewed by counsel, before we take orders.",
+
+  "privacy.title": "Privacy policy",
+  "privacy.intro":
+    "This policy explains what personal data Dotasara Agrotech collects, why we collect it, and what you can do about it. It is written to meet the Digital Personal Data Protection Act, 2023.",
+  "privacy.s1.title": "What we collect",
+  "privacy.s1.body":
+    "From this website: only what you type into an enquiry form — your name, phone number, optional email, the type of organisation you represent, your district and your message. From the PHYTOSPEX app, if you use it: your account identifier, the soil readings you take, and the plot labels and locations you choose to attach to them.",
+  "privacy.s2.title": "Why we collect it",
+  "privacy.s2.body":
+    "Enquiry details are used to reply to you and to arrange a pilot or demonstration. App data is used to give you your results, keep your history, and — in aggregate and without identifying you — to improve the accuracy of our advisory.",
+  "privacy.s3.title": "What we do not do",
+  "privacy.s3.body":
+    "We do not sell your personal data. We do not share it with advertisers. We do not use your enquiry to add you to a marketing list you did not ask for.",
+  "privacy.s4.title": "Where it is stored",
+  "privacy.s4.body":
+    "Personal data is stored on servers in India. Soil readings stay on your phone and are only sent to us if you are signed in and syncing.",
+  "privacy.s5.title": "How long we keep it",
+  "privacy.s5.body":
+    "Enquiries are kept for as long as we are in contact with you and for two years afterwards. App data is kept while your account is active. When you delete your account, your personal data is removed and any contribution to our aggregate models is anonymised.",
+  "privacy.s6.title": "Your rights",
+  "privacy.s6.body":
+    "You can ask us what data we hold about you, ask us to correct it, ask us to delete it, and withdraw consent you previously gave. Write to us and we will act within the timelines the DPDP Act sets.",
+  "privacy.s7.title": "Contact",
+  "privacy.s7.body":
+    "For any privacy question or request, or to raise a grievance, email us at the address below and we will respond.",
+
+  "terms.title": "Terms of use",
+  "terms.intro":
+    "These terms apply to this website. They are not a sales contract — we are not selling through this site yet, and separate terms will govern any purchase when we are.",
+  "terms.s1.title": "What this site is",
+  "terms.s1.body":
+    "This website describes Dotasara Agrotech and the instruments we are building. Product specifications, availability and timelines describe work in progress and may change as development and certification proceed.",
+  "terms.s2.title": "Agricultural information is not professional advice",
+  "terms.s2.body":
+    "Anything on this site about soil, nutrients, fertilizer or crop management is general information to help you decide, not a prescription for your field. Soil and crop decisions depend on conditions we cannot see from here. Confirm anything material with your local agricultural officer, KVK or a qualified agronomist before acting on it. We are not liable for losses arising from decisions taken solely on the basis of information published here.",
+  "terms.s3.title": "No warranty on the site itself",
+  "terms.s3.body":
+    "We try to keep this site accurate and available, but we provide it as it is. We do not promise it will be uninterrupted or free of errors, and we may change or remove content at any time.",
+  "terms.s4.title": "Our content",
+  "terms.s4.body":
+    "The text, images, diagrams and design on this site belong to Dotasara Agrotech. You may read, share and link to them. You may not republish them as your own or use our name or marks to suggest we endorse you.",
+  "terms.s5.title": "Links to other sites",
+  "terms.s5.body":
+    "Where we link to an external site — a government scheme, a research source, a standards body — we do not control it and are not responsible for its content.",
+  "terms.s6.title": "Governing law",
+  "terms.s6.body":
+    "These terms are governed by the laws of India, and the courts of India have jurisdiction over any dispute arising from them.",
+  "terms.s7.title": "Changes and contact",
+  "terms.s7.body":
+    "We may update these terms; the date above shows when they last changed. For any question about them, write to us at the address below.",
+
+  "legal.commerceNote":
+    "Refund, shipping and warranty policies will be published alongside the online store. We are not selling through this site yet, so there is nothing for them to govern.",
+
+  /* --- Footer --- */
+  "footer.company": "Company",
+  "footer.products": "Products",
+  "footer.legal": "Legal",
+  "footer.tagline": "Field instruments and advisory software for Indian agriculture.",
+  "footer.rights": "All rights reserved.",
+  "footer.builtIn": "Built in India.",
+
+  /* --- Errors --- */
+  "404.title": "Page not found",
+  "404.body": "That page does not exist, or has moved.",
+  "404.cta": "Go to the home page",
+} as const;
+
+export type UIKey = keyof typeof en;

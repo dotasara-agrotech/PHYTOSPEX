@@ -1,0 +1,105 @@
+// Role-based access control — a working subset of B07 (RBAC model & permission
+// matrix), scoped to the HR portal.
+//
+// B07 proper is a company-wide model served by the central identity service
+// (B04), which does not exist. Rather than block Track J on it, this file
+// implements the same shape locally: a declared permission matrix, enforced on
+// the server, with no route deciding access for itself. When B04 lands, the
+// matrix moves; the `can()` / `require()` call sites do not.
+//
+// Two rules the matrix encodes that matter more than the list itself:
+//   1. Least privilege — an employee sees their own record and nothing else.
+//   2. Scope is data, not just verbs. "read.team" is meaningless without asking
+//      *whose* team, so every scoped check goes through `visibleTo()` below.
+
+const ROLES = ["hr_admin", "hr_manager", "employee"];
+
+/** permission → roles that hold it. Anything not listed is denied. */
+const MATRIX = {
+  // People
+  "employee:read.all": ["hr_admin"],
+  "employee:read.team": ["hr_admin", "hr_manager"],
+  "employee:read.self": ["hr_admin", "hr_manager", "employee"],
+  "employee:read.sensitive": ["hr_admin"], // unmasked personal fields
+  "employee:create": ["hr_admin"],
+  "employee:update": ["hr_admin"],
+  "employee:offboard": ["hr_admin"],
+
+  // Leave
+  "leave:apply": ["hr_admin", "hr_manager", "employee"],
+  "leave:read.self": ["hr_admin", "hr_manager", "employee"],
+  "leave:read.team": ["hr_admin", "hr_manager"],
+  "leave:read.all": ["hr_admin"],
+  "leave:decide": ["hr_admin", "hr_manager"], // approve / reject own reports
+  "leave:config": ["hr_admin"],
+
+  // Attendance
+  "attendance:mark.self": ["hr_admin", "hr_manager", "employee"],
+  "attendance:read.self": ["hr_admin", "hr_manager", "employee"],
+  "attendance:read.team": ["hr_admin", "hr_manager"],
+  "attendance:read.all": ["hr_admin"],
+
+  // Assets
+  "asset:read.self": ["hr_admin", "hr_manager", "employee"],
+  "asset:read.all": ["hr_admin"],
+  "asset:assign": ["hr_admin"],
+
+  // Joiner / leaver
+  "lifecycle:read": ["hr_admin", "hr_manager"],
+  "lifecycle:manage": ["hr_admin"],
+
+  // Oversight
+  "audit:read": ["hr_admin"],
+  "account:manage": ["hr_admin"],
+};
+
+function can(actor, permission) {
+  if (!actor || !actor.role) return false;
+  const allowed = MATRIX[permission];
+  if (!allowed) return false; // unknown permission → deny, never default-allow
+  return allowed.includes(actor.role);
+}
+
+/** Express guard. Usage: app.get(path, requireAuth, require("employee:read.all"), handler) */
+function require_(permission) {
+  return function (req, res, next) {
+    if (!can(req.actor, permission))
+      return res.status(403).json({
+        error: "forbidden",
+        message: "Your role does not permit this action.",
+        need: permission,
+        role: req.actor ? req.actor.role : null,
+      });
+    next();
+  };
+}
+
+/**
+ * Can `actor` see `employee`'s record at all?
+ *  - hr_admin: everyone
+ *  - hr_manager: themselves + their direct reports
+ *  - employee: themselves only
+ * Managers are resolved one level deep on purpose — a skip-level manager seeing
+ * a whole sub-tree is a policy decision for J01/J10, not a default.
+ */
+function visibleTo(actor, employee) {
+  if (!actor || !employee) return false;
+  if (can(actor, "employee:read.all")) return true;
+  if (actor.employeeId && actor.employeeId === employee.id) return true;
+  if (can(actor, "employee:read.team") && employee.managerId && actor.employeeId)
+    return employee.managerId === actor.employeeId;
+  return false;
+}
+
+/** Filter a list down to what the actor may see. */
+function visibleList(actor, employees) {
+  return employees.filter((e) => visibleTo(actor, e));
+}
+
+/** May the actor see UNMASKED sensitive fields (personal phone, DOB, address)? */
+function canSeeSensitive(actor, employee) {
+  if (can(actor, "employee:read.sensitive")) return true;
+  return !!(actor && actor.employeeId && employee && actor.employeeId === employee.id); // your own data
+}
+
+module.exports = { ROLES, MATRIX, can, require: require_, visibleTo, visibleList, canSeeSensitive };

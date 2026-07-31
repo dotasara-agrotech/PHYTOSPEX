@@ -1,0 +1,267 @@
+// File-backed JSON store for the HR portal. Same shape as the grower portal's
+// db.js (no native deps, single writer) so the Postgres migration in D01 can
+// follow one pattern across services.
+//
+// SEPARATE FILE, SEPARATE SERVICE — deliberately. HR data must not sit in the
+// same store as grower/scan data: different sensitivity tier (T4 vs T2),
+// different access rules, different retention. Standing principle 2 keeps the
+// origins apart; this keeps the data apart.
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const DATA_DIR = process.env.HR_DATA_DIR || path.join(__dirname, "..", "data");
+const FILE = process.env.HR_STORE_FILE || path.join(DATA_DIR, "hr-store.json");
+
+const EMPTY = {
+  accounts: [],
+  sessions: {},
+  employees: [],
+  leaveTypes: [],
+  leaveRequests: [],
+  attendance: [],
+  assets: [],
+  lifecycle: [],
+  audit: [],
+  settings: {},
+};
+
+// The audit trail is the compliance artefact — it is NOT ring-buffered like the
+// grower portal's event log. If it ever needs trimming, that is an archival job
+// with its own retention policy (D09), not a silent overwrite.
+
+function ensure() {
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  if (!fs.existsSync(FILE)) fs.writeFileSync(FILE, JSON.stringify(EMPTY, null, 2));
+}
+
+function read() {
+  ensure();
+  return { ...EMPTY, ...JSON.parse(fs.readFileSync(FILE, "utf8")) };
+}
+
+function write(data) {
+  ensure();
+  fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
+}
+
+const nowIso = () => new Date().toISOString();
+const uid = () => crypto.randomUUID();
+
+module.exports = {
+  storePath: () => FILE,
+  _read: read,
+  _write: write,
+
+  // ---------- accounts (portal logins) ----------
+  allAccounts: () => read().accounts,
+  findAccountByEmail(email) {
+    const e = String(email || "").toLowerCase();
+    return read().accounts.find((a) => a.email.toLowerCase() === e) || null;
+  },
+  findAccountById(id) {
+    return read().accounts.find((a) => a.id === id) || null;
+  },
+  addAccount(acc) {
+    const d = read();
+    d.accounts.push(acc);
+    write(d);
+    return acc;
+  },
+  updateAccount(id, patch) {
+    const d = read();
+    const a = d.accounts.find((x) => x.id === id);
+    if (!a) return null;
+    Object.assign(a, patch, { updatedAt: nowIso() });
+    write(d);
+    return a;
+  },
+
+  // ---------- sessions ----------
+  // A session is only usable once `mfaOk` is true — see routes/auth.js. Storing
+  // the half-authenticated session lets us audit "password ok, MFA pending".
+  createSession(token, accountId, mfaOk = false) {
+    const d = read();
+    d.sessions[token] = { accountId, mfaOk, createdAt: nowIso() };
+    write(d);
+    return d.sessions[token];
+  },
+  getSession(token) {
+    return read().sessions[token] || null;
+  },
+  markSessionMfa(token) {
+    const d = read();
+    if (!d.sessions[token]) return null;
+    d.sessions[token].mfaOk = true;
+    write(d);
+    return d.sessions[token];
+  },
+  clearSession(token) {
+    const d = read();
+    delete d.sessions[token];
+    write(d);
+  },
+  /** Revoke every session for an account — used on offboarding (B19). */
+  clearSessionsFor(accountId) {
+    const d = read();
+    let n = 0;
+    for (const t of Object.keys(d.sessions)) {
+      if (d.sessions[t].accountId === accountId) {
+        delete d.sessions[t];
+        n++;
+      }
+    }
+    if (n) write(d);
+    return n;
+  },
+
+  // ---------- employees ----------
+  allEmployees: () => read().employees,
+  findEmployee(id) {
+    return read().employees.find((e) => e.id === id) || null;
+  },
+  findEmployeeByCode(code) {
+    return read().employees.find((e) => e.empCode === code) || null;
+  },
+  addEmployee(emp) {
+    const d = read();
+    d.employees.push(emp);
+    write(d);
+    return emp;
+  },
+  updateEmployee(id, patch) {
+    const d = read();
+    const e = d.employees.find((x) => x.id === id);
+    if (!e) return null;
+    Object.assign(e, patch, { updatedAt: nowIso() });
+    write(d);
+    return e;
+  },
+  directReports(managerId) {
+    return read().employees.filter((e) => e.managerId === managerId);
+  },
+
+  // ---------- leave ----------
+  allLeaveTypes: () => read().leaveTypes,
+  addLeaveType(t) {
+    const d = read();
+    d.leaveTypes.push(t);
+    write(d);
+    return t;
+  },
+  allLeaveRequests: () => read().leaveRequests,
+  findLeaveRequest(id) {
+    return read().leaveRequests.find((r) => r.id === id) || null;
+  },
+  addLeaveRequest(r) {
+    const d = read();
+    d.leaveRequests.unshift(r);
+    write(d);
+    return r;
+  },
+  updateLeaveRequest(id, patch) {
+    const d = read();
+    const r = d.leaveRequests.find((x) => x.id === id);
+    if (!r) return null;
+    Object.assign(r, patch, { updatedAt: nowIso() });
+    write(d);
+    return r;
+  },
+  leaveForEmployee(employeeId) {
+    return read().leaveRequests.filter((r) => r.employeeId === employeeId);
+  },
+
+  // ---------- attendance ----------
+  allAttendance: () => read().attendance,
+  attendanceFor(employeeId, date = null) {
+    return read().attendance.filter((a) => a.employeeId === employeeId && (!date || a.date === date));
+  },
+  addAttendance(a) {
+    const d = read();
+    d.attendance.unshift(a);
+    write(d);
+    return a;
+  },
+  updateAttendance(id, patch) {
+    const d = read();
+    const a = d.attendance.find((x) => x.id === id);
+    if (!a) return null;
+    Object.assign(a, patch);
+    write(d);
+    return a;
+  },
+
+  // ---------- assets ----------
+  allAssets: () => read().assets,
+  findAsset(id) {
+    return read().assets.find((a) => a.id === id) || null;
+  },
+  addAsset(a) {
+    const d = read();
+    d.assets.push(a);
+    write(d);
+    return a;
+  },
+  updateAsset(id, patch) {
+    const d = read();
+    const a = d.assets.find((x) => x.id === id);
+    if (!a) return null;
+    Object.assign(a, patch, { updatedAt: nowIso() });
+    write(d);
+    return a;
+  },
+  assetsFor(employeeId) {
+    return read().assets.filter((a) => a.assignedTo === employeeId && !a.returnedAt);
+  },
+
+  // ---------- lifecycle (joiner / leaver checklists) ----------
+  allLifecycle: () => read().lifecycle,
+  findLifecycle(id) {
+    return read().lifecycle.find((l) => l.id === id) || null;
+  },
+  lifecycleFor(employeeId) {
+    return read().lifecycle.filter((l) => l.employeeId === employeeId);
+  },
+  addLifecycle(l) {
+    const d = read();
+    d.lifecycle.unshift(l);
+    write(d);
+    return l;
+  },
+  updateLifecycle(id, patch) {
+    const d = read();
+    const l = d.lifecycle.find((x) => x.id === id);
+    if (!l) return null;
+    Object.assign(l, patch, { updatedAt: nowIso() });
+    write(d);
+    return l;
+  },
+
+  // ---------- audit (append-only, hash-chained; see lib/audit.js) ----------
+  allAudit: () => read().audit,
+  lastAuditHash() {
+    const a = read().audit;
+    return a.length ? a[a.length - 1].hash : null;
+  },
+  appendAudit(entry) {
+    const d = read();
+    d.audit.push(entry); // append only — never unshift, never trim
+    write(d);
+    return entry;
+  },
+
+  // ---------- settings ----------
+  getSetting(key, fallback = null) {
+    const v = read().settings[key];
+    return v === undefined ? fallback : v;
+  },
+  setSetting(key, value) {
+    const d = read();
+    d.settings[key] = value;
+    write(d);
+    return value;
+  },
+
+  uid,
+  nowIso,
+};

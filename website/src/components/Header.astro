@@ -1,0 +1,143 @@
+---
+import { alternates, localePath, useTranslations, type Locale } from "../i18n";
+import { company } from "../data/company";
+import Wordmark from "./Wordmark.astro";
+
+interface Props {
+  locale: Locale;
+  path: string;
+}
+
+const { locale, path } = Astro.props;
+const t = useTranslations(locale);
+
+const nav = [
+  { href: "/products", label: t("nav.products") },
+  { href: "/how-it-works", label: t("nav.howItWorks") },
+  { href: "/about", label: t("nav.about") },
+  { href: "/contact", label: t("nav.contact") },
+];
+
+const isCurrent = (href: string) => path === href || path.startsWith(href + "/");
+// The same page in the other language — never send the visitor to the home page
+// just because they switched locale.
+const others = alternates(path).filter((a) => a.locale !== locale);
+---
+
+{/* No hamburger, no JS: five links wrap onto a second row on a small screen,
+    which is cheaper and more reliable than a scripted drawer on a 3G phone. */}
+<header class="site-header">
+  <div class="wrap site-header__inner">
+    <a class="site-header__brand" href={localePath(locale, "/")} aria-label={company.legalName}>
+      <Wordmark />
+    </a>
+
+    <nav class="site-nav" aria-label={t("nav.menu")}>
+      {
+        nav.map((item) => (
+          <a
+            href={localePath(locale, item.href)}
+            class:list={["site-nav__link", { "is-current": isCurrent(item.href) }]}
+            aria-current={isCurrent(item.href) ? "page" : undefined}
+          >
+            {item.label}
+          </a>
+        ))
+      }
+    </nav>
+
+    <div class="lang" role="group" aria-label={t("lang.switch")}>
+      {
+        others.map((alt) => (
+          <a class="lang__link" href={alt.href} lang={alt.lang} hreflang={alt.lang}>
+            {alt.locale === "hi" ? t("lang.hi") : t("lang.en")}
+          </a>
+        ))
+      }
+    </div>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    border-bottom: 1px solid var(--hairline);
+    background: color-mix(in srgb, var(--beige) 88%, transparent);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .site-header__inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3) var(--s-6);
+    padding-block: var(--s-4);
+  }
+
+  .site-header__brand {
+    text-decoration: none;
+    color: var(--ink);
+    margin-right: auto;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-6);
+    order: 3;
+    width: 100%;
+  }
+
+  .site-nav__link {
+    color: var(--ink);
+    text-decoration: none;
+    font-size: var(--step-small);
+    letter-spacing: 0.01em;
+    border-bottom: 1px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  .site-nav__link:hover,
+  .site-nav__link.is-current {
+    color: var(--link);
+    border-bottom-color: var(--sage);
+  }
+
+  .lang {
+    display: flex;
+    gap: var(--s-2);
+  }
+
+  .lang__link {
+    font-size: var(--step-tiny);
+    letter-spacing: var(--tracking-label);
+    color: var(--ink-muted);
+    text-decoration: none;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    padding: 0.35rem var(--s-3);
+    /* Comfortably tappable without dominating the header. */
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .lang__link:hover {
+    color: var(--link);
+    border-color: var(--sage);
+  }
+
+  @media (min-width: 52rem) {
+    .site-nav {
+      order: 0;
+      width: auto;
+    }
+  }
+</style>

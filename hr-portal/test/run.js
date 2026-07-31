@@ -1,0 +1,468 @@
+// HR portal test suite.
+//
+// These are security tests before they are feature tests. The portal makes
+// specific claims — MFA is mandatory, RBAC is server-enforced, restricted PII is
+// refused, offboarding really revokes, the audit chain detects tampering — and
+// every one of those is asserted here against a live server rather than trusted.
+//
+// Run: npm test   (uses a scratch store; never touches real data)
+const os = require("os");
+const path = require("path");
+const fs = require("fs");
+const assert = require("assert");
+
+// Point at a throwaway store BEFORE anything requires lib/db.
+const STORE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hr-test-")), "hr-store.json");
+process.env.HR_STORE_FILE = STORE;
+process.env.HR_ADMIN_EMAIL = "admin@test.local";
+process.env.HR_ADMIN_PASSWORD = "admin-password-1234";
+process.env.HR_MFA_KEY = require("crypto").randomBytes(32).toString("hex");
+
+const { app, seedAdmin } = require("../server.js");
+const db = require("../lib/db");
+const totp = require("../lib/totp");
+const { hashPassword } = require("../lib/auth");
+
+let pass = 0;
+const failures = [];
+function check(name, fn) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => { pass++; console.log(`  ✓ ${name}`); })
+    .catch((e) => { failures.push(name); console.log(`  ✗ ${name}\n      ${e.message}`); });
+}
+const section = (s) => console.log(`\n${s}`);
+
+let base;
+const call = async (method, url, { token, body } = {}) => {
+  const res = await fetch(base + url, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let json = null;
+  try { json = await res.json(); } catch { /* empty body */ }
+  return { status: res.status, body: json };
+};
+
+/** Full sign-in including TOTP enrolment; returns a ready-to-use token. */
+async function signIn(email, password) {
+  const login = await call("POST", "/api/v1/auth/login", { body: { email, password } });
+  assert.strictEqual(login.status, 200, `login failed for ${email}: ${JSON.stringify(login.body)}`);
+  const token = login.body.token;
+
+  const account = db.findAccountByEmail(email);
+  if (!account.totpEnabled) {
+    const enrol = await call("POST", "/api/v1/auth/totp/enrol", { token });
+    assert.strictEqual(enrol.status, 200);
+    const secret = enrol.body.secret.replace(/\s/g, "");
+    const confirm = await call("POST", "/api/v1/auth/totp/confirm", { token, body: { code: totp.totp(secret) } });
+    assert.strictEqual(confirm.status, 200, JSON.stringify(confirm.body));
+    return { token, secret, recoveryCodes: confirm.body.recoveryCodes };
+  }
+  const secret = totp.decryptSecret(account.totpSecret);
+  const verify = await call("POST", "/api/v1/auth/totp/verify", { token, body: { code: totp.totp(secret) } });
+  assert.strictEqual(verify.status, 200, JSON.stringify(verify.body));
+  return { token, secret };
+}
+
+/** Create an account directly (the portal has no self-service account creation). */
+function makeAccount(email, role, employeeId, password = "some-long-password-99") {
+  return db.addAccount({
+    id: db.uid(), email, name: email, role, employeeId,
+    passwordHash: hashPassword(password), totpEnabled: false, totpSecret: null,
+    recoveryCodes: [], mustChangePassword: false, createdAt: db.nowIso(), disabledAt: null,
+  });
+}
+
+(async () => {
+  seedAdmin();
+  const server = app.listen(0);
+  await new Promise((r) => server.once("listening", r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  console.log(`HR portal tests — store ${STORE}`);
+
+  // ---------------------------------------------------------------- MFA
+  section("MFA is mandatory (B02)");
+  const first = await call("POST", "/api/v1/auth/login", {
+    body: { email: "admin@test.local", password: "admin-password-1234" },
+  });
+  await check("password alone returns a token but demands MFA", () => {
+    assert.strictEqual(first.status, 200);
+    assert.strictEqual(first.body.mfaRequired, true);
+    assert.strictEqual(first.body.next, "enrol");
+  });
+  await check("half-authenticated session CANNOT read employee data", async () => {
+    const r = await call("GET", "/api/v1/employees", { token: first.body.token });
+    assert.strictEqual(r.status, 401);
+    assert.strictEqual(r.body.error, "mfa_required");
+  });
+  await check("wrong password is rejected", async () => {
+    const r = await call("POST", "/api/v1/auth/login", { body: { email: "admin@test.local", password: "nope" } });
+    assert.strictEqual(r.status, 401);
+  });
+  await check("no session at all is rejected", async () => {
+    const r = await call("GET", "/api/v1/employees");
+    assert.strictEqual(r.status, 401);
+  });
+
+  const admin = await signIn("admin@test.local", "admin-password-1234");
+  await check("after TOTP enrolment the session works", async () => {
+    const r = await call("GET", "/api/v1/employees", { token: admin.token });
+    assert.strictEqual(r.status, 200);
+  });
+  await check("enrolment consumes its step — that code is already spent", async () => {
+    // Confirming enrolment records the step it used, so the very same code is
+    // refused straight after. Deterministic: no dependence on where in the
+    // 30-second window the suite happens to be running.
+    const login = await call("POST", "/api/v1/auth/login", {
+      body: { email: "admin@test.local", password: "admin-password-1234" },
+    });
+    const stored = db.findAccountByEmail("admin@test.local").totpLastStep;
+    assert.ok(typeof stored === "number", "enrolment must record the used step");
+    const spent = totp.totp(admin.secret, { time: stored * 30 });
+    const r = await call("POST", "/api/v1/auth/totp/verify", { token: login.body.token, body: { code: spent } });
+    assert.strictEqual(r.status, 401, "a spent code must not be accepted");
+  });
+
+  await check("a fresh code works once, then its replay is refused", async () => {
+    // Clear the replay marker so the first use is genuinely fresh, then prove
+    // the SECOND use of the same code is rejected.
+    const acct = db.findAccountByEmail("admin@test.local");
+    db.updateAccount(acct.id, { totpLastStep: null });
+
+    const code = totp.totp(admin.secret);
+    const login1 = await call("POST", "/api/v1/auth/login", {
+      body: { email: "admin@test.local", password: "admin-password-1234" },
+    });
+    const a = await call("POST", "/api/v1/auth/totp/verify", { token: login1.body.token, body: { code } });
+    assert.strictEqual(a.status, 200, `first use should succeed: ${JSON.stringify(a.body)}`);
+    assert.strictEqual(typeof db.findAccountByEmail("admin@test.local").totpLastStep, "number");
+
+    const login2 = await call("POST", "/api/v1/auth/login", {
+      body: { email: "admin@test.local", password: "admin-password-1234" },
+    });
+    const b = await call("POST", "/api/v1/auth/totp/verify", { token: login2.body.token, body: { code } });
+    assert.strictEqual(b.status, 401, "replayed code should be refused");
+  });
+
+  // ------------------------------------------------------------ employees
+  section("Employee master (J01) + PII boundary (D08)");
+  const mgr = await call("POST", "/api/v1/employees", {
+    token: admin.token,
+    body: { name: "Manager One", empCode: "E001", designation: "Field Lead", department: "Ops", phone: "9876543210" },
+  });
+  await check("HR admin can create an employee", () => assert.strictEqual(mgr.status, 201));
+
+  const rep = await call("POST", "/api/v1/employees", {
+    token: admin.token,
+    body: { name: "Report One", empCode: "E002", department: "Ops", managerId: mgr.body.employee.id, phone: "9000000001" },
+  });
+  await check("employee can be created under a manager", () => assert.strictEqual(rep.status, 201));
+
+  const other = await call("POST", "/api/v1/employees", {
+    token: admin.token,
+    body: { name: "Unrelated", empCode: "E003", department: "Lab", phone: "9000000002" },
+  });
+  await check("third employee created", () => assert.strictEqual(other.status, 201));
+
+  await check("duplicate employee code is refused", async () => {
+    const r = await call("POST", "/api/v1/employees", { token: admin.token, body: { name: "Dup", empCode: "E001" } });
+    assert.strictEqual(r.status, 409);
+  });
+
+  await check("Aadhaar is REFUSED at the boundary (422, not stored)", async () => {
+    const r = await call("POST", "/api/v1/employees", {
+      token: admin.token,
+      body: { name: "X", empCode: "E900", aadhaar: "1234 5678 9012" },
+    });
+    assert.strictEqual(r.status, 422);
+    assert.strictEqual(r.body.error, "restricted_field");
+    assert.ok(r.body.blockedBy.includes("J08"));
+    assert.strictEqual(db.findEmployeeByCode("E900"), null, "record must not exist");
+  });
+  await check("salary and bank details are refused too", async () => {
+    for (const body of [
+      { name: "Y", empCode: "E901", salary: 50000 },
+      { name: "Z", empCode: "E902", bankAccount: "123456" },
+      { name: "W", empCode: "E903", profile: { panNumber: "ABCDE1234F" } },
+    ]) {
+      const r = await call("POST", "/api/v1/employees", { token: admin.token, body });
+      assert.strictEqual(r.status, 422, `should refuse ${JSON.stringify(body)}`);
+    }
+  });
+
+  // ----------------------------------------------------------------- RBAC
+  section("RBAC + scope (B07)");
+  makeAccount("mgr@test.local", "hr_manager", mgr.body.employee.id);
+  makeAccount("emp@test.local", "employee", rep.body.employee.id);
+  const mgrS = await signIn("mgr@test.local", "some-long-password-99");
+  const empS = await signIn("emp@test.local", "some-long-password-99");
+
+  await check("employee CANNOT create employees", async () => {
+    const r = await call("POST", "/api/v1/employees", { token: empS.token, body: { name: "N", empCode: "E500" } });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.body.need, "employee:create");
+  });
+  await check("employee sees ONLY their own record", async () => {
+    const r = await call("GET", "/api/v1/employees", { token: empS.token });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.count, 1);
+    assert.strictEqual(r.body.employees[0].empCode, "E002");
+  });
+  await check("employee is refused another person's record", async () => {
+    const r = await call("GET", `/api/v1/employees/${other.body.employee.id}`, { token: empS.token });
+    assert.strictEqual(r.status, 403);
+  });
+  await check("manager sees self + direct report, not unrelated staff", async () => {
+    const r = await call("GET", "/api/v1/employees", { token: mgrS.token });
+    const codes = r.body.employees.map((e) => e.empCode).sort();
+    assert.deepStrictEqual(codes, ["E001", "E002"]);
+  });
+  await check("HR admin sees everyone", async () => {
+    const r = await call("GET", "/api/v1/employees", { token: admin.token });
+    assert.ok(r.body.count >= 3);
+  });
+  await check("unknown permission denies by default", () => {
+    const rbac = require("../lib/rbac");
+    assert.strictEqual(rbac.can({ role: "hr_admin" }, "totally:madeup"), false);
+  });
+
+  // -------------------------------------------------------------- masking
+  section("Sensitive-field masking");
+  await check("manager sees a report's phone MASKED", async () => {
+    const r = await call("GET", `/api/v1/employees/${rep.body.employee.id}`, { token: mgrS.token });
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.body.employee.phone.includes("•"), `expected mask, got ${r.body.employee.phone}`);
+    assert.ok(!r.body.employee.phone.includes("9000000001"));
+  });
+  await check("employee sees their OWN phone unmasked", async () => {
+    const r = await call("GET", `/api/v1/employees/${rep.body.employee.id}`, { token: empS.token });
+    assert.strictEqual(r.body.employee.phone, "9000000001");
+  });
+  await check("HR admin sees it unmasked", async () => {
+    const r = await call("GET", `/api/v1/employees/${rep.body.employee.id}`, { token: admin.token });
+    assert.strictEqual(r.body.employee.phone, "9000000001");
+  });
+
+  // ---------------------------------------------------------------- leave
+  section("Leave (J04)");
+  const applied = await call("POST", "/api/v1/leave", {
+    token: empS.token, body: { typeId: "casual", from: "2026-08-10", to: "2026-08-12", reason: "family" },
+  });
+  await check("employee can apply; days computed inclusively", () => {
+    assert.strictEqual(applied.status, 201);
+    assert.strictEqual(applied.body.request.days, 3);
+    assert.strictEqual(applied.body.request.status, "pending");
+  });
+  await check("overlapping request is refused", async () => {
+    const r = await call("POST", "/api/v1/leave", {
+      token: empS.token, body: { typeId: "casual", from: "2026-08-11", to: "2026-08-13" },
+    });
+    assert.strictEqual(r.status, 409);
+  });
+  await check("employee CANNOT decide any leave", async () => {
+    const r = await call("POST", `/api/v1/leave/${applied.body.request.id}/decision`, {
+      token: empS.token, body: { decision: "approved" },
+    });
+    assert.strictEqual(r.status, 403);
+  });
+  await check("manager CAN approve their direct report's leave", async () => {
+    const r = await call("POST", `/api/v1/leave/${applied.body.request.id}/decision`, {
+      token: mgrS.token, body: { decision: "approved" },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.request.status, "approved");
+  });
+  await check("an already-decided request cannot be decided again", async () => {
+    const r = await call("POST", `/api/v1/leave/${applied.body.request.id}/decision`, {
+      token: mgrS.token, body: { decision: "rejected" },
+    });
+    assert.strictEqual(r.status, 409);
+  });
+  await check("nobody approves their own leave — not even HR admin", async () => {
+    const selfEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Admin Person", empCode: "E010" },
+    });
+    db.updateAccount(db.findAccountByEmail("admin@test.local").id, { employeeId: selfEmp.body.employee.id });
+    const own = await call("POST", "/api/v1/leave", {
+      token: admin.token, body: { typeId: "sick", from: "2026-09-01", to: "2026-09-01" },
+    });
+    assert.strictEqual(own.status, 201);
+    const r = await call("POST", `/api/v1/leave/${own.body.request.id}/decision`, {
+      token: admin.token, body: { decision: "approved" },
+    });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.body.error, "self_approval");
+  });
+  await check("balances reflect approved leave", async () => {
+    const r = await call("GET", "/api/v1/leave/balances", { token: empS.token });
+    const casual = r.body.balances.find((b) => b.code === "casual");
+    assert.strictEqual(casual.used, 3);
+    assert.strictEqual(casual.remaining, casual.entitlement - 3);
+  });
+
+  // ----------------------------------------------------------- attendance
+  section("Attendance (J03)");
+  await check("check-in then check-out records worked time", async () => {
+    const a = await call("POST", "/api/v1/attendance/check-in", { token: empS.token });
+    assert.strictEqual(a.status, 201);
+    const dup = await call("POST", "/api/v1/attendance/check-in", { token: empS.token });
+    assert.strictEqual(dup.status, 409, "double check-in should be refused");
+    const b = await call("POST", "/api/v1/attendance/check-out", { token: empS.token });
+    assert.strictEqual(b.status, 200);
+    assert.ok(b.body.record.minutesWorked !== null);
+  });
+  await check("check-out without check-in is refused", async () => {
+    const r = await call("POST", "/api/v1/attendance/check-out", { token: empS.token });
+    assert.strictEqual(r.status, 409);
+  });
+  await check("employee cannot read another's attendance", async () => {
+    const r = await call("GET", `/api/v1/attendance?employeeId=${other.body.employee.id}`, { token: empS.token });
+    assert.strictEqual(r.status, 403);
+  });
+
+  // --------------------------------------------------------------- assets
+  section("Assets (J11)");
+  const asset = await call("POST", "/api/v1/assets", {
+    token: admin.token, body: { tag: "LAP-001", kind: "laptop", model: "ThinkPad" },
+  });
+  const demo = await call("POST", "/api/v1/assets", {
+    token: admin.token, body: { tag: "DEV-001", kind: "demo_device", serial: "PHY-0001" },
+  });
+  await check("assets register, including a demo device serial", () => {
+    assert.strictEqual(asset.status, 201);
+    assert.strictEqual(demo.body.asset.serial, "PHY-0001");
+  });
+  await check("assets assign to an employee", async () => {
+    for (const a of [asset, demo]) {
+      const r = await call("POST", `/api/v1/assets/${a.body.asset.id}/assign`, {
+        token: admin.token, body: { employeeId: rep.body.employee.id },
+      });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    }
+  });
+  await check("an assigned asset cannot be reassigned before return", async () => {
+    const r = await call("POST", `/api/v1/assets/${asset.body.asset.id}/assign`, {
+      token: admin.token, body: { employeeId: mgr.body.employee.id },
+    });
+    assert.strictEqual(r.status, 409);
+  });
+  await check("employee sees only their own assets", async () => {
+    const r = await call("GET", "/api/v1/assets", { token: empS.token });
+    assert.strictEqual(r.body.count, 2);
+  });
+
+  // ------------------------------------------------------------ lifecycle
+  section("Offboarding actually revokes (J02 → B19)");
+  const off = await call("POST", "/api/v1/lifecycle/offboard", {
+    token: admin.token, body: { employeeId: rep.body.employee.id, lastWorkingDay: "2026-08-31" },
+  });
+  await check("offboarding disables the account and revokes sessions", () => {
+    assert.strictEqual(off.status, 201);
+    assert.strictEqual(off.body.revoked.hrAccount, true);
+    assert.ok(off.body.revoked.sessions >= 1, "at least one live session revoked");
+  });
+  await check("the offboarded employee's token is dead IMMEDIATELY", async () => {
+    const r = await call("GET", "/api/v1/employees", { token: empS.token });
+    assert.strictEqual(r.status, 401);
+  });
+  await check("outstanding assets are reported at offboarding", () => {
+    assert.strictEqual(off.body.outstandingAssets.length, 2);
+  });
+  await check("cannot tick assets_returned while assets are outstanding", async () => {
+    const r = await call("POST", `/api/v1/lifecycle/${off.body.workflow.id}/items/assets_returned`, { token: admin.token });
+    assert.strictEqual(r.status, 409);
+    assert.strictEqual(r.body.error, "assets_outstanding");
+  });
+  await check("cannot COMPLETE offboarding while access items are open", async () => {
+    const r = await call("POST", `/api/v1/lifecycle/${off.body.workflow.id}/complete`, { token: admin.token });
+    assert.strictEqual(r.status, 409);
+    assert.strictEqual(r.body.error, "access_items_open");
+    assert.ok(r.body.open.length >= 1);
+  });
+  await check("completing works once every access item is ticked", async () => {
+    const wf = db.findLifecycle(off.body.workflow.id);
+    for (const item of wf.items.filter((i) => i.access && !i.done)) {
+      const r = await call("POST", `/api/v1/lifecycle/${wf.id}/items/${item.key}`, {
+        token: admin.token, body: { owner: "ops" },
+      });
+      assert.strictEqual(r.status, 200, `${item.key}: ${JSON.stringify(r.body)}`);
+    }
+    const done = await call("POST", `/api/v1/lifecycle/${wf.id}/complete`, { token: admin.token });
+    assert.strictEqual(done.status, 200, JSON.stringify(done.body));
+    assert.strictEqual(done.body.workflow.status, "complete");
+  });
+
+  // ---------------------------------------------------------------- audit
+  section("Audit chain (B09)");
+  await check("reads are audited, not just writes", () => {
+    const reads = db.allAudit().filter((e) => e.action === "employee.read");
+    assert.ok(reads.length >= 3, `expected read entries, found ${reads.length}`);
+  });
+  await check("denied attempts are audited", () => {
+    const denied = db.allAudit().filter((e) => e.outcome === "denied");
+    assert.ok(denied.length >= 1, "expected at least one denied entry");
+  });
+  await check("chain verifies clean", async () => {
+    const r = await call("GET", "/api/v1/audit/verify", { token: admin.token });
+    assert.strictEqual(r.body.ok, true, JSON.stringify(r.body));
+    assert.ok(r.body.length > 10);
+  });
+  await check("non-admin cannot read the audit log", async () => {
+    const r = await call("GET", "/api/v1/audit", { token: mgrS.token });
+    assert.strictEqual(r.status, 403);
+  });
+  await check("TAMPERING with an entry is detected", async () => {
+    const raw = db._read();
+    const idx = Math.floor(raw.audit.length / 2);
+    raw.audit[idx].detail = "quietly rewritten";
+    db._write(raw);
+    const r = await call("GET", "/api/v1/audit/verify", { token: admin.token });
+    assert.strictEqual(r.body.ok, false, "tamper must be detected");
+    assert.strictEqual(r.body.brokenAt, idx);
+  });
+  await check("DELETING an entry is detected", async () => {
+    const raw = db._read();
+    raw.audit.splice(3, 1);
+    db._write(raw);
+    const r = await call("GET", "/api/v1/audit/verify", { token: admin.token });
+    assert.strictEqual(r.body.ok, false);
+  });
+
+  // ------------------------------------------------------- blocked phases
+  section("Blocked capabilities fail loudly");
+  await check("payroll returns 501 naming its blockers", async () => {
+    const r = await call("GET", "/api/v1/payroll/run", { token: admin.token });
+    assert.strictEqual(r.status, 501);
+    assert.ok(r.body.blockedBy.includes("A10"));
+  });
+  await check("document vault returns 501 naming its blockers", async () => {
+    const r = await call("POST", "/api/v1/documents/upload", { token: admin.token, body: {} });
+    assert.strictEqual(r.status, 501);
+    assert.ok(r.body.blockedBy.includes("J08"));
+  });
+  await check("capabilities endpoint reports built vs blocked", async () => {
+    const r = await call("GET", "/api/v1/capabilities");
+    assert.strictEqual(r.status, 200);
+    assert.ok(Object.keys(r.body.blocked).includes("J05"));
+    assert.ok(r.body.caveats.length >= 3);
+  });
+
+  // ------------------------------------------------------------- headers
+  section("Transport hardening");
+  await check("security headers present; API responses are no-store", async () => {
+    const res = await fetch(base + "/api/v1/health");
+    assert.strictEqual(res.headers.get("x-content-type-options"), "nosniff");
+    assert.strictEqual(res.headers.get("x-frame-options"), "DENY");
+    assert.ok((res.headers.get("cache-control") || "").includes("no-store"));
+    assert.ok((res.headers.get("content-security-policy") || "").includes("frame-ancestors 'none'"));
+  });
+
+  server.close();
+  const total = pass + failures.length;
+  console.log(`\n${"─".repeat(52)}`);
+  console.log(failures.length ? `${pass}/${total} passed — FAILED: ${failures.join(", ")}` : `ALL ${total} CHECKS PASSED`);
+  fs.rmSync(path.dirname(STORE), { recursive: true, force: true });
+  process.exit(failures.length ? 1 : 0);
+})();

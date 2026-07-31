@@ -59,6 +59,16 @@ data class Recommendation(
     val priority: Int, // lower = more important
 )
 
+/** An authority the AI advice was grounded in (ICAR PoP, Soil Health Card, …).
+ *  Populated only on the online path, from the portal's advisory corpus, so a
+ *  recommendation can be traced to a source instead of "the app said so". */
+@Serializable
+data class AdvisorySource(
+    val id: String,
+    val org: String,
+    val title: String,
+)
+
 /** Optional plant/leaf photo captured for the AI camera path (Phase 5). */
 data class PlantPhoto(
     val uri: String,
@@ -101,6 +111,7 @@ data class SoilResult(
     val lat: Double? = null,
     val lon: Double? = null,
     val plot: String? = null,           // optional field/plot label for trends
+    val advisorySources: List<AdvisorySource> = emptyList(), // grounding citations (online path only)
 ) {
     val hasSoil: Boolean get() = spectrum != null
 }

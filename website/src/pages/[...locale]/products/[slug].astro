@@ -1,0 +1,196 @@
+---
+import Base from "../../../layouts/Base.astro";
+import SpectrumFigure from "../../../components/SpectrumFigure.astro";
+import { LOCALES, localeFrom, localePath, useTranslations } from "../../../i18n";
+import { company } from "../../../data/company";
+import { getProducts } from "../../../data/products";
+
+/**
+ * K04 — catalog-driven product pages. Every published product gets a page in
+ * every locale from this one template. Nothing below names a specific device.
+ */
+export function getStaticPaths() {
+  const products = getProducts();
+  return LOCALES.flatMap((locale) =>
+    products.map((product) => ({
+      params: { locale: locale === "en" ? undefined : locale, slug: product.slug },
+      props: { product },
+    })),
+  );
+}
+
+const { product } = Astro.props;
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+
+const tagline = t(product.taglineKey as any);
+const path = `/products/${product.slug}`;
+
+// Product schema. Offers are omitted on purpose: there is no price and no
+// availability to advertise until certification and the sales portal land, and
+// claiming otherwise in structured data would be a false signal to search.
+const abs = (p: string) => new URL(localePath(locale, p), company.siteUrl).href;
+
+const schema = [
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description: tagline,
+    brand: { "@type": "Brand", name: company.legalName },
+    category: "Agricultural soil testing instrument",
+    ...(product.sku ? { sku: product.sku } : {}),
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: t("nav.home"), item: abs("/") },
+      { "@type": "ListItem", position: 2, name: t("products.title"), item: abs("/products") },
+      { "@type": "ListItem", position: 3, name: product.name, item: abs(path) },
+    ],
+  },
+];
+---
+
+<Base locale={locale} path={path} title={product.name} description={tagline} schema={schema}>
+  <section class="section">
+    <div class="wrap">
+      <p class="eyebrow">
+        <a href={localePath(locale, "/products")}>{t("cta.allProducts")}</a>
+      </p>
+
+      <div class="product__head">
+        <div>
+          <h1>{product.name}</h1>
+          <p class="lede">{tagline}</p>
+          <p class="product__status small muted">
+            {t("products.status")}:
+            {product.status === "available" ? t("common.available") : t("common.inDevelopment")}
+            · {product.priceInr ? `₹${product.priceInr.toLocaleString("en-IN")}` : t("common.priceOnRequest")}
+          </p>
+          <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.enquire")}</a>
+        </div>
+        <SpectrumFigure />
+      </div>
+
+      <div class="product__body">
+        {product.bodyKeys.map((key) => <p>{t(key as any)}</p>)}
+      </div>
+
+      <div class="notice product__notice">
+        <h2 class="product__noticeTitle">{t("product.notice.title")}</h2>
+        <p>{t("product.notice.body")}</p>
+      </div>
+
+      <h2>{t("products.whatItDoes")}</h2>
+      <ul class="product__benefits">
+        {product.benefitKeys.map((key) => <li>{t(key as any)}</li>)}
+      </ul>
+
+      <h2>{t("products.specs")}</h2>
+      <div class="grid grid--3">
+        {
+          product.specs.map((group) => (
+            <section class="card">
+              <h3>{t(group.labelKey as any)}</h3>
+              <dl class="spec">
+                {group.rows.map((row) => (
+                  <>
+                    <dt>{t(row.labelKey as any)}</dt>
+                    <dd>{row.value}</dd>
+                  </>
+                ))}
+              </dl>
+            </section>
+          ))
+        }
+      </div>
+
+      {/* Only render commerce facts that actually exist — see company.ts. */}
+      {
+        (product.hsn || product.gstRatePct || product.warrantyMonths) && (
+          <p class="small muted product__commerce">
+            {product.hsn && <span>HSN {product.hsn}</span>}
+            {product.gstRatePct != null && <span>GST {product.gstRatePct}%</span>}
+            {product.warrantyMonths && <span>{product.warrantyMonths} month warranty</span>}
+          </p>
+        )
+      }
+    </div>
+  </section>
+</Base>
+
+<style>
+  /* Standalone breadcrumb link — needs a real hit area, unlike links inside prose. */
+  .eyebrow a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    color: var(--ink-muted);
+  }
+
+  .eyebrow a:hover {
+    color: var(--link);
+  }
+
+  .product__head {
+    display: grid;
+    gap: var(--s-8);
+    align-items: center;
+    margin-block: var(--s-6) var(--s-12);
+  }
+
+  @media (min-width: 56rem) {
+    .product__head {
+      grid-template-columns: 1fr 1fr;
+      gap: var(--s-12);
+    }
+  }
+
+  .product__status {
+    margin-block: var(--s-4) var(--s-6);
+  }
+
+  .product__body {
+    max-width: var(--measure);
+    margin-bottom: var(--s-8);
+  }
+
+  .product__notice {
+    margin-bottom: var(--s-12);
+    max-width: var(--measure);
+  }
+
+  .product__noticeTitle {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-2);
+  }
+
+  .product__benefits {
+    margin-bottom: var(--s-12);
+  }
+
+  .spec {
+    margin: 0;
+    font-size: var(--step-small);
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--s-2) var(--s-4);
+  }
+
+  .spec dt {
+    color: var(--ink-muted);
+  }
+
+  .spec dd {
+    margin: 0;
+  }
+
+  .product__commerce {
+    display: flex;
+    gap: var(--s-4);
+    flex-wrap: wrap;
+    margin-top: var(--s-8);
+  }
+</style>

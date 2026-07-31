@@ -6,6 +6,8 @@ import android.view.View;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModel;
+import com.dotasara.phytospex.data.advisory.AdvisoryApi;
+import com.dotasara.phytospex.data.advisory.AdvisoryRepository;
 import com.dotasara.phytospex.data.ai.GeminiClient;
 import com.dotasara.phytospex.data.ai.SoilAdvisor;
 import com.dotasara.phytospex.data.analyzer.BaselineSoilAnalyzer;
@@ -37,11 +39,13 @@ import com.dotasara.phytospex.data.sync.PortalSyncClient;
 import com.dotasara.phytospex.di.DatabaseModule_ProvideDatabaseFactory;
 import com.dotasara.phytospex.di.DatabaseModule_ProvidePlotDaoFactory;
 import com.dotasara.phytospex.di.DatabaseModule_ProvideResultDaoFactory;
+import com.dotasara.phytospex.di.NetworkModule_ProvideAdvisoryApiFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideDeviceApiFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideDeviceOkHttpFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideDeviceRetrofitFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideInternetOkHttpFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideJsonFactory;
+import com.dotasara.phytospex.di.NetworkModule_ProvidePortalRetrofitFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideSoilApiFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideSoilRetrofitFactory;
 import com.dotasara.phytospex.di.NetworkModule_ProvideWeatherApiFactory;
@@ -82,6 +86,10 @@ import com.dotasara.phytospex.presentation.HomeViewModel;
 import com.dotasara.phytospex.presentation.HomeViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.HomeViewModel_HiltModules_BindsModule_Binds_LazyMapKey;
 import com.dotasara.phytospex.presentation.HomeViewModel_HiltModules_KeyModule_Provide_LazyMapKey;
+import com.dotasara.phytospex.presentation.OnboardingViewModel;
+import com.dotasara.phytospex.presentation.OnboardingViewModel_HiltModules;
+import com.dotasara.phytospex.presentation.OnboardingViewModel_HiltModules_BindsModule_Binds_LazyMapKey;
+import com.dotasara.phytospex.presentation.OnboardingViewModel_HiltModules_KeyModule_Provide_LazyMapKey;
 import com.dotasara.phytospex.presentation.PlotsViewModel;
 import com.dotasara.phytospex.presentation.PlotsViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.PlotsViewModel_HiltModules_BindsModule_Binds_LazyMapKey;
@@ -475,7 +483,7 @@ public final class DaggerPhytospexApp_HiltComponents_SingletonC {
 
     @Override
     public Map<Class<?>, Boolean> getViewModelKeys() {
-      return LazyClassKeyMap.<Boolean>of(MapBuilder.<String, Boolean>newMapBuilder(16).put(AuthViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, AuthViewModel_HiltModules.KeyModule.provide()).put(CalibrateViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, CalibrateViewModel_HiltModules.KeyModule.provide()).put(CameraViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, CameraViewModel_HiltModules.KeyModule.provide()).put(ConnectViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, ConnectViewModel_HiltModules.KeyModule.provide()).put(DeviceHealthViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, DeviceHealthViewModel_HiltModules.KeyModule.provide()).put(DeviceViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, DeviceViewModel_HiltModules.KeyModule.provide()).put(FieldInfoViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, FieldInfoViewModel_HiltModules.KeyModule.provide()).put(HistoryViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, HistoryViewModel_HiltModules.KeyModule.provide()).put(HomeViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, HomeViewModel_HiltModules.KeyModule.provide()).put(PlotsViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, PlotsViewModel_HiltModules.KeyModule.provide()).put(PrivacyViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, PrivacyViewModel_HiltModules.KeyModule.provide()).put(ResultViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, ResultViewModel_HiltModules.KeyModule.provide()).put(ScanViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, ScanViewModel_HiltModules.KeyModule.provide()).put(SettingsViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, SettingsViewModel_HiltModules.KeyModule.provide()).put(SplashViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, SplashViewModel_HiltModules.KeyModule.provide()).put(TrendsViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, TrendsViewModel_HiltModules.KeyModule.provide()).build());
+      return LazyClassKeyMap.<Boolean>of(MapBuilder.<String, Boolean>newMapBuilder(17).put(AuthViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, AuthViewModel_HiltModules.KeyModule.provide()).put(CalibrateViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, CalibrateViewModel_HiltModules.KeyModule.provide()).put(CameraViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, CameraViewModel_HiltModules.KeyModule.provide()).put(ConnectViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, ConnectViewModel_HiltModules.KeyModule.provide()).put(DeviceHealthViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, DeviceHealthViewModel_HiltModules.KeyModule.provide()).put(DeviceViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, DeviceViewModel_HiltModules.KeyModule.provide()).put(FieldInfoViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, FieldInfoViewModel_HiltModules.KeyModule.provide()).put(HistoryViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, HistoryViewModel_HiltModules.KeyModule.provide()).put(HomeViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, HomeViewModel_HiltModules.KeyModule.provide()).put(OnboardingViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, OnboardingViewModel_HiltModules.KeyModule.provide()).put(PlotsViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, PlotsViewModel_HiltModules.KeyModule.provide()).put(PrivacyViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, PrivacyViewModel_HiltModules.KeyModule.provide()).put(ResultViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, ResultViewModel_HiltModules.KeyModule.provide()).put(ScanViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, ScanViewModel_HiltModules.KeyModule.provide()).put(SettingsViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, SettingsViewModel_HiltModules.KeyModule.provide()).put(SplashViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, SplashViewModel_HiltModules.KeyModule.provide()).put(TrendsViewModel_HiltModules_KeyModule_Provide_LazyMapKey.lazyClassKeyName, TrendsViewModel_HiltModules.KeyModule.provide()).build());
     }
 
     @Override
@@ -524,6 +532,8 @@ public final class DaggerPhytospexApp_HiltComponents_SingletonC {
 
     private Provider<HomeViewModel> homeViewModelProvider;
 
+    private Provider<OnboardingViewModel> onboardingViewModelProvider;
+
     private Provider<PlotsViewModel> plotsViewModelProvider;
 
     private Provider<PrivacyViewModel> privacyViewModelProvider;
@@ -560,18 +570,19 @@ public final class DaggerPhytospexApp_HiltComponents_SingletonC {
       this.fieldInfoViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 6);
       this.historyViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 7);
       this.homeViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 8);
-      this.plotsViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 9);
-      this.privacyViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 10);
-      this.resultViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 11);
-      this.scanViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 12);
-      this.settingsViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 13);
-      this.splashViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 14);
-      this.trendsViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 15);
+      this.onboardingViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 9);
+      this.plotsViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 10);
+      this.privacyViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 11);
+      this.resultViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 12);
+      this.scanViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 13);
+      this.settingsViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 14);
+      this.splashViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 15);
+      this.trendsViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 16);
     }
 
     @Override
     public Map<Class<?>, javax.inject.Provider<ViewModel>> getHiltViewModelMap() {
-      return LazyClassKeyMap.<javax.inject.Provider<ViewModel>>of(MapBuilder.<String, javax.inject.Provider<ViewModel>>newMapBuilder(16).put(AuthViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) authViewModelProvider)).put(CalibrateViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) calibrateViewModelProvider)).put(CameraViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) cameraViewModelProvider)).put(ConnectViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) connectViewModelProvider)).put(DeviceHealthViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) deviceHealthViewModelProvider)).put(DeviceViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) deviceViewModelProvider)).put(FieldInfoViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) fieldInfoViewModelProvider)).put(HistoryViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) historyViewModelProvider)).put(HomeViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) homeViewModelProvider)).put(PlotsViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) plotsViewModelProvider)).put(PrivacyViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) privacyViewModelProvider)).put(ResultViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) resultViewModelProvider)).put(ScanViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) scanViewModelProvider)).put(SettingsViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) settingsViewModelProvider)).put(SplashViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) splashViewModelProvider)).put(TrendsViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) trendsViewModelProvider)).build());
+      return LazyClassKeyMap.<javax.inject.Provider<ViewModel>>of(MapBuilder.<String, javax.inject.Provider<ViewModel>>newMapBuilder(17).put(AuthViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) authViewModelProvider)).put(CalibrateViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) calibrateViewModelProvider)).put(CameraViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) cameraViewModelProvider)).put(ConnectViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) connectViewModelProvider)).put(DeviceHealthViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) deviceHealthViewModelProvider)).put(DeviceViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) deviceViewModelProvider)).put(FieldInfoViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) fieldInfoViewModelProvider)).put(HistoryViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) historyViewModelProvider)).put(HomeViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) homeViewModelProvider)).put(OnboardingViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) onboardingViewModelProvider)).put(PlotsViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) plotsViewModelProvider)).put(PrivacyViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) privacyViewModelProvider)).put(ResultViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) resultViewModelProvider)).put(ScanViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) scanViewModelProvider)).put(SettingsViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) settingsViewModelProvider)).put(SplashViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) splashViewModelProvider)).put(TrendsViewModel_HiltModules_BindsModule_Binds_LazyMapKey.lazyClassKeyName, ((Provider) trendsViewModelProvider)).build());
     }
 
     @Override
@@ -625,27 +636,30 @@ public final class DaggerPhytospexApp_HiltComponents_SingletonC {
           return (T) new HistoryViewModel(singletonCImpl.resultsRepositoryProvider.get());
 
           case 8: // com.dotasara.phytospex.presentation.HomeViewModel 
-          return (T) new HomeViewModel(singletonCImpl.sessionManagerProvider.get(), singletonCImpl.deviceRepositoryProvider.get());
+          return (T) new HomeViewModel(singletonCImpl.sessionManagerProvider.get(), singletonCImpl.deviceRepositoryProvider.get(), singletonCImpl.resultsRepositoryProvider.get(), singletonCImpl.androidStringProvider.get());
 
-          case 9: // com.dotasara.phytospex.presentation.PlotsViewModel 
+          case 9: // com.dotasara.phytospex.presentation.OnboardingViewModel 
+          return (T) new OnboardingViewModel(singletonCImpl.sessionManagerProvider.get(), singletonCImpl.settingsRepositoryProvider.get());
+
+          case 10: // com.dotasara.phytospex.presentation.PlotsViewModel 
           return (T) new PlotsViewModel(singletonCImpl.plotsRepositoryProvider.get(), singletonCImpl.locationProvider.get());
 
-          case 10: // com.dotasara.phytospex.presentation.PrivacyViewModel 
+          case 11: // com.dotasara.phytospex.presentation.PrivacyViewModel 
           return (T) new PrivacyViewModel(singletonCImpl.privacyRepositoryProvider.get());
 
-          case 11: // com.dotasara.phytospex.presentation.ResultViewModel 
+          case 12: // com.dotasara.phytospex.presentation.ResultViewModel 
           return (T) new ResultViewModel(singletonCImpl.resultsRepositoryProvider.get(), singletonCImpl.reportExporterProvider.get(), singletonCImpl.fleetBaselineRepositoryProvider.get());
 
-          case 12: // com.dotasara.phytospex.presentation.ScanViewModel 
+          case 13: // com.dotasara.phytospex.presentation.ScanViewModel 
           return (T) new ScanViewModel(singletonCImpl.deviceRepositoryProvider.get(), singletonCImpl.baselineSoilAnalyzerProvider.get(), singletonCImpl.soilAdvisorProvider.get(), singletonCImpl.resultsRepositoryProvider.get(), singletonCImpl.captureSessionProvider.get(), singletonCImpl.plotsRepositoryProvider.get());
 
-          case 13: // com.dotasara.phytospex.presentation.SettingsViewModel 
+          case 14: // com.dotasara.phytospex.presentation.SettingsViewModel 
           return (T) new SettingsViewModel(singletonCImpl.sessionManagerProvider.get(), singletonCImpl.settingsRepositoryProvider.get());
 
-          case 14: // com.dotasara.phytospex.presentation.SplashViewModel 
-          return (T) new SplashViewModel(singletonCImpl.sessionManagerProvider.get());
+          case 15: // com.dotasara.phytospex.presentation.SplashViewModel 
+          return (T) new SplashViewModel(singletonCImpl.sessionManagerProvider.get(), singletonCImpl.settingsRepositoryProvider.get());
 
-          case 15: // com.dotasara.phytospex.presentation.TrendsViewModel 
+          case 16: // com.dotasara.phytospex.presentation.TrendsViewModel 
           return (T) new TrendsViewModel(singletonCImpl.resultsRepositoryProvider.get());
 
           default: throw new AssertionError(id);
@@ -764,6 +778,12 @@ public final class DaggerPhytospexApp_HiltComponents_SingletonC {
 
     private Provider<BaselineSoilAnalyzer> baselineSoilAnalyzerProvider;
 
+    private Provider<Retrofit> providePortalRetrofitProvider;
+
+    private Provider<AdvisoryApi> provideAdvisoryApiProvider;
+
+    private Provider<AdvisoryRepository> advisoryRepositoryProvider;
+
     private Provider<SoilAdvisor> soilAdvisorProvider;
 
     private Provider<PhytospexDatabase> provideDatabaseProvider;
@@ -829,25 +849,28 @@ public final class DaggerPhytospexApp_HiltComponents_SingletonC {
       this.androidStringProvider = DoubleCheck.provider(new SwitchingProvider<AndroidStringProvider>(singletonCImpl, 17));
       this.soilResultAssemblerProvider = DoubleCheck.provider(new SwitchingProvider<SoilResultAssembler>(singletonCImpl, 16));
       this.baselineSoilAnalyzerProvider = DoubleCheck.provider(new SwitchingProvider<BaselineSoilAnalyzer>(singletonCImpl, 15));
+      this.providePortalRetrofitProvider = DoubleCheck.provider(new SwitchingProvider<Retrofit>(singletonCImpl, 21));
+      this.provideAdvisoryApiProvider = DoubleCheck.provider(new SwitchingProvider<AdvisoryApi>(singletonCImpl, 20));
+      this.advisoryRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<AdvisoryRepository>(singletonCImpl, 19));
       this.soilAdvisorProvider = DoubleCheck.provider(new SwitchingProvider<SoilAdvisor>(singletonCImpl, 18));
-      this.provideDatabaseProvider = DoubleCheck.provider(new SwitchingProvider<PhytospexDatabase>(singletonCImpl, 20));
-      this.portalSyncClientProvider = DoubleCheck.provider(new SwitchingProvider<PortalSyncClient>(singletonCImpl, 21));
-      this.resultsRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<ResultsRepository>(singletonCImpl, 19));
-      this.captureSessionProvider = DoubleCheck.provider(new SwitchingProvider<CaptureSession>(singletonCImpl, 22));
-      this.locationProvider = DoubleCheck.provider(new SwitchingProvider<LocationProvider>(singletonCImpl, 24));
-      this.provideWeatherRetrofitProvider = DoubleCheck.provider(new SwitchingProvider<Retrofit>(singletonCImpl, 26));
+      this.provideDatabaseProvider = DoubleCheck.provider(new SwitchingProvider<PhytospexDatabase>(singletonCImpl, 23));
+      this.portalSyncClientProvider = DoubleCheck.provider(new SwitchingProvider<PortalSyncClient>(singletonCImpl, 24));
+      this.resultsRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<ResultsRepository>(singletonCImpl, 22));
     }
 
     @SuppressWarnings("unchecked")
     private void initialize2(final ApplicationContextModule applicationContextModuleParam) {
-      this.provideWeatherApiProvider = DoubleCheck.provider(new SwitchingProvider<WeatherApi>(singletonCImpl, 25));
-      this.provideSoilRetrofitProvider = DoubleCheck.provider(new SwitchingProvider<Retrofit>(singletonCImpl, 28));
-      this.provideSoilApiProvider = DoubleCheck.provider(new SwitchingProvider<SoilApi>(singletonCImpl, 27));
-      this.fieldContextRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<FieldContextRepository>(singletonCImpl, 23));
-      this.plotsRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<PlotsRepository>(singletonCImpl, 29));
-      this.privacyRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<PrivacyRepository>(singletonCImpl, 30));
-      this.reportExporterProvider = DoubleCheck.provider(new SwitchingProvider<ReportExporter>(singletonCImpl, 31));
-      this.fleetBaselineRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<FleetBaselineRepository>(singletonCImpl, 32));
+      this.captureSessionProvider = DoubleCheck.provider(new SwitchingProvider<CaptureSession>(singletonCImpl, 25));
+      this.locationProvider = DoubleCheck.provider(new SwitchingProvider<LocationProvider>(singletonCImpl, 27));
+      this.provideWeatherRetrofitProvider = DoubleCheck.provider(new SwitchingProvider<Retrofit>(singletonCImpl, 29));
+      this.provideWeatherApiProvider = DoubleCheck.provider(new SwitchingProvider<WeatherApi>(singletonCImpl, 28));
+      this.provideSoilRetrofitProvider = DoubleCheck.provider(new SwitchingProvider<Retrofit>(singletonCImpl, 31));
+      this.provideSoilApiProvider = DoubleCheck.provider(new SwitchingProvider<SoilApi>(singletonCImpl, 30));
+      this.fieldContextRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<FieldContextRepository>(singletonCImpl, 26));
+      this.plotsRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<PlotsRepository>(singletonCImpl, 32));
+      this.privacyRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<PrivacyRepository>(singletonCImpl, 33));
+      this.reportExporterProvider = DoubleCheck.provider(new SwitchingProvider<ReportExporter>(singletonCImpl, 34));
+      this.fleetBaselineRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<FleetBaselineRepository>(singletonCImpl, 35));
     }
 
     @Override
@@ -938,48 +961,57 @@ public final class DaggerPhytospexApp_HiltComponents_SingletonC {
           return (T) new AndroidStringProvider(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
           case 18: // com.dotasara.phytospex.data.ai.SoilAdvisor 
-          return (T) new SoilAdvisor(singletonCImpl.geminiClientProvider.get(), singletonCImpl.androidStringProvider.get());
+          return (T) new SoilAdvisor(singletonCImpl.geminiClientProvider.get(), singletonCImpl.advisoryRepositoryProvider.get(), singletonCImpl.androidStringProvider.get());
 
-          case 19: // com.dotasara.phytospex.data.local.ResultsRepository 
+          case 19: // com.dotasara.phytospex.data.advisory.AdvisoryRepository 
+          return (T) new AdvisoryRepository(singletonCImpl.provideAdvisoryApiProvider.get(), singletonCImpl.sessionManagerProvider.get(), singletonCImpl.androidStringProvider.get());
+
+          case 20: // com.dotasara.phytospex.data.advisory.AdvisoryApi 
+          return (T) NetworkModule_ProvideAdvisoryApiFactory.provideAdvisoryApi(singletonCImpl.providePortalRetrofitProvider.get());
+
+          case 21: // @javax.inject.Named("portal") retrofit2.Retrofit 
+          return (T) NetworkModule_ProvidePortalRetrofitFactory.providePortalRetrofit(singletonCImpl.provideInternetOkHttpProvider.get(), singletonCImpl.provideJsonProvider.get());
+
+          case 22: // com.dotasara.phytospex.data.local.ResultsRepository 
           return (T) new ResultsRepository(singletonCImpl.resultDao(), singletonCImpl.provideJsonProvider.get(), singletonCImpl.portalSyncClientProvider.get());
 
-          case 20: // com.dotasara.phytospex.data.local.PhytospexDatabase 
+          case 23: // com.dotasara.phytospex.data.local.PhytospexDatabase 
           return (T) DatabaseModule_ProvideDatabaseFactory.provideDatabase(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
-          case 21: // com.dotasara.phytospex.data.sync.PortalSyncClient 
+          case 24: // com.dotasara.phytospex.data.sync.PortalSyncClient 
           return (T) new PortalSyncClient(singletonCImpl.provideInternetOkHttpProvider.get(), singletonCImpl.provideJsonProvider.get(), singletonCImpl.sessionManagerProvider.get());
 
-          case 22: // com.dotasara.phytospex.data.analyzer.CaptureSession 
+          case 25: // com.dotasara.phytospex.data.analyzer.CaptureSession 
           return (T) new CaptureSession();
 
-          case 23: // com.dotasara.phytospex.data.internet.FieldContextRepository 
+          case 26: // com.dotasara.phytospex.data.internet.FieldContextRepository 
           return (T) new FieldContextRepository(singletonCImpl.locationProvider.get(), singletonCImpl.provideWeatherApiProvider.get(), singletonCImpl.provideSoilApiProvider.get());
 
-          case 24: // com.dotasara.phytospex.data.internet.LocationProvider 
+          case 27: // com.dotasara.phytospex.data.internet.LocationProvider 
           return (T) new LocationProvider(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
-          case 25: // com.dotasara.phytospex.data.internet.WeatherApi 
+          case 28: // com.dotasara.phytospex.data.internet.WeatherApi 
           return (T) NetworkModule_ProvideWeatherApiFactory.provideWeatherApi(singletonCImpl.provideWeatherRetrofitProvider.get());
 
-          case 26: // @javax.inject.Named("weather") retrofit2.Retrofit 
+          case 29: // @javax.inject.Named("weather") retrofit2.Retrofit 
           return (T) NetworkModule_ProvideWeatherRetrofitFactory.provideWeatherRetrofit(singletonCImpl.provideInternetOkHttpProvider.get(), singletonCImpl.provideJsonProvider.get());
 
-          case 27: // com.dotasara.phytospex.data.internet.SoilApi 
+          case 30: // com.dotasara.phytospex.data.internet.SoilApi 
           return (T) NetworkModule_ProvideSoilApiFactory.provideSoilApi(singletonCImpl.provideSoilRetrofitProvider.get());
 
-          case 28: // @javax.inject.Named("soil") retrofit2.Retrofit 
+          case 31: // @javax.inject.Named("soil") retrofit2.Retrofit 
           return (T) NetworkModule_ProvideSoilRetrofitFactory.provideSoilRetrofit(singletonCImpl.provideInternetOkHttpProvider.get(), singletonCImpl.provideJsonProvider.get());
 
-          case 29: // com.dotasara.phytospex.data.local.PlotsRepository 
+          case 32: // com.dotasara.phytospex.data.local.PlotsRepository 
           return (T) new PlotsRepository(singletonCImpl.plotDao());
 
-          case 30: // com.dotasara.phytospex.data.privacy.PrivacyRepository 
+          case 33: // com.dotasara.phytospex.data.privacy.PrivacyRepository 
           return (T) new PrivacyRepository(singletonCImpl.provideInternetOkHttpProvider.get(), singletonCImpl.provideJsonProvider.get(), singletonCImpl.sessionManagerProvider.get());
 
-          case 31: // com.dotasara.phytospex.data.export.ReportExporter 
+          case 34: // com.dotasara.phytospex.data.export.ReportExporter 
           return (T) new ReportExporter(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
-          case 32: // com.dotasara.phytospex.data.fleet.FleetBaselineRepository 
+          case 35: // com.dotasara.phytospex.data.fleet.FleetBaselineRepository 
           return (T) new FleetBaselineRepository(singletonCImpl.provideInternetOkHttpProvider.get(), singletonCImpl.provideJsonProvider.get(), singletonCImpl.sessionManagerProvider.get());
 
           default: throw new AssertionError(id);

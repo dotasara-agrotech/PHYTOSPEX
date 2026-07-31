@@ -1,5 +1,6 @@
 package com.dotasara.phytospex.data.ai;
 
+import com.dotasara.phytospex.data.advisory.AdvisoryRepository;
 import com.dotasara.phytospex.util.StringProvider;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Factory;
@@ -27,25 +28,29 @@ import javax.inject.Provider;
 public final class SoilAdvisor_Factory implements Factory<SoilAdvisor> {
   private final Provider<GeminiClient> geminiProvider;
 
+  private final Provider<AdvisoryRepository> advisoryProvider;
+
   private final Provider<StringProvider> stringsProvider;
 
   public SoilAdvisor_Factory(Provider<GeminiClient> geminiProvider,
-      Provider<StringProvider> stringsProvider) {
+      Provider<AdvisoryRepository> advisoryProvider, Provider<StringProvider> stringsProvider) {
     this.geminiProvider = geminiProvider;
+    this.advisoryProvider = advisoryProvider;
     this.stringsProvider = stringsProvider;
   }
 
   @Override
   public SoilAdvisor get() {
-    return newInstance(geminiProvider.get(), stringsProvider.get());
+    return newInstance(geminiProvider.get(), advisoryProvider.get(), stringsProvider.get());
   }
 
   public static SoilAdvisor_Factory create(Provider<GeminiClient> geminiProvider,
-      Provider<StringProvider> stringsProvider) {
-    return new SoilAdvisor_Factory(geminiProvider, stringsProvider);
+      Provider<AdvisoryRepository> advisoryProvider, Provider<StringProvider> stringsProvider) {
+    return new SoilAdvisor_Factory(geminiProvider, advisoryProvider, stringsProvider);
   }
 
-  public static SoilAdvisor newInstance(GeminiClient gemini, StringProvider strings) {
-    return new SoilAdvisor(gemini, strings);
+  public static SoilAdvisor newInstance(GeminiClient gemini, AdvisoryRepository advisory,
+      StringProvider strings) {
+    return new SoilAdvisor(gemini, advisory, strings);
   }
 }

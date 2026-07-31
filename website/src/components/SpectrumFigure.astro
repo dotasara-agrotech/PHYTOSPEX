@@ -1,0 +1,110 @@
+---
+/**
+ * The eight wavelengths PHYTOSPEX actually measures, drawn as a reflectance
+ * curve rising from the visible into the near-infrared — the shape real soil
+ * gives back.
+ *
+ * Deliberately a diagram and not a product photograph: there is no photography
+ * of a finished unit yet, and a rendered mock-up of hardware that is still in
+ * field validation would misrepresent it. This shows what the instrument does
+ * instead of what it looks like.
+ */
+const bands = [
+  { nm: 405, r: 0.12, color: "#6b5b8a" },
+  { nm: 470, r: 0.18, color: "#5e7c8b" },
+  { nm: 530, r: 0.26, color: "#7c8b6a" },
+  { nm: 590, r: 0.31, color: "#c9a227" },
+  { nm: 660, r: 0.34, color: "#b4573b" },
+  { nm: 740, r: 0.52, color: "#a96f45" },
+  { nm: 850, r: 0.61, color: "#c08457" },
+  { nm: 940, r: 0.58, color: "#8a8172" },
+];
+
+const W = 460;
+const H = 260;
+const padX = 34;
+const padY = 30;
+const plotW = W - padX * 2;
+const plotH = H - padY * 2;
+
+const x = (i: number) => padX + (plotW / (bands.length - 1)) * i;
+const y = (r: number) => padY + plotH - r * plotH * 1.35;
+
+const line = bands.map((b, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(b.r).toFixed(1)}`).join(" ");
+const area = `${line} L${x(bands.length - 1).toFixed(1)},${padY + plotH} L${padX},${padY + plotH} Z`;
+---
+
+<figure class="spectrum">
+  <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="spectrum-title" class="spectrum__svg">
+    <title id="spectrum-title">
+      A soil reflectance curve across eight wavelengths from 405 to 940 nanometres, low in the
+      visible range and rising into the near-infrared.
+    </title>
+
+    <defs>
+      <linearGradient id="spectrum-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--sage)" stop-opacity="0.22"></stop>
+        <stop offset="100%" stop-color="var(--sage)" stop-opacity="0.02"></stop>
+      </linearGradient>
+    </defs>
+
+    {/* baseline + gridlines */}
+    {
+      [0, 0.5, 1].map((f) => (
+        <line
+          x1={padX}
+          x2={W - padX}
+          y1={padY + plotH * f}
+          y2={padY + plotH * f}
+          stroke="var(--hairline)"
+          stroke-width="1"
+          opacity={f === 1 ? 1 : 0.5}
+        />
+      ))
+    }
+
+    <path d={area} fill="url(#spectrum-fill)"></path>
+    <path d={line} fill="none" stroke="var(--sage)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"
+    ></path>
+
+    {
+      bands.map((b, i) => (
+        <>
+          <circle cx={x(i)} cy={y(b.r)} r="4.5" fill="var(--cream)" stroke={b.color} stroke-width="2" />
+          <text
+            x={x(i)}
+            y={H - 8}
+            text-anchor="middle"
+            font-size="10"
+            fill="var(--ink-muted)"
+            letter-spacing="0.04em"
+          >
+            {b.nm}
+          </text>
+        </>
+      ))
+    }
+
+    <text x={padX} y={18} font-size="10" fill="var(--ink-muted)" letter-spacing="0.06em">REFLECTANCE</text>
+    <text x={W - padX} y={18} text-anchor="end" font-size="10" fill="var(--ink-muted)" letter-spacing="0.06em">
+      nm
+    </text>
+  </svg>
+</figure>
+
+<style>
+  .spectrum {
+    margin: 0;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: var(--s-4);
+    box-shadow: var(--shadow-card);
+  }
+
+  .spectrum__svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+</style>

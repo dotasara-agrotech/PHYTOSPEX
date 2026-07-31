@@ -1,0 +1,126 @@
+---
+import Base from "../../layouts/Base.astro";
+import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
+
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+
+const steps = [
+  { title: t("how.step1.title"), body: t("how.step1.body") },
+  { title: t("how.step2.title"), body: t("how.step2.body") },
+  { title: t("how.step3.title"), body: t("how.step3.body") },
+  { title: t("how.step4.title"), body: t("how.step4.body") },
+];
+
+// HowTo matches what this page genuinely is — an ordered procedure — so the
+// steps can surface in search without us inventing FAQ markup we don't have.
+const schema = {
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  name: t("how.title"),
+  description: t("how.lede"),
+  inLanguage: locale === "hi" ? "hi-IN" : "en-IN",
+  step: steps.map((s, i) => ({
+    "@type": "HowToStep",
+    position: i + 1,
+    name: s.title,
+    text: s.body,
+  })),
+};
+---
+
+<Base
+  locale={locale}
+  path="/how-it-works"
+  title={t("how.title")}
+  description={t("how.lede")}
+  schema={schema}
+>
+  <section class="section">
+    <div class="wrap">
+      <h1>{t("how.title")}</h1>
+      <p class="lede">{t("how.lede")}</p>
+
+      <ol class="steps">
+        {
+          steps.map((step, i) => (
+            <li class="steps__item">
+              <span class="steps__num" aria-hidden="true">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <div>
+                <h2>{step.title}</h2>
+                <p>{step.body}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+
+      {/* Standing principle 10 — safety-first advisory, stated publicly. */}
+      <div class="notice notice--info how__safety">
+        <h2 class="how__safetyTitle">{t("how.safety.title")}</h2>
+        <p>{t("how.safety.body")}</p>
+      </div>
+
+      <p><a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.enquire")}</a></p>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .steps {
+    list-style: none;
+    padding: 0;
+    margin: var(--s-12) 0;
+    display: grid;
+    gap: var(--s-8);
+    counter-reset: step;
+  }
+
+  .steps__item {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--s-4) var(--s-6);
+    align-items: start;
+    max-width: none;
+    padding-bottom: var(--s-8);
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .steps__item:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .steps__num {
+    font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.5rem);
+    font-weight: var(--weight-display);
+    color: var(--sage);
+    line-height: 1;
+    letter-spacing: var(--tracking-display);
+  }
+
+  .steps__item h2 {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-2);
+  }
+
+  .steps__item p {
+    margin-bottom: 0;
+  }
+
+  .how__safety {
+    max-width: var(--measure);
+    margin-bottom: var(--s-8);
+  }
+
+  .how__safetyTitle {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-2);
+  }
+</style>

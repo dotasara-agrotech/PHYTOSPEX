@@ -13,6 +13,7 @@ import com.dotasara.phytospex.presentation.DeviceViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.FieldInfoViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.HistoryViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.HomeViewModel_HiltModules;
+import com.dotasara.phytospex.presentation.OnboardingViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.PlotsViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.PrivacyViewModel_HiltModules;
 import com.dotasara.phytospex.presentation.ResultViewModel_HiltModules;
@@ -185,6 +186,7 @@ public final class PhytospexApp_HiltComponents {
           HiltWrapper_SavedStateHandleModule.class,
           HistoryViewModel_HiltModules.KeyModule.class,
           HomeViewModel_HiltModules.KeyModule.class,
+          OnboardingViewModel_HiltModules.KeyModule.class,
           ActivityCBuilderModule.class,
           ViewModelCBuilderModule.class,
           PlotsViewModel_HiltModules.KeyModule.class,
@@ -239,6 +241,7 @@ public final class PhytospexApp_HiltComponents {
           HiltWrapper_HiltViewModelFactory_ViewModelModule.class,
           HistoryViewModel_HiltModules.BindsModule.class,
           HomeViewModel_HiltModules.BindsModule.class,
+          OnboardingViewModel_HiltModules.BindsModule.class,
           PlotsViewModel_HiltModules.BindsModule.class,
           PrivacyViewModel_HiltModules.BindsModule.class,
           ResultViewModel_HiltModules.BindsModule.class,

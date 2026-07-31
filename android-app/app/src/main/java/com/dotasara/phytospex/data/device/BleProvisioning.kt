@@ -14,7 +14,7 @@ data class BleIdentity(
 /**
  * BLE provisioning contract + payload parsing. The unit advertises a GATT service
  * (name = AP SSID); the app reads the identity JSON (plaintext) and the AP
- * passphrase (over an *encrypted*/bonded link), then joins the device WiFi with
+ * passphrase (over an encrypted, bonded link), then joins the device WiFi with
  * the existing [DevicePairing] flow — no QR label or password typing.
  *
  * Only the pure parsing lives here (verifiable); the Android BLE scan/connect/read

@@ -1,0 +1,14 @@
+{
+  "name": "phytospex-hr-portal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dotasara Agrotech HR portal (Track J) — employee master, leave, attendance, assets, joiner/leaver. Tier T4.",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/run.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

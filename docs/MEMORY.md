@@ -709,6 +709,233 @@ User → HTTPS → admin.dotasaraagrotech.in
 - Both working copies were in sync for these files; the fix was mirrored to the
   canonical copy too (`~/pcb phytospex/phytospex-app/portal/`).
 
+## Phase D started — advisory grounding / RAG (2026-07-30)
+First Phase D slice (☆ the moat): ground soil advice in authoritative sources so
+doses are defensible, and hard-stop unsafe doses. Backend-only, fully Node-verified.
+- **`portal/knowledge/agronomy.js`** — curated, source-attributed corpus: SHC/ICAR
+  nutrient rating bands; per-parameter corrective actions (OC/N/P/K low, acidic +
+  alkaline/sodic pH, high salinity) each with a **safe per-acre dose envelope**
+  (min/typical/max), method, timing; 8-crop **N-P₂O₅-K₂O per-acre targets**
+  (wheat/rice/maize/cotton/sugarcane/soybean/groundnut/potato); product nutrient
+  contents (urea/DAP/SSP/MOP/SOP/AS/zinc/borax); citation catalogue (ICAR PoP, SHC,
+  ICAR acid/sodic/micronutrient). **Values are representative seeds with source
+  *attribution*, not verbatim quotes — to be replaced with page-cited passages / a
+  vector index later.** Grounding keys on the qualitative *level* (unit-agnostic).
+- **`portal/advisory.js`** — (1) `retrieve(query)` generic retriever (curated matcher
+  now, swappable for embeddings) → ranked passages, deficiencies first; (2) `ground()`
+  → passages + doseEnvelopes + cropNutrients + citations + a **`promptContext`** block
+  the app injects to CONSTRAIN Gemini; (3) `validateRecommendations()` → converts each
+  product dose to nutrient kg, sums vs the crop target, and **flags/clamps** anything
+  past the safe ceiling (`ADVISORY_SAFE_MAX_FACTOR`×rec, default 1.5); amendments
+  checked against their own envelope + clamped. Product-name normalization for loose
+  LLM/app strings.
+- **Endpoints** (Part E-ADV; grower **or** staff token): `POST /api/v1/advisory/ground`,
+  `POST /api/v1/advisory/validate`, `GET /api/v1/advisory/sources`. Wired in `server.js`.
+- **Verified here:** unit tests (retrieval ranking, prompt grounding, 500 kg-urea/acre
+  over-dose flagged w/ safe max, lime 2000→clamp 800, under-dose "low", unknown product,
+  product normalization) + curl E2E (auth gate 401, 400 on bad body, all 3 routes).
+  Both portal copies in sync.
+- **Remaining Phase D item-1:** app-side wiring (fetch grounding → inject promptContext
+  into the Gemini call → clamp final doses via `/advisory/validate`); digitise verbatim
+  sourced passages / vector index; state/regional overrides.
+
+**Item 2 — economic optimization ✅ backend (2026-07-30):** `portal/economics.js` +
+db `settings` store (`getSetting`/`setSetting`; store gained a `settings:{}` bucket).
+- **Price book:** admin-editable ₹/kg per product (defaults for urea/DAP/SSP/MOP/SOP/
+  AS/zinc/borax/gypsum/lime/FYM, indicative Indian retail; subsidised urea/DAP), persisted
+  under settings key `fertilizerPrices`, merged over defaults with a `source` tag.
+- **Ranking:** `evaluateItem`/`rankInputs` → cost/acre, nutrient kg, **₹/kg-nutrient**,
+  transparent **benefit weight** (macros & pH 1.0, gypsum .95, micro .9, FYM .5 — Liebig +
+  response tiers, NOT fabricated yields) → cost-effectiveness = weight÷₹.
+- **Budget optimizer:** `optimizePlan` → greedy fund top-down under `budgetPerAcre`,
+  **partial-fund** the cutoff input (divisible), defer the rest, scale by `areaAcres`.
+- **Endpoints** (Part E-ECON): `GET /economics/prices` (any), `PUT /economics/prices`
+  (staff admin, logs `prices.updated`), `POST /economics/plan` (any). Wired in server.js.
+- **Verified:** unit tests (ranking order zinc>urea>mop>dap, ₹/kg-nutrient, greedy+partial
+  budget, acreage scaling) + curl E2E (price GET defaults, admin PUT persists override +
+  event, plan under ₹1500/ac funds zinc+urea full + MOP 54% partial + defers DAP, 400s).
+- **Remaining item-2:** app wiring (cost plan vs `/economics/prices`, show buy order); real
+  mandi/retailer price feed; per-crop yield-response coefficients (needs item-3 outcome loop).
+
+**Item 3 — outcome loop ✅ backend (2026-07-30):** `portal/outcomes.js` + db `outcomes`
+store (+ `anonymizeUserOutcomes` for DPDP).
+- **Capture:** grower `POST /api/v1/outcomes` {crop, yieldValue, yieldUnit?, scanId?,
+  plot?, followedAdvice?, inputsApplied?, rating?, note?}. Yield normalized to **kg/acre**
+  (kg/quintal/tonne per-acre). If `scanId` is the caller's own scan, snapshots
+  scanScore + geo-cell + flagged deficiencies for durable aggregation (survives erasure).
+  Triggers a fleet retrain.
+- **Model** (`buildOutcomeModel`, k-anon floored by `OUTCOME_MIN_SAMPLES`=3 /
+  `OUTCOME_MIN_GROUP`=2): per-crop & per-region yield stats; **adviceEffect** (followed
+  vs not, deltaPct); **scoreYieldCorr** (Pearson); **deficiencyResponse** per nutrient
+  (corrected vs not — the response coefficient feeding item-2 ROI); adviceEffectOverall.
+- **Endpoints** (Part E-OUT): grower `POST /outcomes`, `GET /outcomes/mine`; staff
+  `GET /outcomes` + `/outcomes/model` (org-scoped via `visibleOutcomes`); any-auth
+  `GET /outcomes/insights?crop=` (PII-free motivation). Fleet model now embeds an
+  `outcomes` summary (`outcomes.summaryForModel()`; fleet→outcomes require, no cycle).
+- **DPDP:** `DELETE /api/v1/me` also calls `anonymizeUserOutcomes` (drops userId, keeps
+  the row for aggregate learning).
+- **Verified:** unit tests (unit normalization, +35.5% advice delta, corr 0.99, N
+  deficiency response, k-anon floor) + full E2E (grower register→scan→5 outcomes→staff
+  model→insights message→fleet embed→erasure retains aggregate=5). Both copies in sync.
+- **Remaining item-3:** app "report your harvest" screen + show insights; wire
+  `deficiencyResponse` into the economic optimizer's benefit weights.
+
+**Item 4 — disease/pest catalog ✅ backend (2026-07-30):** `portal/knowledge/pests.js`
+(curated ~17-entry catalog across the 8 crops — rice blast/BPH/BLB/stem-borer, wheat
+yellow-rust/aphid, maize FAW/turcicum, cotton whitefly/pink-bollworm, cane early-shoot-
+borer/red-rot, soy YMV, groundnut tikka, potato late/early blight; each with symptoms,
+favorable conditions, **cultural/IPM-first**, chemical options w/ active ingredient +
+per-acre dose + **PHI** + caution, ICAR/SAU/CIB&RC citations) + `portal/pests.js`
+(symptom/finding retriever: phrase + token + name/pathogen scoring, crop bonus applied
+separately — a **crop match alone is NOT a match**; safe fallback to the crop's common
+problems when no symptom signal; ranked candidates w/ confidence).
+- **Grounds the Gemini leaf check** the same way advisory.js grounds soil advice — the
+  app posts the AI `findings` and gets a defensible, treatment-linked ID. Advisory only,
+  never an autonomous spray instruction; strong safety disclaimer + PHI everywhere.
+- **Endpoints** (Part E-PEST, grower or staff): `POST /api/v1/pests/identify`,
+  `GET /api/v1/pests/catalog?crop=`, `GET /api/v1/pests/:id`. Route order: catalog before
+  `:id` so it isn't shadowed. Wired in server.js.
+- **Verified:** unit (potato late-blight from real findings conf 1, cotton/maize/wheat,
+  crop disambiguation, name mention, rice fallback ≤0.2 conf, tomato cross-crop shared
+  entry) + curl E2E (401 no-token, identify, catalog count, detail, 404, 400). Both copies
+  in sync; canonical boots clean.
+- **Remaining item-4:** app wiring (camera findings → `/pests/identify` → show plan);
+  broaden catalog + verbatim label/PHI; optional pesticide pricing for costed spray plans.
+
+**Other Phase D items not started:** public API + integrations, full DPDP
+(residency/retention automation/audit/DSR).
+
+## F10 — grounded advisory wired into the app ✅ (2026-07-31)
+The app half of the moat: Phase-D grounding was backend-only until now, so the
+farmer still saw ungrounded Gemini advice. Authored in the deploy copy, mirrored
+to `~/pcb phytospex/`.
+- **`data/advisory/AdvisoryApi.kt`** — Retrofit surface for Part E-ADV
+  (`/advisory/ground`, `/advisory/validate`) + DTOs. Field names verified against
+  the portal's real wire JSON, not just the contract doc.
+- **`data/advisory/AdvisoryRepository.kt`** — `ground()` fetches the source-cited
+  `promptContext`; `clamp()` turns each recommendation into `{product, dosePerAcre}`
+  (reusing `FertilizerCatalog.match` + `DoseParser.firstKgPerAcreMid`, so the
+  costing, the guard and the validator all agree on "how many kg"), posts them, and
+  rewrites any dose the portal capped. **Never drops, reorders or invents a
+  recommendation**; every failure path returns the input unchanged.
+- **Three narrowing layers** in `SoilAdvisor.enrich`: `ground` (constrain the model)
+  → `clamp` (portal cuts to the sourced max) → `DoseGuard` (local, unconditional,
+  works offline — deliberately still last).
+- `GeminiClient.adviseSoil` takes an optional `grounding` block; when absent the
+  prompt is byte-identical to before, so the no-portal path is unchanged.
+- `SoilResult.advisorySources` (new, defaulted) carries the citations. Results are
+  stored as a **JSON blob**, so this needed no Room migration — old rows decode to
+  an empty list. Feeds H16 later.
+- **Verified:** 11 new unit tests (`AdvisoryRepositoryTest`, mockk; `PortalConfig`
+  pinned via `mockkObject` so the suite doesn't depend on `local.properties`) — full
+  suite 51/51 green; plus a node script driving the **real** `advisory.js` corpus
+  with the app's exact payload, confirming `ParamKey`/`ParamLevel` enum names match
+  the corpus keys, all 10 `FertilizerCatalog` ids normalise, lime 5000→800 clamps
+  and urea 400 flags N `excessive`.
+- **Not yet done:** end-to-end from a running app against a deployed portal (that
+  path is blocked on `G02` SSL anyway). Retrofit ser/deser is covered by DTO-vs-wire
+  comparison, not a live round trip.
+
+> ⚠ **Fixed a pre-existing compile break** in `data/device/BleProvisioning.kt`: the
+> KDoc contained `an *encrypted*/bonded link` — the `*/` closed the comment early
+> and the rest parsed as code. **The committed app did not compile before this.**
+> Worth knowing that `android-app` had no build verification in CI (`C03`).
+
+## Track K — public website built ✅ (2026-07-31)
+New property at `PHYTOSPEX/website/`, mirrored to `~/pcb phytospex/`. **Astro 7,
+static, zero client JS, EN + हिन्दी.** Stack was a genuine fork in
+PLATFORM_ROADMAP ("Next.js **or** Astro"); Astro chosen because K09's 3G promise
+is measurable and Astro ships no JS by default. Hindi built in from day one so
+K03 is a content drop, not a routing rebuild.
+- **Delivered:** K01 (brand system), K02 (marketing site — home, products,
+  how-it-works, about, contact, legal hub, privacy, terms, 404), K04
+  (catalog-driven pages). K09 and K14 are partial.
+- **Measured, not claimed:** 0 JS files, 4.2 kB gzipped home, 284 kB whole site,
+  19 pages. No webfont — platform sans, same reasoning as the app.
+- **K09 structured data:** canonical + full hreflang (both locales + x-default) +
+  OG on every page; `Organization` sitewide, `Product` + `BreadcrumbList` on
+  product pages, locale-aware `HowTo` on how-it-works; sitemap + robots.txt.
+  All 25 JSON-LD blocks validated as parseable. **Only open K09 item is
+  `og:image`** — needs a 1200×630 raster and there is no SVG→PNG converter or
+  `sharp` here; not worth a 30 MB native dep for one image.
+- **K14 partial:** `/legal` indexes a DPDP privacy notice + website terms of use,
+  both carrying a visible *draft* notice (A01 open, no counsel review per
+  P05/P13). Terms are scoped to the **website, not a sale** — no storefront, no
+  entity to contract as. Its §2 (agricultural info is not professional advice) is
+  the clause A13 should firm up. Refund/shipping/warranty deliberately absent —
+  nothing to govern until there is a checkout, and `/legal` says so.
+- **`src/data/products.ts` is the catalog.** Every product page, nav entry,
+  sitemap URL and schema block generates from it; no template names PHYTOSPEX.
+  Commerce fields are shaped like I03's schema so the swap is a change of
+  *source*, not templates.
+- **i18n:** `/` EN, `/hi/` HI, one template each via a `[...locale]` rest param.
+  `hi.ts` is typed against `en.ts` — **a missing translation is a build error.**
+
+> ⚠ **The app palette fails WCAG AA as web text.** Measured across all pages:
+> `--ink-muted` #8a8172 gives 2.9–3.3:1 on our beiges, and cream on `--sage` is
+> 3.42:1 on the primary button. Since P15 commits to WCAG, the website darkens
+> two tokens — `--ink-muted` → #6a6358, button → `--sage-dark` (4.89:1) — plus new
+> `--link`/`--link-hover`. `--sage` is unchanged for graphics. **The app has the
+> same issue and has not been audited** (it does ship a high-contrast variant).
+> Worth an F14 pass.
+- Also verified across all 18 routable pages in both locales: AA contrast, no tap
+  target under 24 px, no horizontal scroll at 375 px, exactly one `h1`, no
+  heading-level skips, canonical + hreflang present. Dark mode renders.
+  Tap-target fix worth remembering: a bare `p > a:only-child` / `dd > a:only-child`
+  rule gives standalone links a hit area without padding inline prose links.
+- **Deliberately not built:** K05 enquiry form — nowhere for a lead to land
+  (I22/I04 absent) and PLATFORM_ROADMAP §3 makes Turnstile + phone-OTP mandatory
+  before accepting one. Contact page offers direct email; form labels are already
+  translated, flip `leadCapture.endpoint`. K06/K07 blocked on Phase 1 + P01/P02.
+- **Copy is constrained by two open phases:** H07 (no lab calibration → no
+  accuracy claims, limitation stated on home + product) and P01/P02 (uncertified
+  → pilots offered, no price, no checkout). `company.ts` keeps CIN/GSTIN/address
+  as `null` since A01 is open; templates omit null fields rather than inventing a
+  registration number on a privacy policy.
+
+## Track J — HR portal built ✅ (2026-07-31)
+New service at `PHYTOSPEX/hr-portal/` (Node + Express, own store, own origin,
+port 4200), mirrored to `~/pcb phytospex/`. **52/52 tests green.**
+- **Built:** J01 employee master + org chart, J02 onboarding/offboarding, J03
+  attendance, J04 leave, J11 assets. Plus working subsets of three dependencies
+  that did not exist: **B07** (RBAC matrix), **B09** (hash-chained audit),
+  **D08** (PII classification) — all three bumped ⬜→🟡 in MASTER_PROGRAM.
+- **Every Track J dependency was unbuilt** (B04/B07/B09/B10/B12/D08/A10/A01), and
+  PLATFORM_ROADMAP says the identity spine must precede the HR portal. Resolution:
+  build the non-crown-jewel core with the controls baked in, and refuse the rest.
+- **The four properties, all test-proven:**
+  1. **MFA mandatory** — sessions are two-state (`mfaOk`); a password-only session
+     reaches *nothing* but the TOTP routes. Replay-protected via stored step.
+  2. **Restricted PII refused, not stored** — Aadhaar/PAN/bank/salary/health hit a
+     422 at the boundary, incl. nested + renamed keys (`profile.bank_account_no`).
+     Storing them needs J08 + B10; a plaintext JSON file would be a DPDP breach.
+     Stored-but-sensitive fields (phone/DOB/address) are masked unless admin/self.
+  3. **Offboarding actually revokes** — disables the account + kills all sessions
+     immediately; everything outside this service becomes an access checklist item
+     and **the workflow cannot close while any access item is open** (B19 hook).
+  4. **Reads are audited**, not just writes — "who opened whose record" is the DPDP
+     question. Denied attempts logged too.
+- **Blocked surfaces return 501 naming their blockers** (not 404): `/api/v1/payroll*`
+  → J05/A10/A01/J15, `/api/v1/documents*` → J08/B10/D08. `GET /api/v1/capabilities`
+  reports built-vs-blocked + caveats at runtime.
+- **Key separation:** this service reads `HR_MFA_KEY`, *not* the grower portal's
+  `MFA_KEY` — a tier-T2 compromise must not decrypt tier-T4 second factors.
+  `auth.js`/`ratelimit.js`/`totp.js` are copied from `portal/`; B04 unifies them.
+
+> ⚠ **Bug found and fixed while testing:** `verifyTotp()` returns the matched
+> **step number**, not an object. The route wrote `hit.step` (undefined) into
+> `totpLastStep`, which silently disabled replay protection — `afterStep != null`
+> never fired, and a stolen code stayed valid for its whole window. Tests caught
+> it; the fix is to store the returned number directly.
+> **Checked the grower portal: it is not affected — `portal/totp.js` exists but
+> nothing calls `verifyTotp` yet (B02 is 🟡: module written, not wired).** When it
+> is wired into `portal/staff.js`, avoid the same trap.
+
+> ⚠ Audit chain is **tamper-evident, not tamper-proof** — anyone who can write the
+> store can recompute the chain. B09 proper needs an append-only sink outside the
+> trust boundary (Cloud Logging + retention lock). Tests prove edit *and* delete
+> are detected, but don't mistake that for prevention.
+
 ## Open questions / to confirm later
 - Exact hotspot password policy (default `phytospex` documented; may randomize
   per-device + show on WS2812B pattern or a label).

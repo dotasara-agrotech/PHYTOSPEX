@@ -1,0 +1,106 @@
+---
+import Base from "../../layouts/Base.astro";
+import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
+import { company } from "../../data/company";
+
+/**
+ * K05 — request-a-quote / demo enquiry.
+ *
+ * The online form is intentionally NOT live yet. Two hard blockers:
+ *
+ *  1. There is nowhere for a lead to land. The sales portal's lead pipeline
+ *     (I22) and customer master (I04) do not exist, so a submitted form would
+ *     either be dropped or emailed into a mailbox with no tracking — which is
+ *     worse than no form, because the visitor believes they have been heard.
+ *  2. PLATFORM_ROADMAP §3 makes anti-abuse mandatory before a lead is accepted:
+ *     Turnstile CAPTCHA (B15), phone-OTP verification, rate limits and a
+ *     honeypot. Shipping a form without them hands us a spam table.
+ *
+ * So today the page gives a route that actually works — direct email — and the
+ * form appears the moment `leadCapture.endpoint` is set. The field labels are
+ * already written and translated in the i18n catalogs, ready for that switch.
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+---
+
+<Base locale={locale} path="/contact" title={t("contact.title")} description={t("contact.lede")}>
+  <section class="section">
+    <div class="wrap">
+      <h1>{t("contact.title")}</h1>
+      <p class="lede">{t("contact.lede")}</p>
+
+      <div class="contact__grid">
+        <article class="card">
+          <h2>{t("contact.direct.title")}</h2>
+          <p class="small muted">{t("contact.direct.responseTime")}</p>
+
+          <dl class="contact__details">
+            <dt>{t("contact.direct.email")}</dt>
+            <dd><a href={`mailto:${company.email}`}>{company.email}</a></dd>
+            {
+              company.phone && (
+                <>
+                  <dt>{t("contact.form.phone")}</dt>
+                  <dd>
+                    <a href={`tel:${company.phone.replace(/\s+/g, "")}`}>{company.phone}</a>
+                  </dd>
+                </>
+              )
+            }
+          </dl>
+
+          <a class="btn btn--primary" href={`mailto:${company.email}`}>{t("cta.enquire")}</a>
+        </article>
+
+        <div class="contact__aside">
+          <h2>{t("home.cta.title")}</h2>
+          <p>{t("home.cta.body")}</p>
+          <p class="small muted">
+            <a href={localePath(locale, "/legal/privacy")}>{t("legal.privacy")}</a>
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+</Base>
+
+<style>
+  .contact__grid {
+    display: grid;
+    gap: var(--s-8);
+    margin-top: var(--s-8);
+  }
+
+  @media (min-width: 48rem) {
+    .contact__grid {
+      grid-template-columns: 1fr 1fr;
+      gap: var(--s-12);
+    }
+  }
+
+  .contact__details {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--s-2) var(--s-4);
+    margin-block: var(--s-6);
+    font-size: var(--step-small);
+  }
+
+  .contact__details dt {
+    color: var(--ink-muted);
+  }
+
+  .contact__details dd {
+    margin: 0;
+  }
+
+  .contact__seam {
+    margin-top: var(--s-8);
+  }
+</style>

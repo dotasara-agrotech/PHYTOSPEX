@@ -1,0 +1,78 @@
+---
+import Base from "../../../layouts/Base.astro";
+import { localeFrom, localePaths, useTranslations } from "../../../i18n";
+import { company } from "../../../data/company";
+
+/**
+ * K14 — legal pages. This is the DPDP privacy notice.
+ *
+ * It carries a visible draft notice because the entity is not yet incorporated
+ * (A01) and the policy has not been through legal review (P05/P13). The text
+ * below describes what we actually do today, which is the honest thing to
+ * publish while the statutory work completes — but it must be reissued, and
+ * reviewed by counsel, before orders are taken.
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+
+const sections = [
+  { title: t("privacy.s1.title"), body: t("privacy.s1.body") },
+  { title: t("privacy.s2.title"), body: t("privacy.s2.body") },
+  { title: t("privacy.s3.title"), body: t("privacy.s3.body") },
+  { title: t("privacy.s4.title"), body: t("privacy.s4.body") },
+  { title: t("privacy.s5.title"), body: t("privacy.s5.body") },
+  { title: t("privacy.s6.title"), body: t("privacy.s6.body") },
+];
+
+const updated = new Date(company.policyLastUpdated).toLocaleDateString(
+  locale === "hi" ? "hi-IN" : "en-IN",
+  { year: "numeric", month: "long", day: "numeric" },
+);
+---
+
+<Base locale={locale} path="/legal/privacy" title={t("privacy.title")} description={t("privacy.intro")}>
+  <section class="section">
+    <div class="wrap prose">
+      <h1>{t("privacy.title")}</h1>
+      <p class="small muted">{t("legal.lastUpdated")}: {updated}</p>
+
+      <div class="notice">
+        <p>{t("legal.draftNotice")}</p>
+      </div>
+
+      <p class="lede">{t("privacy.intro")}</p>
+
+      {
+        sections.map((s) => (
+          <>
+            <h2>{s.title}</h2>
+            <p>{s.body}</p>
+          </>
+        ))
+      }
+
+      <h2>{t("privacy.s7.title")}</h2>
+      <p>{t("privacy.s7.body")}</p>
+      <p><a href={`mailto:${company.privacyEmail}`}>{company.privacyEmail}</a></p>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .prose {
+    max-width: 72ch;
+  }
+
+  .prose h2 {
+    font-size: var(--step-h3);
+    margin-top: var(--s-8);
+  }
+
+  .prose .notice {
+    margin-block: var(--s-6);
+  }
+</style>

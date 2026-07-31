@@ -1,6 +1,7 @@
 package com.dotasara.phytospex.presentation;
 
 import com.dotasara.phytospex.data.prefs.SessionManager;
+import com.dotasara.phytospex.data.prefs.SettingsRepository;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Factory;
 import dagger.internal.QualifierMetadata;
@@ -27,20 +28,25 @@ import javax.inject.Provider;
 public final class SplashViewModel_Factory implements Factory<SplashViewModel> {
   private final Provider<SessionManager> sessionProvider;
 
-  public SplashViewModel_Factory(Provider<SessionManager> sessionProvider) {
+  private final Provider<SettingsRepository> settingsProvider;
+
+  public SplashViewModel_Factory(Provider<SessionManager> sessionProvider,
+      Provider<SettingsRepository> settingsProvider) {
     this.sessionProvider = sessionProvider;
+    this.settingsProvider = settingsProvider;
   }
 
   @Override
   public SplashViewModel get() {
-    return newInstance(sessionProvider.get());
+    return newInstance(sessionProvider.get(), settingsProvider.get());
   }
 
-  public static SplashViewModel_Factory create(Provider<SessionManager> sessionProvider) {
-    return new SplashViewModel_Factory(sessionProvider);
+  public static SplashViewModel_Factory create(Provider<SessionManager> sessionProvider,
+      Provider<SettingsRepository> settingsProvider) {
+    return new SplashViewModel_Factory(sessionProvider, settingsProvider);
   }
 
-  public static SplashViewModel newInstance(SessionManager session) {
-    return new SplashViewModel(session);
+  public static SplashViewModel newInstance(SessionManager session, SettingsRepository settings) {
+    return new SplashViewModel(session, settings);
   }
 }

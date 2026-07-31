@@ -1,0 +1,18 @@
+---
+import Base from "../layouts/Base.astro";
+import { useTranslations } from "../i18n";
+
+// A single English 404: the host serves one not-found page and we cannot know
+// the visitor's intended locale from a path that did not match.
+const t = useTranslations("en");
+---
+
+<Base locale="en" path="/404" title={t("404.title")} description={t("404.body")}>
+  <section class="section">
+    <div class="wrap">
+      <h1>{t("404.title")}</h1>
+      <p class="lede">{t("404.body")}</p>
+      <p><a class="btn btn--primary" href="/">{t("404.cta")}</a></p>
+    </div>
+  </section>
+</Base>

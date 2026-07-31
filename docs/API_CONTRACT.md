@@ -338,6 +338,85 @@ upload so it only ever serves validly-signed images.
 
 ---
 
+## Part E-ADV — Advisory grounding (Phase D · RAG grounding)
+
+The portal serves source-cited agronomic grounding (curated ICAR / Soil Health
+Card corpus in `portal/knowledge/agronomy.js`) so the app can **constrain** its
+Gemini advice to authoritative facts and **validate** doses against safe,
+source-backed envelopes. All endpoints take a grower **or** staff token.
+
+- `POST /api/v1/advisory/ground` — body `{ crop, parameters:[{key, level, value?}] }`
+  → `{ passages:[{id, parameter, level, finding, action:{product, ratePerAcre{min,typical,max,unit}, method, timing}, citations:[…]}], doseEnvelopes:[…], cropNutrients:{n,p,k,unit,…}, citations:[…], promptContext:"…", disclaimer }`.
+  `promptContext` is a ready-to-inject block for the Gemini prompt; `parameters`
+  must be an array (else `400`).
+- `POST /api/v1/advisory/validate` — body `{ crop, items:[{product, dosePerAcre}] }`
+  → per-item `{kind:"fertilizer"|"amendment"|"unknown", nutrientsSupplied?, envelope?, status, clampedDosePerAcre?}` + `nutrientTotals:{N,P2O5,K2O:{appliedKgPerAcre, recommendedKgPerAcre, safeMaxKgPerAcre, ratio, status}}` + `flags:[…]` + `ok`.
+  NPK products are converted to nutrient kg and summed against the crop's
+  recommendation (safe ceiling = `ADVISORY_SAFE_MAX_FACTOR`× rec, default 1.5);
+  amendments (lime/gypsum/FYM) are checked against their own envelope and clamped
+  if over-max. `items` must be an array (else `400`).
+- `GET /api/v1/advisory/sources` → `{ corpusVersion, sources:[…], ratings, cropsCovered:[…], disclaimer }` (transparency / citation catalogue).
+
+---
+
+## Part E-ECON — Economic optimization (Phase D · prices + ROI)
+
+Upgrades the fertilizer calculator with an admin-editable price book and
+cost-effectiveness / budget optimization, so a farmer with limited money funds
+the highest-return corrections first. Prices persist in the store (db settings);
+`₹` throughout (INR).
+
+- `GET /api/v1/economics/prices` (grower or staff) → `{ currency:"INR", prices:{ product:{ pricePerKg, bagKg, label, source:"default"|"override" } } }`.
+- `PUT /api/v1/economics/prices` (staff **admin**) → body `{ prices:{ urea:{pricePerKg, bagKg?}, … } }`; persists overrides, logs `prices.updated`. Returns the merged book. Non-object body → `400`.
+- `POST /api/v1/economics/plan` (grower or staff) — body `{ crop, items:[{product, dosePerAcre}], areaAcres?, budgetPerAcre? }`
+  → `{ fullPlanCostPerAcre, fullPlanCostTotal, fundedCostPerAcre, fundedCostTotal, budgetCoverage, funded:[{priority, label, fundedDosePerAcre, fundedCostPerAcre, costPerKgNutrient, benefitWeight, returnTier, partial?, coverage}], deferred:[{label, reason}], disclaimer }`.
+  Items are ranked by cost-effectiveness (benefit weight ÷ ₹/acre); with a
+  `budgetPerAcre` cap the plan greedily funds top-down and **partially funds** the
+  cutoff input (divisible), deferring the rest. `items` must be an array (else `400`).
+
+---
+
+## Part E-OUT — Outcome loop (Phase D · yield/feedback → learning)
+
+Growers report what happened on a plot; the portal aggregates outcomes (k-anonymity
+floored) into a recommendation-effectiveness model and folds a summary into the
+fleet model. Yields are normalized to **kg/acre** (accepts `kg/acre`, `quintal/acre`,
+`tonne/acre`).
+
+- `POST /api/v1/outcomes` (**grower** token) — body `{ crop, yieldValue, yieldUnit?, scanId?, plot?, followedAdvice?, inputsApplied?:[{product, dosePerAcre}], rating?(1–5), note? }`
+  → `{ outcome:{…, yieldKgPerAcre} }` (`201`). If `scanId` belongs to the caller, the
+  scan's score / geo-cell / flagged deficiencies are snapshotted for durable
+  aggregation. `yieldValue` must be a non-negative number (else `400`). Triggers a
+  fleet retrain.
+- `GET /api/v1/outcomes/mine` (grower) → the caller's outcomes.
+- `GET /api/v1/outcomes` (staff, org-scoped) → outcomes in scope.
+- `GET /api/v1/outcomes/model` (staff, org-scoped) → `{ totalOutcomes, crops:[{crop, n, yield:{mean,median,p10,p90}, adviceEffect:{withN,withoutN,withMeanYield,withoutMeanYield,deltaPct}, scoreYieldCorr}], regions:[…], adviceEffectOverall, deficiencyResponse:[{nutrient, flaggedN, deltaPct…}] }`.
+- `GET /api/v1/outcomes/insights?crop=Wheat` (grower or staff) → aggregate, PII-free
+  motivation `{ available, sampleSize, followedAdviceYieldLiftPct, note }` (withheld
+  below the sample floor).
+- **DPDP:** account erasure (`DELETE /api/v1/me`) anonymises the grower's outcomes
+  (drops `userId`, keeps the aggregate). The fleet model (`GET /api/v1/fleet/model`)
+  gains an `outcomes` summary block.
+
+---
+
+## Part E-PEST — Disease/pest catalog (Phase D · grounds the AI leaf check)
+
+Maps a crop + symptoms (typed, or the app's Gemini leaf-check `findings`) to a
+curated, treatment-linked catalog (`portal/knowledge/pests.js`) so an
+identification comes with a **safety-first** management plan (cultural/IPM first,
+then chemical with pre-harvest interval + caution) and citations. Grower or staff
+token. **Advisory only — never an autonomous spray instruction.**
+
+- `POST /api/v1/pests/identify` — body `{ crop, text?, findings?:[…], symptoms?:[…] }`
+  → `{ matched, fallback, candidates:[{id, type:"disease"|"pest", name, pathogen, severity, matchedSymptoms:[…], confidence, favorableConditions, cultural:[…], chemical:[{product, activeIngredient, dosePerAcre, method, phiDays, caution}], ipmNote, citations:[…]}], safetyFirst:true, disclaimer, note }`.
+  `findings`/`symptoms` must be arrays (else `400`). With no symptom signal it
+  returns `fallback:true` (the crop's common problems, low confidence).
+- `GET /api/v1/pests/catalog?crop=` → `{ count, entries:[…], disclaimer }` (browse, optional crop filter).
+- `GET /api/v1/pests/:id` → one entry's full detail (`404` if unknown).
+
+---
+
 ## Part F — Mock device (for app dev without hardware)
 
 A tiny Node/Python mock implementing Part B + C (+ Part C-OTA) with canned but

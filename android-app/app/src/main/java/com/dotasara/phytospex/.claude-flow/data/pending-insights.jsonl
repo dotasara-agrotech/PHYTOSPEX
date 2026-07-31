@@ -17,3 +17,13 @@
 {"type":"edit","file":"/Users/ronak/pcb phytospex/phytospex-app/firmware/mock/mock-device.js","timestamp":1784865348763,"sessionId":null}
 {"type":"edit","file":"/Users/ronak/pcb phytospex/phytospex-app/firmware/mock/package.json","timestamp":1784865362422,"sessionId":null}
 {"type":"edit","file":"/Users/ronak/pcb phytospex/phytospex-app/firmware/mock/README.md","timestamp":1784865372721,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/data/advisory/AdvisoryRepository.kt","timestamp":1785497123783,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/data/ai/GeminiClient.kt","timestamp":1785497154355,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/data/ai/SoilAdvisor.kt","timestamp":1785497177910,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/domain/model/SoilResult.kt","timestamp":1785497218453,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/domain/model/SoilResult.kt","timestamp":1785497232706,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/data/ai/SoilAdvisor.kt","timestamp":1785497251515,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/di/NetworkModule.kt","timestamp":1785497269358,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/di/NetworkModule.kt","timestamp":1785497285020,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/res/values/strings.xml","timestamp":1785497298460,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/res/values-hi/strings.xml","timestamp":1785497311775,"sessionId":null}

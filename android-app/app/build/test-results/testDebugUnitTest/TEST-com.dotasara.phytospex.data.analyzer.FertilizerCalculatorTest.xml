@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-07-31T11:37:03.369Z" hostname="Ronaks-MacBook-Air.local" time="0.002">
+  <properties/>
+  <testcase name="gypsum amendment with a numeric dose is included" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.001"/>
+  <testcase name="multi-product dose costs the primary product from the first quantity" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.0"/>
+  <testcase name="total sums the line items and doubling area doubles the total" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.0"/>
+  <testcase name="non-purchasable and dose-less advice is excluded" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.0"/>
+  <testcase name="urea dose scales with area and prices correctly" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.0"/>
+  <testcase name="empty recommendations yield an empty plan" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.0"/>
+  <testcase name="bulk organic manure is costed in tonnes with no bag count" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.001"/>
+  <testcase name="potash muriate is identified as MOP" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.0"/>
+  <testcase name="zero or negative area falls back to the default acre" classname="com.dotasara.phytospex.data.analyzer.FertilizerCalculatorTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

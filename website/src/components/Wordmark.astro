@@ -1,0 +1,95 @@
+---
+/**
+ * K01 — the mark. An interim typographic wordmark with a soil-and-shoot glyph:
+ * two strata lines (clay) under a single shoot (sage), which is the whole
+ * company in one figure — what is under the ground, and what comes up because
+ * of it.
+ *
+ * Inline SVG on purpose: it costs no extra request, scales to any density, and
+ * inherits currentColor so it works in both the light and "night field" themes.
+ * Replace with the final identity when a designer sets A05 (trademark) in motion.
+ */
+interface Props {
+  /** Height of the glyph in px; the wordmark scales with the surrounding text. */
+  size?: number;
+}
+const { size = 26 } = Astro.props;
+---
+
+<span class="wordmark">
+  <svg
+    class="wordmark__glyph"
+    width={size}
+    height={size}
+    viewBox="0 0 32 32"
+    fill="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    {/* shoot */}
+    <path
+      d="M16 19V10"
+      stroke="var(--sage)"
+      stroke-width="1.6"
+      stroke-linecap="round"></path>
+    <path
+      d="M16 13c0-2.6 1.9-4.6 4.4-5-.2 2.7-1.9 4.6-4.4 5Z"
+      fill="var(--sage)"
+      opacity="0.9"></path>
+    <path
+      d="M16 15.5c0-2.2-1.6-3.9-3.8-4.3.2 2.3 1.7 3.9 3.8 4.3Z"
+      fill="var(--sage)"
+      opacity="0.55"></path>
+    {/* strata */}
+    <path
+      d="M6 22.5h20"
+      stroke="var(--clay)"
+      stroke-width="1.6"
+      stroke-linecap="round"></path>
+    <path
+      d="M9 26.5h14"
+      stroke="var(--clay)"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      opacity="0.5"></path>
+  </svg>
+  <span class="wordmark__text">
+    <span class="wordmark__name">Dotasara</span><span class="wordmark__suffix">Agrotech</span>
+  </span>
+</span>
+
+<style>
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .wordmark__glyph {
+    flex: none;
+  }
+
+  .wordmark__text {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4ch;
+    line-height: 1;
+    /* The identity is carried by weight contrast and tracking, never by bold —
+       the same rule the app's typography follows. */
+    letter-spacing: 0.02em;
+  }
+
+  .wordmark__name {
+    font-size: 1.05rem;
+    font-weight: 400;
+    color: var(--ink);
+  }
+
+  .wordmark__suffix {
+    font-size: 0.78rem;
+    font-weight: 300;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+</style>

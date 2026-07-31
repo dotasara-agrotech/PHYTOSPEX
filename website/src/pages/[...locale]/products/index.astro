@@ -1,0 +1,58 @@
+---
+import Base from "../../../layouts/Base.astro";
+import { localeFrom, localePath, localePaths, useTranslations } from "../../../i18n";
+import { getProducts } from "../../../data/products";
+
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+const products = getProducts();
+---
+
+<Base locale={locale} path="/products" title={t("products.title")} description={t("products.lede")}>
+  <section class="section">
+    <div class="wrap">
+      <h1>{t("products.title")}</h1>
+      <p class="lede">{t("products.lede")}</p>
+
+      {/* Driven entirely by the catalog: a new record renders a new card and a
+          new page, with no change here. */}
+      <div class="grid grid--2 products__grid">
+        {
+          products.map((p) => (
+            <article class="card">
+              <p class="eyebrow">
+                {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
+              </p>
+              <h2>{p.name}</h2>
+              <p class="muted">{t(p.taglineKey as any)}</p>
+              <p class="small">{t(p.benefitKeys[0] as any)}</p>
+              <p class="small muted">{p.priceInr ? `₹${p.priceInr.toLocaleString("en-IN")}` : t("common.priceOnRequest")}</p>
+              <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
+                {t("cta.viewProduct")}
+              </a>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .products__grid {
+    margin-top: var(--s-8);
+  }
+
+  .products__grid h2 {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-1);
+  }
+
+  .products__grid .btn {
+    margin-top: var(--s-4);
+  }
+</style>

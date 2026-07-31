@@ -228,6 +228,7 @@
     <!-- Dose safety net (DoseGuard) — shown when a dose is capped -->
     <string name="dose_caution">⚠ The suggested amount looked too high and was capped to a safe range — confirm the exact dose with a local agronomist.</string>
     <string name="dose_safe_generic">use a safe rate and confirm locally</string>
+    <string name="advisory_dose_capped">≈ %1$s kg/acre (safe maximum)</string>
     <string name="dose_safe_urea">≈ 40–130 kg/acre urea, in split doses</string>
     <string name="dose_safe_dap">≈ 40–60 kg/acre DAP at sowing</string>
     <string name="dose_safe_ssp">≈ 100–150 kg/acre SSP</string>

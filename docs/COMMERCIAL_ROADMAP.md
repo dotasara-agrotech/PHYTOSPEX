@@ -313,12 +313,73 @@ plus the data loop that compounds. Builds on data accumulated in A–C.
 - ☆ **Ground advice in authoritative sources (RAG)** — retrieve ICAR / state
   agri-university / Soil Health Card recommendations and constrain Gemini to them,
   so doses are correct and defensible (not open-ended generation).
+  - ✅ **Grounding backend landed** — `portal/knowledge/agronomy.js` (curated,
+    source-attributed corpus: SHC/ICAR nutrient ratings, per-parameter corrective
+    actions with safe per-acre envelopes, 8-crop N-P₂O₅-K₂O targets, product
+    nutrient contents + citation catalogue) + `portal/advisory.js` (a generic
+    `retrieve()` retriever — swappable for a vector index later — plus `ground()`
+    which emits a `promptContext` block to constrain Gemini, and
+    `validateRecommendations()` which converts product doses → nutrients and
+    flags/clamps anything past the source-backed safe ceiling). Endpoints
+    `POST /advisory/ground`, `POST /advisory/validate`, `GET /advisory/sources`
+    (Part E-ADV). **Verified here** (unit tests: retrieval ranking, prompt
+    grounding, dose over-application flagged, amendment clamp, product-name
+    normalization + curl E2E, auth-gated). Both portal copies in sync.
+  - ⬜ **Remaining:** wire the app to fetch grounding + inject `promptContext`
+    into the Gemini call and clamp final doses via `/advisory/validate`; digitise
+    verbatim, page-cited source passages (or a vector/embeddings index over the
+    real PDFs) to replace the representative seed values; regional/state overrides.
 - **Economic optimization** — rank inputs by cost-effectiveness and expected
   yield/₹; upgrades the Phase-B fertilizer calculator with live prices + ROI.
+  - ✅ **Backend landed** — `portal/economics.js`: an admin-editable **price book**
+    (₹/kg, persisted in db settings; `GET`/`PUT /api/v1/economics/prices`),
+    **cost-effectiveness ranking** (benefit-weight ÷ ₹/acre, ₹/kg-nutrient, return
+    tier) and **budget optimization** (`POST /api/v1/economics/plan`: greedy fund
+    top-down under a ₹/acre cap, partial-fund the cutoff input, defer the rest,
+    scale to acreage) — Part E-ECON. Benefit weights are transparent agronomic
+    priorities (Liebig + response tiers), NOT fabricated yield numbers. **Verified
+    here** (unit tests: ranking, ₹/kg-nutrient, greedy+partial budget, acreage
+    scaling + curl E2E: price GET, admin PUT persists + event, plan, 400s). Both
+    portal copies in sync.
+  - ⬜ **Remaining:** app-side — cost the fertilizer plan against `/economics/prices`
+    and show the budget-ranked buy order; a real market-price feed (mandi/retailer)
+    to replace indicative defaults; per-crop yield-response coefficients for a true
+    ₹-return (needs the outcome loop, item 3).
 - **Outcome loop** — capture yield/feedback per plot, feed the fleet-learning
   model, and improve recommendations over time.
+  - ✅ **Backend landed** — `portal/outcomes.js` + a `settings`-style `outcomes`
+    store: growers `POST /api/v1/outcomes` (yield normalized to kg/acre, optional
+    scan link snapshots score/cell/deficiencies); aggregation into a k-anonymity-
+    floored model — per-crop & per-region yield, **followed-advice vs not** yield
+    delta, **score→yield correlation**, and **per-nutrient response** (corrected vs
+    not) that feeds ROI (item 2). Staff `GET /outcomes` + `/outcomes/model`
+    (org-scoped); grower-facing `/outcomes/insights?crop=`; the fleet model now
+    embeds an `outcomes` summary; DPDP erasure anonymises outcomes (keeps aggregate).
+    Part E-OUT. **Verified here** (unit: unit-normalization, advice delta, corr,
+    deficiency response, k-anon floor + full E2E: grower→scan→5 outcomes→staff
+    model→insights→fleet embed→erasure-retains-aggregate). Both copies in sync.
+  - ⬜ **Remaining:** app-side — a "report your harvest" screen (yield + followed?
+    + what you applied) and show the `insights` lift; use `deficiencyResponse`
+    coefficients to weight the economic optimizer's benefit weights (replacing the
+    static priors).
 - **Crop disease/pest expansion** — curated model + treatment/product catalog on
   top of the current Gemini leaf check (✓ basic).
+  - ✅ **Backend landed** — `portal/knowledge/pests.js` (curated catalog of ~17
+    common Indian crop diseases/pests across the 8 crops: symptoms, favorable
+    conditions, **cultural/IPM-first** measures, chemical options with active
+    ingredient + per-acre dose + **PHI** + caution, citations to ICAR/SAU/CIB&RC)
+    + `portal/pests.js` (symptom/finding retriever → ranked candidates with
+    confidence; crop-aware; safe fallback to "common problems" when no symptom
+    signal). Endpoints `POST /pests/identify` (grounds the Gemini leaf check),
+    `GET /pests/catalog`, `GET /pests/:id` (Part E-PEST). **Safety-first** — every
+    result leads with IPM, carries PHI + caution, and a "confirm before spraying,
+    label is authoritative" disclaimer. **Verified here** (unit: real leaf-check
+    findings for potato/cotton/maize/wheat, crop disambiguation, name-mention,
+    fallback, cross-crop shared entry + curl E2E: auth, identify, catalog, detail,
+    404, 400). Both copies in sync.
+  - ⬜ **Remaining:** app wiring (feed the camera leaf-check `findings` into
+    `/pests/identify`, show the treatment plan); broaden the catalog + add verbatim
+    label/PHI data per product; optional pesticide pricing for costed spray plans.
 - **Public API + integrations** — Soil Health Card scheme, agri-input
   marketplaces, FPO/ERP systems, weather/advisory feeds.
 - **Full DPDP compliance** — data residency, retention automation, audit, DSR

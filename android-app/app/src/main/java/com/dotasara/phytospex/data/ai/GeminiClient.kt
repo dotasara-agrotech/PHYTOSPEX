@@ -74,14 +74,29 @@ class GeminiClient @Inject constructor(
             "${BuildConfig.GEMINI_MODEL}:generateContent?key=${BuildConfig.GEMINI_API_KEY}"
 
     // --- Soil advice from measured values ---
-    suspend fun adviseSoil(params: List<SoilParameter>, crop: Crop, languageTag: String): SoilAdvice? {
+    /**
+     * @param grounding optional `promptContext` from the portal's advisory corpus
+     *   (ICAR / Soil Health Card). When present the model is told to stay inside
+     *   those sourced per-acre envelopes instead of inventing doses — see
+     *   [com.dotasara.phytospex.data.advisory.AdvisoryRepository].
+     */
+    suspend fun adviseSoil(
+        params: List<SoilParameter>,
+        crop: Crop,
+        languageTag: String,
+        grounding: String? = null,
+    ): SoilAdvice? {
         if (!canUseAi || params.isEmpty()) return null
         val readings = params.joinToString("; ") { p ->
             "${p.key.display} ${fmt(p.value)}${p.unit} (${p.level.name.lowercase()})"
         }
+        val groundingBlock = grounding?.takeIf { it.isNotBlank() }?.let {
+            "\n\n$it\n\nStay within those envelopes. If a reading has no grounding line above, " +
+                "give a practice recommendation rather than a number you cannot source.\n\n"
+        } ?: " "
         val prompt = "You are an agronomy assistant for Indian smallholder farmers. Based on these " +
             "soil readings from an optical (light-based) sensor, give practical advice. " +
-            "Crop: ${crop.label}. Readings: $readings. " +
+            "Crop: ${crop.label}. Readings: $readings." + groundingBlock +
             "Respond ONLY as JSON: {\"summary\":\"one short line\",\"recommendations\":" +
             "[{\"kind\":\"fertilizer|amendment|irrigation|practice\",\"title\":\"\",\"dose\":\"\",\"reason\":\"\"}]}. " +
             "Give 2-4 recommendations, most important first, with realistic per-acre doses. " +

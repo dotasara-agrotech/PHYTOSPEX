@@ -194,6 +194,7 @@
     <!-- Dose safety net (DoseGuard) -->
     <string name="dose_caution">⚠ सुझाई गई मात्रा बहुत अधिक लगी और सुरक्षित सीमा तक घटा दी गई — सही खुराक की पुष्टि स्थानीय कृषि विशेषज्ञ से करें।</string>
     <string name="dose_safe_generic">सुरक्षित दर का उपयोग करें और स्थानीय स्तर पर पुष्टि करें</string>
+    <string name="advisory_dose_capped">≈ %1$s किग्रा/एकड़ (सुरक्षित अधिकतम)</string>
     <string name="dose_safe_urea">≈ 40–130 किग्रा/एकड़ यूरिया, बाँटकर</string>
     <string name="dose_safe_dap">≈ 40–60 किग्रा/एकड़ DAP बुवाई के समय</string>
     <string name="dose_safe_ssp">≈ 100–150 किग्रा/एकड़ SSP</string>

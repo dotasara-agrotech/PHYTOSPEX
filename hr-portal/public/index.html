@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>HR Portal — Dotasara Agrotech</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">Dotasara Agrotech <small>HR Portal · Tier T4</small></div>
+        <div class="who muted" id="who"></div>
+        <button class="btn ghost small hidden" id="signout">Sign out</button>
+      </div>
+    </header>
+
+    <!-- ── Sign in ─────────────────────────────────────────────── -->
+    <main class="wrap login" id="loginView">
+      <h1>Sign in</h1>
+      <p class="muted small">
+        This system holds personal data. Two-factor authentication is required —
+        there is no way in with a password alone.
+      </p>
+
+      <div class="card" id="stepPassword">
+        <label>Work email <input type="email" id="email" autocomplete="username" /></label>
+        <label>Password <input type="password" id="password" autocomplete="current-password" /></label>
+        <button class="btn" id="doLogin">Continue</button>
+      </div>
+
+      <div class="card hidden" id="stepEnrol">
+        <h2>Set up two-factor</h2>
+        <p class="small muted">Add this secret to your authenticator app, then enter the 6-digit code.</p>
+        <div class="secret" id="secret"></div>
+        <label>6-digit code <input inputmode="numeric" autocomplete="one-time-code" id="enrolCode" /></label>
+        <button class="btn" id="doEnrol">Confirm</button>
+      </div>
+
+      <div class="card hidden" id="stepCodes">
+        <h2>Save your recovery codes</h2>
+        <div class="notice">These are shown once. Store them somewhere safe — each works a single time.</div>
+        <ul class="codes" id="codes"></ul>
+        <button class="btn" id="doCodesDone">I have saved them</button>
+      </div>
+
+      <div class="card hidden" id="stepVerify">
+        <h2>Two-factor code</h2>
+        <label>6-digit code <input inputmode="numeric" autocomplete="one-time-code" id="verifyCode" /></label>
+        <button class="btn" id="doVerify">Verify</button>
+        <p class="small muted" style="margin-top: 0.75rem">
+          Lost your device? <a href="#" id="useRecovery">Use a recovery code</a>
+        </p>
+      </div>
+
+      <div id="loginMsg"></div>
+    </main>
+
+    <!-- ── App ─────────────────────────────────────────────────── -->
+    <main class="wrap hidden" id="appView">
+      <nav class="tabs" id="tabs"></nav>
+      <div id="panel"></div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -13,7 +13,9 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const FILE = process.env.STORE_FILE || path.join(DATA_DIR, "store.json");
 const FLEET_FILE = path.join(path.dirname(FILE), "fleet-model.json");
 
-const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staff: [], staffTokens: {}, events: [], firmware: [] };
+const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staff: [], staffTokens: {}, events: [], firmware: [], settings: {}, outcomes: [], audit: [], dsr: [] };
+
+const AUDIT_CAP = 20000; // durable-ish compliance trail (bounded so the JSON store can't grow forever)
 
 const FIRMWARE_DIR = path.join(path.dirname(FILE), "firmware"); // signed .bin images live beside the store
 
@@ -184,6 +186,30 @@ module.exports = {
   allUsers() {
     return read().users;
   },
+  // --- outcomes (yield / feedback per plot — Phase D outcome loop) ---
+  addOutcome(o) {
+    const d = read();
+    d.outcomes.unshift(o);
+    write(d);
+    return o;
+  },
+  allOutcomes() {
+    return read().outcomes;
+  },
+  getOutcome(id) {
+    return read().outcomes.find((o) => o.id === id);
+  },
+  outcomesForUser(userId) {
+    return read().outcomes.filter((o) => o.userId === userId);
+  },
+  // DPDP erasure: keep the outcome for aggregate learning but drop the personal link.
+  anonymizeUserOutcomes(userId) {
+    const d = read();
+    let n = 0;
+    d.outcomes.forEach((o) => { if (o.userId === userId) { o.userId = null; n++; } });
+    if (n) write(d);
+    return n;
+  },
   // --- observability: append-only activity/event log (capped) ---
   addEvent(evt) {
     const d = read();
@@ -197,6 +223,17 @@ module.exports = {
   },
   logEvent(type, message, orgId = null, extra = {}) {
     return module.exports.addEvent({ id: crypto.randomUUID(), at: new Date().toISOString(), type, message, orgId, ...extra });
+  },
+  // --- generic settings (small key-value: price book, feature flags, …) ---
+  getSetting(key, fallback = null) {
+    const v = read().settings[key];
+    return v === undefined ? fallback : v;
+  },
+  setSetting(key, value) {
+    const d = read();
+    d.settings[key] = value;
+    write(d);
+    return value;
   },
   // --- organizations (tenants) ---
   allOrgs() {

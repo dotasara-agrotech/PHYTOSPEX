@@ -1,0 +1,65 @@
+---
+import Base from "../../layouts/Base.astro";
+import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
+
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+
+const principles = [
+  { title: t("about.principle1.title"), body: t("about.principle1.body") },
+  { title: t("about.principle2.title"), body: t("about.principle2.body") },
+  { title: t("about.principle3.title"), body: t("about.principle3.body") },
+  { title: t("about.principle4.title"), body: t("about.principle4.body") },
+];
+---
+
+<Base locale={locale} path="/about" title={t("about.title")} description={t("about.lede")}>
+  <section class="section">
+    <div class="wrap">
+      <h1>{t("about.title")}</h1>
+      <p class="lede">{t("about.lede")}</p>
+
+      <div class="about__body">
+        <p>{t("about.body1")}</p>
+        <p>{t("about.body2")}</p>
+        <p>{t("about.body3")}</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--alt">
+    <div class="wrap">
+      <h2>{t("about.principles.title")}</h2>
+      <div class="grid grid--2 about__principles">
+        {
+          principles.map((p) => (
+            <article class="card">
+              <h3>{p.title}</h3>
+              <p class="small">{p.body}</p>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--tight">
+    <div class="wrap">
+      <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.talk")}</a>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .about__body {
+    margin-top: var(--s-8);
+  }
+
+  .about__principles {
+    margin-top: var(--s-8);
+  }
+</style>

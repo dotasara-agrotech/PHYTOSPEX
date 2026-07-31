@@ -20,6 +20,8 @@
 -keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.ConnectViewModel
 -keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.ResultViewModel
 -keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.ResultViewModel
+-keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.OnboardingViewModel
+-keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.OnboardingViewModel
 -keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.HomeViewModel
 -keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.HomeViewModel
 -keep,allowobfuscation,allowshrinking class com.dotasara.phytospex.presentation.TrendsViewModel
