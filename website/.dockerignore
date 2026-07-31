@@ -1,0 +1,7 @@
+node_modules
+dist
+.astro
+.git
+.claude
+*.log
+.DS_Store

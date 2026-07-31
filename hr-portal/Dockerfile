@@ -1,0 +1,36 @@
+# Dotasara Agrotech HR portal — container image for Google Cloud Run.
+#
+# Cloud Run injects $PORT and terminates TLS at its edge, so the app runs plain
+# HTTP on $PORT; server.js reads process.env.PORT and honours X-Forwarded-*
+# (trust proxy).
+#
+# ── Secrets this service NEEDS at runtime (set them, do not bake them in) ──
+#   HR_MFA_KEY        AES key for TOTP secrets at rest. Without it, second-factor
+#                     secrets are stored UNENCRYPTED — the service warns on boot.
+#   HR_ADMIN_EMAIL    First-run admin. Optional.
+#   HR_ADMIN_PASSWORD First-run password. If unset, one is generated and printed
+#                     to the logs exactly once.
+# Mount both from Secret Manager (B10), never as plain --set-env-vars.
+#
+# ── Storage caveat ──
+# The JSON store lives on the container filesystem, which on Cloud Run is
+# EPHEMERAL: every new revision or scale-to-zero loses it. This image is fine for
+# a gated pilot, but HR data must move to Cloud SQL (D01) — or at minimum a
+# mounted GCS/Filestore volume — before a single real employee record is entered.
+FROM node:20-alpine
+
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev || npm install --omit=dev
+
+# App source (node_modules + data/ excluded via .dockerignore).
+COPY . .
+
+# Persisted store lives here; override with HR_DATA_DIR to point at a mount.
+ENV HR_DATA_DIR=/app/data
+
+EXPOSE 8080
+
+CMD ["node", "server.js"]
