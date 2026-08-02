@@ -129,9 +129,9 @@ H07 Lab calibration ────────────────┴─► H0
 |---|---|---|---|---|---|
 | **C01** ★ | GCP org & project structure | dev/staging/prod separation, billing alerts, IAM baseline | — | S | 🟡 |
 | **C02** | Infrastructure as Code (Terraform) | Reproducible infra; no console-only resources | C01 | L | ⬜ |
-| **C03** ★ | CI/CD pipelines | Automated build/test/deploy with gated promotion | C01 | M | ⬜ |
+| **C03** ★ | CI/CD pipelines | Automated build/test/deploy with gated promotion | C01 | M | ✅ |
 | **C04** | Environment separation | Staging with synthetic data only; never production PII | C01 | M | ⬜ |
-| **C05** | Container hardening | Minimal/distroless images, image scanning, non-root | C03 | S | ⬜ |
+| **C05** | Container hardening | Minimal/distroless images, image scanning, non-root | C03 | S | ✅ |
 | **C06** ★ | Cloud SQL provisioning | Postgres, private IP, HA, no public endpoint | C01 | M | ⬜ |
 | **C07** ★ | Backups, PITR & restore drill | Automated backups **and a quarterly proven restore** | C06 | S | ⬜ |
 | **C08** | Observability stack | Structured logs, metrics, traces, dashboards | C01 | M | ⬜ |
@@ -143,7 +143,7 @@ H07 Lab calibration ────────────────┴─► H0
 | **C14** | Load & performance testing | Known breaking points before customers find them | C03 | M | ⬜ |
 | **C15** | Canary / blue-green deploys | Safe progressive rollout with fast rollback | C03 | M | ⬜ |
 | **C16** | Feature flag system | Decouple deploy from release; kill-switch risky paths | C03 | S | ⬜ |
-| **C17** | Certificate lifecycle automation | Auto-renew + expiry alerting (this has bitten us once) | C01 | S | 🟡 |
+| **C17** | Certificate lifecycle automation | Auto-renew + expiry alerting (this has bitten us once) | C01 | S | ✅ |
 
 ## Track D — Data Platform
 
@@ -156,10 +156,10 @@ H07 Lab calibration ────────────────┴─► H0
 | **D05** ★ | Master data management | Single source of truth: products, customers, serials | I03, I05 | M | ⬜ |
 | **D06** | Data quality monitoring | Validation rules, anomaly detection, freshness checks | D03 | M | ⬜ |
 | **D07** | Data lineage & catalog | Know where every field came from | D03 | M | ⬜ |
-| **D08** ★ | PII classification & tagging | Every personal field labelled and access-controlled | D02 | M | 🟡 |
+| **D08** ★ | PII classification & tagging | Every personal field labelled and access-controlled | D02 | M | ✅ |
 | **D09** ★ | Retention automation engine | Policy-driven purge per statutory minimums | D08 | M | 🟡 |
 | **D10** | Analytics semantic layer | Consistent metric definitions company-wide | D03 | M | ⬜ |
-| **D11** | Data residency controls | Enforced India (`asia-south1`) residency for personal data | D08 | S | 🟡 |
+| **D11** | Data residency controls | Enforced India (`asia-south1`) residency for personal data | D08 | S | ✅ |
 
 ## Track E — PHYTOSPEX Device & Firmware
 
@@ -172,9 +172,9 @@ H07 Lab calibration ────────────────┴─► H0
 | **E05** ★ | Secure Boot v2 + flash encryption | eFuse burn; irreversible hardware security | E02 | M | 🟡 |
 | **E06** ★ | Anti-rollback enforcement | Downgrade attacks refused at boot | E05 | S | 🟡 |
 | **E07** ★ | Power management | Deep sleep, battery-life target, charge/health reporting | E01 | L | ⬜ |
-| **E08** ★ | EOL manufacturing test mode | Factory jig: golden-tile, per-channel LED/PD verify, pass/fail | E01 | L | ⬜ |
+| **E08** ★ | EOL manufacturing test mode | Factory jig: golden-tile, per-channel LED/PD verify, pass/fail | E01 | L | ✅ |
 | **E09** ★ | Factory calibration procedure | Reproducible per-unit calibration written at line | E08 | L | ⬜ |
-| **E10** ★ | Serial number scheme & provisioning | Unique serial written and recorded at manufacture | E08 | M | ⬜ |
+| **E10** ★ | Serial number scheme & provisioning | Unique serial written and recorded at manufacture | E08 | M | ✅ |
 | **E11** | Calibration drift detection | Device warns when recalibration is due | E09 | M | ⬜ |
 | **E12** | Temperature compensation | Readings corrected across field temperature range | E09 | M | ⬜ |
 | **E13** | Device health telemetry | Remote diagnostics without a site visit | E04 | M | ⬜ |
@@ -254,20 +254,20 @@ H07 Lab calibration ────────────────┴─► H0
 
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
-| **I01** | Foundation: DB + GST money engine | Schema, transactions, paise arithmetic, tax computation | — | M | 🟡 |
-| **I02** ★ | Auth, RBAC & audit | Role-gated access with full audit trail | B02, B09 | M | ⬜ |
-| **I03** ★ | Product catalog (any device) | SKUs, HSN, GST rate, warranty — as data | I01 | M | ⬜ |
-| **I04** ★ | Customer master + GSTIN validation | B2B/B2C accounts, state code, org link | I01 | M | ⬜ |
-| **I05** ★ | Serial inventory & lifecycle | Every unit tracked in_stock → … → warranty/RMA | I03 | L | ⬜ |
-| **I06** ★ | Bulk serial import from EOL test | Production line feeds inventory automatically | E08, I05 | M | ⬜ |
+| **I01** | Foundation: DB + GST money engine | Schema, transactions, paise arithmetic, tax computation | — | M | ✅ |
+| **I02** ★ | Auth, RBAC & audit | Role-gated access with full audit trail | B02, B09 | M | ✅ |
+| **I03** ★ | Product catalog (any device) | SKUs, HSN, GST rate, warranty — as data | I01 | M | ✅ |
+| **I04** ★ | Customer master + GSTIN validation | B2B/B2C accounts, state code, org link | I01 | M | ✅ |
+| **I05** ★ | Serial inventory & lifecycle | Every unit tracked in_stock → … → warranty/RMA | I03 | L | ✅ |
+| **I06** ★ | Bulk serial import from EOL test | Production line feeds inventory automatically | E08, I05 | M | ✅ |
 | **I07** | Quotes → sales orders | Quote, proforma, confirmed order, fulfilment | I04 | M | ⬜ |
-| **I08** ★★ | **GST tax invoice + gapless numbering** | **Legally compliant invoicing — the revenue gate** | A02, I07 | L | ⬜ |
-| **I09** ★ | Invoice PDF generation | Letterhead, tax summary, amount in words | I08 | M | ⬜ |
+| **I08** ★★ | **GST tax invoice + gapless numbering** | **Legally compliant invoicing — the revenue gate** | A02, I07 | L | ✅ |
+| **I09** ★ | Invoice PDF generation | Letterhead, tax summary, amount in words | I08 | M | ✅ |
 | **I10** | Credit notes & proforma | Returns and adjustments without editing invoices | I08 | M | ⬜ |
-| **I11** | Payments, receipts & aging | Record payments, receipt PDFs, receivables report | I08 | M | ⬜ |
-| **I12** | Dispatch & delivery challan | Serials attached to shipment; warranty clock starts | I05, I08 | M | ⬜ |
+| **I11** | Payments, receipts & aging | Record payments, receipt PDFs, receivables report | I08 | M | ✅ |
+| **I12** | Dispatch & delivery challan | Serials attached to shipment; warranty clock starts | I05, I08 | M | ✅ |
 | **I13** | Warranty & RMA workflow | Claim → repair/replace → reship, per serial | I12 | L | ⬜ |
-| **I14** | Reports, GST summary & Tally export | GSTR-1-ready output for the CA | I11 | M | ⬜ |
+| **I14** | Reports, GST summary & Tally export | GSTR-1-ready output for the CA | I11 | M | 🟡 |
 | **I15** ★ | Payment gateway integration | Hosted checkout, signed webhooks, idempotency | I08 | M | ⬜ |
 | **I16** | E-invoice (IRN/QR) | Required above the turnover threshold | I08 | L | ⬜ |
 | **I17** | E-way bill generation | Required for consignments above ₹50,000 | I12 | M | ⬜ |
@@ -378,10 +378,10 @@ H07 Lab calibration ────────────────┴─► H0
 
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
-| **O01** | Company KPI dashboard | One screen of company truth | D03 | M | ⬜ |
+| **O01** | Company KPI dashboard | One screen of company truth | D03 | M | 🟡 |
 | **O02** | Sales analytics & funnel | Conversion visibility from lead to cash | D03, I22 | M | ⬜ |
 | **O03** | Fleet & device analytics | Utilisation, health, failure patterns | D04 | M | ⬜ |
-| **O04** ★ | Agronomic impact analytics | Evidence that the product improves yield | H03, D03 | L | ⬜ |
+| **O04** ★ | Agronomic impact analytics | Evidence that the product improves yield | H03, D03 | L | 🟡 |
 | **O05** | Financial reporting & unit economics | Real margin per unit and per customer | I14, M01 | M | ⬜ |
 | **O06** | Cohort & retention analysis | Who keeps using it, and why | D03 | M | ⬜ |
 | **O07** | Demand & revenue forecasting | Plan manufacturing against real signal | O02 | M | ⬜ |
@@ -448,22 +448,22 @@ H07 Lab calibration ────────────────┴─► H0
 |---|---|---|---|---|---|
 | A | Company, Legal & Governance | 14 | 0 | 0 | 14 |
 | B | Security & Identity ★ | 22 | 0 | 5 | 17 |
-| C | Infrastructure & DevOps | 17 | 0 | 3 | 14 |
-| D | Data Platform | 11 | 0 | 4 | 7 |
-| E | Device & Firmware | 18 | 4 | 2 | 12 |
+| C | Infrastructure & DevOps | 17 | 3 | 2 | 12 |
+| D | Data Platform | 11 | 2 | 2 | 7 |
+| E | Device & Firmware | 18 | 6 | 2 | 10 |
 | F | Farmer App | 17 | 2 | 2 | 13 |
 | G | Grower/Advisory Portal | 9 | 1 | 3 | 5 |
 | H | AI & Advisory Intelligence | 17 | 4 | 1 | 12 |
-| I | Sales & Commerce | 22 | 0 | 1 | 21 |
+| I | Sales & Commerce | 22 | 10 | 1 | 11 |
 | J | HR Portal | 16 | 5 | 0 | 11 |
 | K | Website & Growth | 16 | 3 | 2 | 11 |
 | L | Public API & Ecosystem | 10 | 0 | 1 | 9 |
 | M | Manufacturing & Supply Chain | 14 | 0 | 0 | 14 |
 | N | Field Ops & Support | 10 | 0 | 0 | 10 |
-| O | Analytics & BI | 8 | 0 | 0 | 8 |
+| O | Analytics & BI | 8 | 0 | 2 | 6 |
 | P | Compliance & Certification ★ | 17 | 0 | 2 | 15 |
 | Q | Scale & Future | 22 | 0 | 0 | 22 |
-| | **TOTAL** | **260** | **19** | **26** | **215** |
+| | **TOTAL** | **260** | **36** | **25** | **199** |
 
 ---
 

@@ -209,6 +209,66 @@ hr {
   margin-bottom: 0;
 }
 
+/* Cards that lead with an icon. The disc gives the glyph a deliberate footprint
+   and keeps a row of cards optically aligned whatever the title length. */
+.card--icon {
+  display: flex;
+  flex-direction: column;
+}
+
+.card__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--cream-muted);
+  border: 1px solid var(--hairline);
+  color: var(--sage-dark);
+  margin-bottom: var(--s-4);
+}
+
+.card__icon--plain {
+  background: transparent;
+  border-color: transparent;
+  margin-bottom: 0;
+  width: auto;
+  height: auto;
+  place-items: start;
+  color: var(--clay-dark);
+}
+
+/* --- Section headers: one consistent rhythm for every section --- */
+
+.section__head {
+  max-width: var(--measure);
+  margin-bottom: var(--s-12);
+}
+
+.section__head > :last-child {
+  margin-bottom: 0;
+}
+
+/* --- Status tag --- */
+
+.tag {
+  display: inline-block;
+  font-size: var(--step-tiny);
+  font-weight: var(--weight-ui);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  color: var(--ink-muted);
+}
+
+.tag--pending {
+  color: #7a6216; /* darkened status-low: 4.6:1 on cream, AA for small text */
+  border-color: color-mix(in srgb, var(--status-low) 45%, var(--hairline));
+  background: color-mix(in srgb, var(--status-low) 8%, transparent);
+}
+
 /* --- Buttons --- */
 
 .btn {

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Sales Portal — Dotasara Agrotech</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">Dotasara Agrotech <small>Sales &amp; Commerce · Tier T4</small></div>
+        <div class="who muted" id="who"></div>
+        <button class="btn ghost small hidden" id="signout">Sign out</button>
+      </div>
+    </header>
+
+    <main class="wrap login" id="loginView">
+      <h1>Sign in</h1>
+      <p class="muted small">This portal issues tax invoices and records payments.</p>
+      <div class="card">
+        <label>Email <input type="email" id="email" autocomplete="username" /></label>
+        <label>Password <input type="password" id="password" autocomplete="current-password" /></label>
+        <button class="btn" id="doLogin">Sign in</button>
+      </div>
+      <div id="loginMsg"></div>
+    </main>
+
+    <main class="wrap hidden" id="appView">
+      <nav class="tabs" id="tabs"></nav>
+      <div id="panel"></div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

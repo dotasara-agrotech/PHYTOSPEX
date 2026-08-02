@@ -1,0 +1,143 @@
+// I05 — serial inventory & lifecycle, and I06's import endpoint.
+//
+// Every physical unit is tracked from the production line to the customer and
+// through warranty. This is what lets you answer, years later: "who owns the
+// device with this serial, when did its warranty start, and is this RMA claim
+// in scope?" — and it is the join key to the grower portal's fleet (a scan
+// arrives carrying a device serial) and to the HR portal's demo-device assets.
+//
+// Lifecycle is a state machine; transitions are enforced, not advisory.
+const { all, get, run, tx } = require("../lib/db");
+const { uid, nowIso, requireAuth } = require("../lib/auth");
+const rbac = require("../lib/rbac");
+const audit = require("../lib/audit");
+const { json, fail } = require("../lib/http");
+
+// in_stock ──allocate──> allocated ──dispatch──> dispatched ──> delivered
+//     ^                      │                                    │
+//     └──────release─────────┘                                    ├──> rma_open ──> rma_closed
+//                                                                 └──> written_off
+const TRANSITIONS = {
+  in_stock: ["allocated", "written_off", "quarantine"],
+  quarantine: ["in_stock", "written_off"],
+  allocated: ["in_stock", "dispatched", "written_off"],
+  dispatched: ["delivered", "rma_open"],
+  delivered: ["rma_open", "written_off"],
+  rma_open: ["rma_closed", "written_off"],
+  rma_closed: ["rma_open", "delivered"],
+  written_off: [],
+};
+const STATUSES = Object.keys(TRANSITIONS);
+
+const clean = (s) => String(s ?? "").trim();
+const canMove = (from, to) => (TRANSITIONS[from] || []).includes(to);
+
+function register(router) {
+  router.get("/api/v1/serials", requireAuth, rbac.require("serial:read"), (req, res) => {
+    const { status, productId, customerId, q } = req.query;
+    let rows = all(`SELECT s.*, p.name AS product_name, p.sku AS product_sku,
+                           c.legal_name AS customer_name
+                    FROM serial_unit s
+                    LEFT JOIN product p ON p.id = s.product_id
+                    LEFT JOIN customer c ON c.id = s.customer_id
+                    ORDER BY s.created_at DESC`);
+    if (status) rows = rows.filter((r) => r.status === status);
+    if (productId) rows = rows.filter((r) => r.product_id === productId);
+    if (customerId) rows = rows.filter((r) => r.customer_id === customerId);
+    if (q) rows = rows.filter((r) => (r.serial_no || "").toLowerCase().includes(clean(q).toLowerCase()));
+
+    const counts = {};
+    for (const s of STATUSES) counts[s] = 0;
+    all("SELECT status, COUNT(*) AS n FROM serial_unit GROUP BY status")
+      .forEach((r) => { counts[r.status] = r.n; });
+
+    json(res, 200, { serials: rows, count: rows.length, statusCounts: counts });
+  });
+
+  router.get("/api/v1/serials/:serial", requireAuth, rbac.require("serial:read"), (req, res) => {
+    const s = get(
+      `SELECT s.*, p.name AS product_name, p.warranty_months, c.legal_name AS customer_name
+       FROM serial_unit s LEFT JOIN product p ON p.id = s.product_id
+       LEFT JOIN customer c ON c.id = s.customer_id
+       WHERE s.serial_no = ? OR s.id = ?`, req.params.serial, req.params.serial);
+    if (!s) return fail(res, 404, "not_found", "No such serial.");
+    json(res, 200, {
+      serial: s,
+      history: audit.forSubject("serial", s.id),
+      allowedTransitions: TRANSITIONS[s.status] || [],
+    });
+  });
+
+  // --- I06: bulk import from the end-of-line test station ---
+  router.post("/api/v1/serials/import", requireAuth, rbac.require("serial:import"), (req, res) => {
+    const b = req.body || {};
+    const units = Array.isArray(b.units) ? b.units : null;
+    if (!units) return fail(res, 400, "invalid", "units must be an array.");
+    if (!units.length) return fail(res, 400, "invalid", "units is empty.");
+
+    const product = get("SELECT * FROM product WHERE id = ? OR sku = ?", b.productId, b.productId);
+    if (!product) return fail(res, 400, "invalid", "productId does not match a product.");
+
+    // All-or-nothing: a partial import leaves the line's records disagreeing
+    // with stock, which is worse than a clean failure.
+    const result = tx(() => {
+      const created = [];
+      for (const u of units) {
+        const serialNo = clean(u.serialNo || u.serial);
+        if (!serialNo) throw Object.assign(new Error("Every unit needs a serialNo."), { status: 400 });
+        if (get("SELECT id FROM serial_unit WHERE serial_no = ?", serialNo))
+          throw Object.assign(new Error(`Serial ${serialNo} already exists.`), { status: 409 });
+
+        const row = {
+          id: uid(), serial_no: serialNo, product_id: product.id,
+          hw_rev: clean(u.hwRev) || product.hw_rev, batch_no: clean(b.batchNo) || null,
+          mfg_date: clean(u.mfgDate || b.mfgDate) || null,
+          factory_cal_ref: clean(u.factoryCalRef) || null,
+          mac: clean(u.mac) || null, ap_ssid: clean(u.apSsid) || null,
+          status: "in_stock", customer_id: null, invoice_id: null,
+          warranty_start: null, warranty_end: null,
+          location: clean(b.location) || "factory", notes: null, created_at: nowIso(),
+        };
+        run(`INSERT INTO serial_unit(id, serial_no, product_id, hw_rev, batch_no, mfg_date, factory_cal_ref, mac, ap_ssid, status, customer_id, invoice_id, warranty_start, warranty_end, location, notes, created_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          row.id, row.serial_no, row.product_id, row.hw_rev, row.batch_no, row.mfg_date,
+          row.factory_cal_ref, row.mac, row.ap_ssid, row.status, row.customer_id,
+          row.invoice_id, row.warranty_start, row.warranty_end, row.location, row.notes, row.created_at);
+        created.push(row);
+      }
+      return created;
+    });
+
+    audit.record(req, {
+      action: "serial.imported", subjectType: "product", subjectId: product.id,
+      meta: { count: result.length, batchNo: b.batchNo || null, sku: product.sku },
+    });
+    json(res, 201, { imported: result.length, serials: result.map((r) => r.serial_no) });
+  });
+
+  // --- lifecycle transition ---
+  router.post("/api/v1/serials/:serial/status", requireAuth, rbac.require("serial:write"), (req, res) => {
+    const s = get("SELECT * FROM serial_unit WHERE serial_no = ? OR id = ?", req.params.serial, req.params.serial);
+    if (!s) return fail(res, 404, "not_found", "No such serial.");
+    const to = clean((req.body || {}).status);
+    if (!STATUSES.includes(to))
+      return fail(res, 400, "invalid", `status must be one of ${STATUSES.join(", ")}.`);
+    if (!canMove(s.status, to)) {
+      audit.denied(req, "serial.invalid_transition", { serial: s.serial_no, from: s.status, to });
+      return fail(res, 409, "invalid_transition",
+        `A serial cannot move from ${s.status} to ${to}.`, { allowed: TRANSITIONS[s.status] });
+    }
+    run("UPDATE serial_unit SET status = ?, notes = ? WHERE id = ?",
+      to, clean((req.body || {}).notes) || s.notes, s.id);
+    audit.record(req, {
+      action: "serial.status_changed", subjectType: "serial", subjectId: s.id,
+      meta: { serial: s.serial_no, from: s.status, to },
+    });
+    json(res, 200, { serial: get("SELECT * FROM serial_unit WHERE id = ?", s.id) });
+  });
+
+  router.get("/api/v1/meta/serial-statuses", requireAuth, (req, res) =>
+    json(res, 200, { statuses: STATUSES, transitions: TRANSITIONS }));
+}
+
+module.exports = { register, STATUSES, TRANSITIONS, canMove };

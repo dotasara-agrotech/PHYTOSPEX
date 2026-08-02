@@ -1,4 +1,5 @@
 ---
+import CtaBand from "../../../components/CtaBand.astro";
 import Base from "../../../layouts/Base.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../../i18n";
 import { getProducts } from "../../../data/products";
@@ -40,6 +41,7 @@ const products = getProducts();
       </div>
     </div>
   </section>
+  <CtaBand locale={locale} />
 </Base>
 
 <style>

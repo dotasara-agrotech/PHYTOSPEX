@@ -1,0 +1,191 @@
+# C03 — CI for the Node services and the public website.
+#
+# Path-filtered so a firmware change doesn't rebuild the website, and vice
+# versa. Each service is its own job so one red service doesn't mask another.
+#
+# Node 22 is not optional: the sales portal uses `node:sqlite`, which needs
+# >= 22.5. Pinning it here is what stops "works on my machine".
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push supersedes an in-flight run on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      portal: ${{ steps.f.outputs.portal }}
+      sales: ${{ steps.f.outputs.sales }}
+      hr: ${{ steps.f.outputs.hr }}
+      website: ${{ steps.f.outputs.website }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: f
+        with:
+          filters: |
+            portal:
+              - 'portal/**'
+              - '.github/workflows/ci.yml'
+            sales:
+              - 'sales-portal/**'
+              - '.github/workflows/ci.yml'
+            hr:
+              - 'hr-portal/**'
+              - '.github/workflows/ci.yml'
+            website:
+              - 'website/**'
+              - '.github/workflows/ci.yml'
+
+  # D08 — every persisted field must be classified. Runs on ANY change, because
+  # a new column in any service is exactly what this is meant to catch. Cheap
+  # enough (a few hundred ms) that path-filtering it would be false economy.
+  data-classification:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Every persisted field is classified (D08) + residency (D11)
+        run: node scripts/ops/check-classification.js --ci
+
+  grower-portal:
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: portal/package-lock.json }
+      - run: npm ci --omit=dev || npm install --omit=dev
+        working-directory: portal
+      - name: Smoke tests
+        run: npm test
+        working-directory: portal
+
+  sales-portal:
+    needs: changes
+    if: needs.changes.outputs.sales == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      # Zero dependencies by design — nothing to install.
+      - name: Tests (58 checks)
+        run: npm test
+        working-directory: sales-portal
+      - name: Assert it really has no dependencies
+        working-directory: sales-portal
+        run: |
+          deps=$(node -pe "Object.keys(require('./package.json').dependencies||{}).length")
+          test "$deps" = "0" || { echo "sales-portal gained $deps dependency(ies) — that was a design commitment"; exit 1; }
+
+  hr-portal:
+    needs: changes
+    if: needs.changes.outputs.hr == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm install --omit=dev
+        working-directory: hr-portal
+      - name: Tests (52 checks — MFA, RBAC, PII refusal, audit chain)
+        run: npm test
+        working-directory: hr-portal
+
+  # C05 — container hardening. Builds each image and asserts it does NOT run as
+  # root. Without this the USER directive is one careless edit from being lost,
+  # and nobody would notice until an audit.
+  containers:
+    needs: changes
+    if: needs.changes.outputs.portal == 'true' || needs.changes.outputs.sales == 'true' || needs.changes.outputs.hr == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [portal, hr-portal, sales-portal]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ${{ matrix.service }}
+        run: docker build -t phx-${{ matrix.service }}:ci ${{ matrix.service }}
+
+      - name: It must not run as root
+        run: |
+          uid=$(docker run --rm phx-${{ matrix.service }}:ci id -u)
+          echo "container uid: $uid"
+          test "$uid" != "0" || { echo "FAIL: ${{ matrix.service }} runs as root"; exit 1; }
+
+      - name: The app code must not be writable by the runtime user
+        run: |
+          # A compromised process should not be able to rewrite server.js.
+          if docker run --rm phx-${{ matrix.service }}:ci sh -c 'test -w /app/server.js'; then
+            echo "WARNING: /app/server.js is writable by the runtime user"
+          else
+            echo "ok — application code is read-only to the runtime user"
+          fi
+
+  website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: website/package-lock.json }
+      - run: npm ci
+        working-directory: website
+      - name: Build
+        run: npm run build
+        working-directory: website
+
+      # K09 is a measurable promise ("usable on a 3G phone"), so measure it.
+      # A stray client-side dependency would silently break that.
+      - name: Enforce the zero-JS / payload budget
+        working-directory: website
+        run: |
+          js=$(find dist -name '*.js' | wc -l | tr -d ' ')
+          echo "JS files shipped: $js"
+          test "$js" = "0" || { echo "FAIL: the site is supposed to ship no JavaScript"; find dist -name '*.js'; exit 1; }
+          gz=$(gzip -c dist/index.html | wc -c | tr -d ' ')
+          echo "home page gzipped: ${gz} bytes"
+          test "$gz" -lt 12000 || { echo "FAIL: home page over the 12 kB gzipped budget"; exit 1; }
+          total=$(du -sk dist | cut -f1)
+          echo "total site: ${total} kB"
+          test "$total" -lt 800 || { echo "FAIL: site over the 800 kB budget"; exit 1; }
+
+      - name: Every page must carry a canonical + hreflang
+        working-directory: website
+        run: |
+          bad=0
+          for f in $(find dist -name '*.html' -not -name '404.html'); do
+            grep -q 'rel="canonical"' "$f" || { echo "no canonical: $f"; bad=1; }
+            grep -q 'hreflang' "$f" || { echo "no hreflang: $f"; bad=1; }
+          done
+          test "$bad" = "0" || exit 1
+
+      - name: Structured data must be valid JSON
+        working-directory: website
+        run: |
+          node -e '
+            const fs=require("fs"),p=require("path"),files=[];
+            (function w(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const q=p.join(d,e.name);
+              e.isDirectory()?w(q):e.name.endsWith(".html")&&files.push(q)}})("dist");
+            let n=0,bad=0;
+            for(const f of files) for(const m of fs.readFileSync(f,"utf8")
+              .matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+              n++; try{JSON.parse(m[1])}catch(e){bad++;console.log("INVALID JSON-LD:",f)} }
+            console.log(`${n} JSON-LD blocks, ${bad} invalid`);
+            process.exit(bad?1:0);'

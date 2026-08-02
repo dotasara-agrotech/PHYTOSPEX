@@ -1,9 +1,21 @@
 ---
 import Base from "../../layouts/Base.astro";
 import SpectrumFigure from "../../components/SpectrumFigure.astro";
+import ProofStrip from "../../components/ProofStrip.astro";
+import CtaBand from "../../components/CtaBand.astro";
+import Icon from "../../components/Icon.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
 import { getProducts } from "../../data/products";
 
+/**
+ * Home page, structured as Hero → Proof → What → How → Who → Honesty → CTA.
+ *
+ * The one deliberate departure from a standard trust-and-authority landing page
+ * is the "what we will not claim" section. Convention says never volunteer a
+ * limitation above the fold. But the product's whole differentiator is that it
+ * tells a farmer the truth about a reading, and burying that on page four would
+ * contradict the thing being sold.
+ */
 export function getStaticPaths() {
   return localePaths();
 }
@@ -13,19 +25,27 @@ const t = useTranslations(locale);
 const products = getProducts();
 
 const pillars = [
-  { title: t("home.pillar1.title"), body: t("home.pillar1.body") },
-  { title: t("home.pillar2.title"), body: t("home.pillar2.body") },
-  { title: t("home.pillar3.title"), body: t("home.pillar3.body") },
+  { icon: "scan", title: t("home.pillar1.title"), body: t("home.pillar1.body") },
+  { icon: "sprout", title: t("home.pillar2.title"), body: t("home.pillar2.body") },
+  { icon: "sun", title: t("home.pillar3.title"), body: t("home.pillar3.body") },
+];
+
+const steps = [
+  { title: t("how.step1.title"), body: t("how.step1.body") },
+  { title: t("how.step2.title"), body: t("how.step2.body") },
+  { title: t("how.step3.title"), body: t("how.step3.body") },
+  { title: t("how.step4.title"), body: t("how.step4.body") },
 ];
 
 const audiences = [
-  { title: t("home.who.farmer"), body: t("home.who.farmerBody") },
-  { title: t("home.who.fpo"), body: t("home.who.fpoBody") },
-  { title: t("home.who.kvk"), body: t("home.who.kvkBody") },
+  { icon: "sprout", title: t("home.who.farmer"), body: t("home.who.farmerBody") },
+  { icon: "users", title: t("home.who.fpo"), body: t("home.who.fpoBody") },
+  { icon: "layers", title: t("home.who.kvk"), body: t("home.who.kvkBody") },
 ];
 ---
 
 <Base locale={locale} path="/" title={t("site.name")} description={t("site.description")}>
+  <!-- ── Hero ─────────────────────────────────────────────── -->
   <section class="hero">
     <div class="wrap hero__inner">
       <div class="hero__copy">
@@ -33,7 +53,10 @@ const audiences = [
         <h1>{t("home.hero.title")}</h1>
         <p class="lede">{t("home.hero.lede")}</p>
         <div class="hero__actions">
-          <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.enquire")}</a>
+          <a class="btn btn--primary" href={localePath(locale, "/contact")}>
+            {t("cta.enquire")}
+            <Icon name="arrowRight" size={17} />
+          </a>
           <a class="btn btn--ghost" href={localePath(locale, "/how-it-works")}>{t("nav.howItWorks")}</a>
         </div>
         <p class="notice hero__note">{t("home.hero.note")}</p>
@@ -44,16 +67,23 @@ const audiences = [
     </div>
   </section>
 
-  <section class="section section--alt">
+  <!-- ── Proof ────────────────────────────────────────────── -->
+  <ProofStrip locale={locale} />
+
+  <!-- ── What we make ─────────────────────────────────────── -->
+  <section class="section">
     <div class="wrap">
-      <p class="eyebrow">{t("home.what.eyebrow")}</p>
-      <h2>{t("home.what.title")}</h2>
-      <p class="lede">{t("home.what.body")}</p>
+      <div class="section__head">
+        <p class="eyebrow">{t("home.what.eyebrow")}</p>
+        <h2>{t("home.what.title")}</h2>
+        <p class="lede">{t("home.what.body")}</p>
+      </div>
 
       <div class="grid grid--3 home__pillars">
         {
           pillars.map((p) => (
-            <article class="card">
+            <article class="card card--icon">
+              <span class="card__icon" aria-hidden="true"><Icon name={p.icon} size={22} /></span>
               <h3>{p.title}</h3>
               <p class="small">{p.body}</p>
             </article>
@@ -63,6 +93,36 @@ const audiences = [
     </div>
   </section>
 
+  <!-- ── How it works, surfaced rather than buried ────────── -->
+  <section class="section section--alt">
+    <div class="wrap">
+      <div class="section__head">
+        <h2>{t("home.how.title")}</h2>
+        <p class="lede">{t("home.how.body")}</p>
+      </div>
+
+      <ol class="steps-row">
+        {
+          steps.map((s, i) => (
+            <li>
+              <span class="steps-row__num">{String(i + 1).padStart(2, "0")}</span>
+              <h3>{s.title}</h3>
+              <p>{s.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+
+      <p class="section__more">
+        <a href={localePath(locale, "/how-it-works")}>
+          {t("cta.seeHow")}
+          <Icon name="arrowRight" size={15} />
+        </a>
+      </p>
+    </div>
+  </section>
+
+  <!-- ── Product + the honesty note, side by side ─────────── -->
   <section class="section">
     <div class="wrap">
       <div class="grid grid--2 home__split">
@@ -71,7 +131,7 @@ const audiences = [
           {
             products.map((p) => (
               <article class="card home__product">
-                <p class="eyebrow">{t("common.inDevelopment")}</p>
+                <span class="tag tag--pending">{t("common.inDevelopment")}</span>
                 <h3>{p.name}</h3>
                 <p class="small muted">{t(p.taglineKey as any)}</p>
                 <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
@@ -81,7 +141,8 @@ const audiences = [
             ))
           }
         </div>
-        <div>
+        <div class="home__honesty">
+          <span class="card__icon card__icon--plain" aria-hidden="true"><Icon name="scale" size={22} /></span>
           <h2>{t("home.honesty.title")}</h2>
           <p>{t("home.honesty.body")}</p>
         </div>
@@ -89,13 +150,15 @@ const audiences = [
     </div>
   </section>
 
+  <!-- ── Who it's for ─────────────────────────────────────── -->
   <section class="section section--alt">
     <div class="wrap">
-      <h2>{t("home.who.title")}</h2>
-      <div class="grid grid--3 home__pillars">
+      <div class="section__head"><h2>{t("home.who.title")}</h2></div>
+      <div class="grid grid--3">
         {
           audiences.map((a) => (
-            <article class="card">
+            <article class="card card--icon">
+              <span class="card__icon" aria-hidden="true"><Icon name={a.icon} size={22} /></span>
               <h3>{a.title}</h3>
               <p class="small">{a.body}</p>
             </article>
@@ -105,18 +168,12 @@ const audiences = [
     </div>
   </section>
 
-  <section class="section section--tight">
-    <div class="wrap home__cta">
-      <h2>{t("home.cta.title")}</h2>
-      <p class="lede">{t("home.cta.body")}</p>
-      <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.talk")}</a>
-    </div>
-  </section>
+  <CtaBand locale={locale} />
 </Base>
 
 <style>
   .hero {
-    padding-block: var(--s-16) var(--s-12);
+    padding-block: var(--s-16) var(--s-16);
   }
 
   .hero__inner {
@@ -127,7 +184,7 @@ const audiences = [
 
   @media (min-width: 56rem) {
     .hero__inner {
-      grid-template-columns: 1.1fr 0.9fr;
+      grid-template-columns: 1.05fr 0.95fr;
       gap: var(--s-16);
     }
   }
@@ -150,7 +207,78 @@ const audiences = [
   }
 
   .home__pillars {
-    margin-top: var(--s-8);
+    margin-top: var(--s-4);
+  }
+
+  /* --- horizontal step row: the four-step flow, readable at a glance --- */
+  .steps-row {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--s-8);
+    counter-reset: step;
+  }
+
+  @media (min-width: 40rem) {
+    .steps-row {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .steps-row {
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--s-6);
+    }
+  }
+
+  .steps-row li {
+    margin: 0;
+    max-width: none;
+    padding-top: var(--s-4);
+    border-top: 2px solid var(--hairline);
+  }
+
+  .steps-row__num {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: var(--weight-ui);
+    letter-spacing: var(--tracking-label);
+    /* --sage-dark is only 3.99:1 on --beige-alt, under AA at this size. */
+    color: var(--link);
+    margin-bottom: var(--s-3);
+  }
+
+  .steps-row h3 {
+    font-size: 1.02rem;
+    margin-bottom: var(--s-2);
+  }
+
+  .steps-row p {
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+    margin-bottom: 0;
+  }
+
+  .section__more {
+    margin-top: var(--s-12);
+    margin-bottom: 0;
+  }
+
+  .section__more a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: 34px;
+    font-size: var(--step-small);
+    text-decoration: none;
+    border-bottom: 1px solid var(--hairline);
+    padding-bottom: 2px;
+  }
+
+  .section__more a:hover {
+    border-bottom-color: var(--link-hover);
   }
 
   .home__split {
@@ -162,14 +290,17 @@ const audiences = [
     margin-top: var(--s-4);
   }
 
-  .home__cta {
-    text-align: center;
-    border-top: 1px solid var(--hairline);
-    padding-top: var(--s-12);
+  .home__product h3 {
+    margin-block: var(--s-3) var(--s-1);
+    font-size: 1.15rem;
   }
 
-  .home__cta p {
-    margin-inline: auto;
-    margin-bottom: var(--s-8);
+  .home__honesty {
+    border-left: 2px solid var(--clay);
+    padding-left: var(--s-6);
+  }
+
+  .home__honesty h2 {
+    margin-block: var(--s-4) var(--s-3);
   }
 </style>

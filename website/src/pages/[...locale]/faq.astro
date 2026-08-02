@@ -1,0 +1,142 @@
+---
+import Base from "../../layouts/Base.astro";
+import CtaBand from "../../components/CtaBand.astro";
+import Icon from "../../components/Icon.astro";
+import { localeFrom, localePaths, useTranslations } from "../../i18n";
+import { company } from "../../data/company";
+
+/**
+ * FAQ.
+ *
+ * Two reasons this page earns its place on a pre-launch site. First, the
+ * questions people actually have ("can I buy one?", "how accurate is it?") are
+ * exactly the ones the rest of the site answers obliquely, and a straight answer
+ * builds more trust than a brochure. Second, FAQPage structured data is one of
+ * the few schema types that meaningfully helps a small site get found.
+ *
+ * Uses <details>/<summary> — native disclosure, keyboard accessible, and zero
+ * JavaScript. The first item is open so the page never looks like a wall of
+ * closed bars.
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+
+const qa = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
+  q: t(`faq.q${n}` as any),
+  a: t(`faq.a${n}` as any),
+}));
+
+// FAQPage schema — answers must match the visible text exactly, or it is
+// misrepresentation to the search engine as well as to the reader.
+const schema = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  inLanguage: locale === "hi" ? "hi-IN" : "en-IN",
+  mainEntity: qa.map(({ q, a }) => ({
+    "@type": "Question",
+    name: q,
+    acceptedAnswer: { "@type": "Answer", text: a },
+  })),
+};
+---
+
+<Base locale={locale} path="/faq" title={t("faq.title")} description={t("faq.lede")} schema={schema}>
+  <section class="section">
+    <div class="wrap">
+      <div class="section__head">
+        <h1>{t("faq.title")}</h1>
+        <p class="lede">{t("faq.lede")}</p>
+      </div>
+
+      <div class="faq">
+        {
+          qa.map((item, i) => (
+            <details class="faq__item" open={i === 0}>
+              <summary>
+                <span>{item.q}</span>
+                <span class="faq__chev" aria-hidden="true"><Icon name="chevron" size={18} /></span>
+              </summary>
+              <p>{item.a}</p>
+            </details>
+          ))
+        }
+      </div>
+
+      <p class="faq__more">
+        {t("faq.more")}{" "}
+        <a href={`mailto:${company.email}`}>{company.email}</a>
+      </p>
+    </div>
+  </section>
+
+  <CtaBand locale={locale} />
+</Base>
+
+<style>
+  .faq {
+    max-width: 62rem;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .faq__item {
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .faq__item summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-6);
+    /* Comfortably tappable, and the whole row is the target — not just the text. */
+    min-height: 60px;
+    padding-block: var(--s-4);
+    cursor: pointer;
+    font-size: clamp(1rem, 0.97rem + 0.3vw, 1.12rem);
+    list-style: none;
+  }
+
+  /* Remove the native disclosure triangle in both engines; the chevron replaces it. */
+  .faq__item summary::-webkit-details-marker { display: none; }
+  .faq__item summary::marker { content: ""; }
+
+  .faq__item summary:hover {
+    color: var(--link);
+  }
+
+  .faq__item summary:focus-visible {
+    outline: 2px solid var(--sage-dark);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  .faq__chev {
+    color: var(--ink-muted);
+    transform: rotate(90deg);
+    transition: transform 0.18s ease;
+  }
+
+  .faq__item[open] .faq__chev {
+    transform: rotate(-90deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .faq__chev { transition: none; }
+  }
+
+  .faq__item p {
+    margin: 0 0 var(--s-6);
+    padding-right: var(--s-8);
+    color: var(--ink-muted);
+    max-width: var(--measure);
+  }
+
+  .faq__more {
+    margin-top: var(--s-8);
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+  }
+</style>

@@ -1,0 +1,108 @@
+{
+  "$comment": [
+    "O01 / D10 — canonical metric definitions.",
+    "",
+    "Written BEFORE there is data, on purpose. The expensive failure in company",
+    "analytics is not a missing dashboard, it is three systems each computing",
+    "'customers' a different way and nobody noticing until two numbers disagree",
+    "in a board pack. Defining them once, here, costs nothing today.",
+    "",
+    "Each metric names the system of record. When D01/D03 land, the definition",
+    "moves to SQL unchanged — only `source` changes.",
+    "",
+    "`caveat` is not decoration. A metric that is currently untrustworthy must",
+    "say so wherever it is displayed."
+  ],
+  "version": 1,
+  "updated": "2026-08-01",
+
+  "metrics": {
+    "growers_registered": {
+      "definition": "Distinct grower accounts that have completed sign-up.",
+      "source": "portal.users",
+      "excludes": "Staff accounts, guest/local-only app profiles that never registered.",
+      "unit": "count"
+    },
+    "growers_active_30d": {
+      "definition": "Growers with at least one scan synced in the last 30 days.",
+      "source": "portal.scans grouped by userId",
+      "caveat": "The app works fully offline, so a grower can be active in the field and invisible here. This under-counts real usage and must never be presented as 'users'.",
+      "unit": "count"
+    },
+    "scans_total": {
+      "definition": "Soil scans synced to the portal.",
+      "source": "portal.scans",
+      "caveat": "Synced only. See growers_active_30d.",
+      "unit": "count"
+    },
+    "outcomes_reported": {
+      "definition": "Harvest outcomes reported by growers.",
+      "source": "portal.outcomes",
+      "why": "The input to O04. Until this is in the hundreds, no yield-effect claim is supportable.",
+      "unit": "count"
+    },
+    "advice_effect_reportable": {
+      "definition": "Whether any crop has enough outcome data to state a yield effect with a confidence interval.",
+      "source": "portal outcomes model — adviceEffect.reportable",
+      "caveat": "Observational and self-selected even when true. An association, not proof of causation.",
+      "unit": "boolean"
+    },
+    "units_manufactured": {
+      "definition": "Serials imported from end-of-line test.",
+      "source": "sales-portal.serial_unit",
+      "unit": "count"
+    },
+    "units_in_stock": {
+      "definition": "Serials with status = in_stock.",
+      "source": "sales-portal.serial_unit",
+      "unit": "count"
+    },
+    "units_delivered": {
+      "definition": "Serials that reached a customer (status delivered).",
+      "source": "sales-portal.serial_unit",
+      "unit": "count"
+    },
+    "revenue_invoiced": {
+      "definition": "Sum of total_paise on non-void tax invoices, current financial year.",
+      "source": "sales-portal.invoice",
+      "excludes": "Void invoices. Proformas (not issued as tax invoices).",
+      "caveat": "Invoiced, not collected. See revenue_collected.",
+      "unit": "paise"
+    },
+    "revenue_collected": {
+      "definition": "Sum of payments recorded against non-void invoices.",
+      "source": "sales-portal.payment",
+      "unit": "paise"
+    },
+    "receivables_outstanding": {
+      "definition": "revenue_invoiced minus revenue_collected, for invoices not fully paid.",
+      "source": "sales-portal invoice + payment",
+      "unit": "paise"
+    },
+    "customers_total": {
+      "definition": "Customer records in the sales portal.",
+      "source": "sales-portal.customer",
+      "caveat": "A customer record is not a sale. Cross-check against units_delivered.",
+      "unit": "count"
+    },
+    "headcount_active": {
+      "definition": "Employees with status = active.",
+      "source": "hr-portal.employees",
+      "unit": "count"
+    },
+    "gross_margin_per_unit": {
+      "definition": "Average selling price minus landed unit cost.",
+      "source": "sales-portal.invoice_line + manufacturing cost (M01)",
+      "blocked_by": ["M01"],
+      "caveat": "NOT COMPUTABLE — there is no bill-of-materials or landed cost yet. Any margin figure before M01 is invented.",
+      "unit": "paise"
+    },
+    "lead_conversion_rate": {
+      "definition": "Leads that became a paid invoice, divided by leads created.",
+      "source": "sales-portal CRM (I22)",
+      "blocked_by": ["I22", "K05"],
+      "caveat": "NOT COMPUTABLE — there is no CRM and the website enquiry form is not live.",
+      "unit": "ratio"
+    }
+  }
+}

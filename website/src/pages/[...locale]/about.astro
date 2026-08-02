@@ -1,6 +1,7 @@
 ---
+import CtaBand from "../../components/CtaBand.astro";
 import Base from "../../layouts/Base.astro";
-import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
+import { localeFrom, localePaths, useTranslations } from "../../i18n";
 
 export function getStaticPaths() {
   return localePaths();
@@ -46,12 +47,7 @@ const principles = [
       </div>
     </div>
   </section>
-
-  <section class="section section--tight">
-    <div class="wrap">
-      <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.talk")}</a>
-    </div>
-  </section>
+  <CtaBand locale={locale} />
 </Base>
 
 <style>

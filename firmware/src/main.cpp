@@ -14,6 +14,7 @@
 #include "Ota.h"
 #include "BleProvisioning.h"
 #include "EventLog.h"
+#include "Factory.h"
 #include "esp_system.h"
 
 namespace {
@@ -65,6 +66,17 @@ namespace {
         Optic::setCalTemp(gLastTempC);
         ApiServer::wsCalDone(op, type, ok);
         setStatus(ok ? UiState::Ready : UiState::Fault);
+    }
+
+    void runFactoryTest(const ApiServer::Command& c) {
+        // Drives LEDs + the SPI ADC, so it must run here on the main task —
+        // never in an async HTTP handler. The jig polls /api/factory/report.
+        setStatus(UiState::Working);
+        Factory::Report r = Factory::runSelfTest(
+            c.goldenTile ? Factory::TestMode::GoldenTile : Factory::TestMode::Basic);
+        Serial.printf("EOL %s (%d/%d channels)\n", r.pass ? "PASS" : "FAIL", r.passedChannels, CHANNEL_COUNT);
+        if (!r.pass) Serial.println(r.failures);
+        setStatus(r.pass ? UiState::Ready : UiState::Fault);
     }
 
     void runScan(const ApiServer::Command& c) {
@@ -122,6 +134,7 @@ void setup() {
 
     // Diagnostics ring (survives resets) — record the boot + why we reset.
     EventLog::begin();
+    Factory::begin();
     EventLog::logf(EventLog::Level::Info, "boot", "fw %s reset=%d", FW_VERSION, (int)esp_reset_reason());
 
     status.begin();
@@ -132,14 +145,17 @@ void setup() {
 
     Sensors::begin();
     Optic::begin();
-    ApiServer::begin(Sensors::serialNumber(), Sensors::apSsid(), Sensors::apPassphrase());
+    // E10: prefer the serial written at end-of-line test; fall back to the
+    // MAC-derived provisional one on an unprovisioned board.
+    ApiServer::begin(Factory::effectiveSerial(), Sensors::apSsid(), Sensors::apPassphrase());
 
     Serial.print("PHYTOSPEX up. AP SSID: ");
     Serial.println(Sensors::apSsid());
     Serial.print("AP password: ");
     Serial.println(Sensors::apPassphrase());
     Serial.print("Serial: ");
-    Serial.println(Sensors::serialNumber());
+    Serial.println(Factory::effectiveSerial());
+    Serial.printf("Provisioned: %s\n", Factory::isProvisioned() ? "yes" : "NO (provisional serial)");
     // WiFi-join QR payload — the end-of-line tool renders this onto the unit's label.
     Serial.printf("WiFi QR: WIFI:T:WPA;S:%s;P:%s;;\n",
                   Sensors::apSsid().c_str(), Sensors::apPassphrase().c_str());
@@ -149,7 +165,7 @@ void setup() {
     {
         JsonDocument id;
         id["apiVersion"] = API_VERSION;
-        id["serial"] = Sensors::serialNumber();
+        id["serial"] = Factory::effectiveSerial();
         id["model"] = DEVICE_MODEL;
         id["hwRev"] = HW_REV;
         id["fw"] = FW_VERSION;
@@ -211,6 +227,9 @@ void loop() {
                 break;
             case ApiServer::Cmd::Scan:
                 runScan(cmd);
+                break;
+            case ApiServer::Cmd::FactoryTest:
+                runFactoryTest(cmd);
                 break;
             default:
                 break;

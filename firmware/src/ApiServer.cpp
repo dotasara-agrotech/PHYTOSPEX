@@ -4,6 +4,7 @@
 #include "EventLog.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
+#include "Factory.h"
 #include <ArduinoJson.h>
 
 namespace {
@@ -241,6 +242,110 @@ namespace {
         sendJson(req, 202, doc);
     }
 
+    // ---- E08/E10 factory endpoints ----
+    //
+    // Gated by a token derived from the factory salt + this chip's MAC, so they
+    // are inert in the field even though the routes exist. See Factory.h.
+    //
+    // THREADING: the self-test drives LEDs and the SPI ADC, so it goes through
+    // the command queue like a scan — the handler only enqueues. Provisioning is
+    // a small NVS write with no bus contention and ESP-IDF's NVS is thread-safe,
+    // so it runs inline in order to return a meaningful error to the jig.
+    bool factoryAuthed(AsyncWebServerRequest* req) {
+        String tok;
+        if (req->hasHeader("X-Factory-Token")) tok = req->header("X-Factory-Token");
+        else if (req->hasParam("token")) tok = req->getParam("token")->value();
+        if (Factory::authorize(tok)) return true;
+        sendError(req, 403, "forbidden", "Factory token missing or wrong.");
+        return false;
+    }
+
+    void handleFactoryStatus(AsyncWebServerRequest* req) {
+        if (!factoryAuthed(req)) return;
+        JsonDocument doc;
+        doc["apiVersion"] = API_VERSION;
+        doc["provisioned"] = Factory::isProvisioned();
+        doc["serial"] = Factory::effectiveSerial();
+        doc["assignedSerial"] = Factory::assignedSerial();
+        doc["batch"] = Factory::batch();
+        doc["provisionedAt"] = Factory::provisionedAt();
+        doc["hwRev"] = HW_REV;
+        doc["fw"] = FW_VERSION;
+        doc["hasReport"] = Factory::hasReport();
+        if (Factory::hasReport()) doc["lastPass"] = Factory::lastReport().pass;
+        sendJson(req, 200, doc);
+    }
+
+    void handleFactoryReport(AsyncWebServerRequest* req) {
+        if (!factoryAuthed(req)) return;
+        if (!Factory::hasReport()) { sendError(req, 404, "no_report", "No self-test has been run on this unit."); return; }
+        req->send(200, "application/json", Factory::reportJson(Factory::lastReport()));
+    }
+
+    void handleFactoryTestBody(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+        if (!accumulate(data, len, index, total)) return;
+        if (!factoryAuthed(req)) return;
+        if (gBusy || Ota::inProgress()) { sendError(req, 409, "busy", "A scan, calibration or update is in progress"); return; }
+
+        JsonDocument body;
+        if (gBodyBuf.length() && deserializeJson(body, gBodyBuf)) { sendError(req, 400, "bad_request", "Invalid JSON"); return; }
+        const char* mode = body["mode"] | "basic";
+
+        ApiServer::Command c;
+        c.cmd = ApiServer::Cmd::FactoryTest;
+        c.goldenTile = (strcmp(mode, "golden_tile") == 0);
+        c.op = String("eol-") + (uint32_t)(millis() % 100000);
+        queueCommand(c);
+
+        JsonDocument doc;
+        doc["apiVersion"] = API_VERSION;
+        doc["accepted"] = true;
+        doc["mode"] = mode;
+        doc["op"] = c.op;
+        doc["poll"] = "/api/factory/report";
+        sendJson(req, 202, doc);
+    }
+
+    void handleFactoryProvisionBody(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+        if (!accumulate(data, len, index, total)) return;
+        if (!factoryAuthed(req)) return;
+
+        JsonDocument body;
+        if (deserializeJson(body, gBodyBuf)) { sendError(req, 400, "bad_request", "Invalid JSON"); return; }
+        String serial = String((const char*)(body["serial"] | ""));
+        String batch  = String((const char*)(body["batch"] | ""));
+        String date   = String((const char*)(body["date"] | ""));
+        if (!serial.length()) { sendError(req, 400, "bad_request", "serial is required"); return; }
+
+        String err;
+        if (!Factory::provision(serial, batch, date, err)) {
+            JsonDocument doc;
+            doc["apiVersion"] = API_VERSION;
+            doc["error"] = "provision_refused";
+            doc["message"] = err;
+            sendJson(req, 409, doc);
+            return;
+        }
+        JsonDocument doc;
+        doc["apiVersion"] = API_VERSION;
+        doc["ok"] = true;
+        doc["serial"] = Factory::assignedSerial();
+        doc["batch"] = Factory::batch();
+        doc["note"] = "Identity written to NVS. Reboot for it to appear in /api/info.";
+        sendJson(req, 200, doc);
+    }
+
+    void handleFactoryResetBody(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+        if (!accumulate(data, len, index, total)) return;
+        if (!factoryAuthed(req)) return;
+        Factory::factoryReset();
+        JsonDocument doc;
+        doc["apiVersion"] = API_VERSION;
+        doc["ok"] = true;
+        doc["note"] = "Identity cleared. This is audited in the event log.";
+        sendJson(req, 200, doc);
+    }
+
     void handleEvents(AsyncWebServerRequest* req) {
         // EventLog serializes its own JSON (it copies the ring under a lock first).
         req->send(200, "application/json", EventLog::toJson());
@@ -327,6 +432,13 @@ void begin(const String& serial, const String& ssid, const String& passphrase) {
     server.on("/api/events", HTTP_GET, handleEvents);
     server.on("/api/ota/status", HTTP_GET, handleOtaStatus);
     server.on("/api/ota", HTTP_POST, [](AsyncWebServerRequest*) {}, NULL, handleOtaBody);
+
+    // E08/E10 — factory jig only; every one of these is token-gated.
+    server.on("/api/factory/status", HTTP_GET, handleFactoryStatus);
+    server.on("/api/factory/report", HTTP_GET, handleFactoryReport);
+    server.on("/api/factory/selftest", HTTP_POST, [](AsyncWebServerRequest*) {}, NULL, handleFactoryTestBody);
+    server.on("/api/factory/provision", HTTP_POST, [](AsyncWebServerRequest*) {}, NULL, handleFactoryProvisionBody);
+    server.on("/api/factory/reset", HTTP_POST, [](AsyncWebServerRequest*) {}, NULL, handleFactoryResetBody);
 
     server.onNotFound([](AsyncWebServerRequest* req) {
         sendError(req, 404, "not_found", "Unknown endpoint");

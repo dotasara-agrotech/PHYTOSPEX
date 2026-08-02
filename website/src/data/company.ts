@@ -14,10 +14,10 @@ export const company = {
   domain: "dotasaraagrotech.in",
   siteUrl: "https://www.dotasaraagrotech.in",
 
-  /** ⚠ Confirm this mailbox exists and is monitored before launch (phase B14 —
+  /** ⚠ Confirm these mailboxes exist and are monitored before launch (phase B14 —
    *  SPF/DKIM/DMARC — should land at the same time). */
-  email: "hello@dotasaraagrotech.in",
-  privacyEmail: "privacy@dotasaraagrotech.in",
+  email: "support@dotasaraagrotech.in",
+  privacyEmail: "support@dotasaraagrotech.in",
 
   /** Not yet incorporated — see A01. Rendered only when non-null. */
   cin: null as string | null,

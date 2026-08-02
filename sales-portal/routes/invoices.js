@@ -1,0 +1,243 @@
+// I08 ★★ — GST tax invoice. The revenue gate.
+//
+// FOUR PROPERTIES THIS FILE EXISTS TO GUARANTEE
+//
+// 1. GAPLESS NUMBERING. The number is allocated by lib/numbering.js inside the
+//    SAME transaction that inserts the invoice. A failed insert rolls the
+//    counter back, so a crash cannot burn a number and leave a hole — which GST
+//    rule 46 does not allow.
+//
+// 2. IMMUTABILITY. Once issued, an invoice is never edited. There is no PATCH
+//    route here, on purpose. Wrong invoice → credit note (I10). This is the
+//    difference between a books-of-account system and a CRUD app.
+//
+// 3. SNAPSHOTTING. Seller identity, buyer identity, HSN, GST rate and unit price
+//    are COPIED onto the invoice and its lines at issue time. Re-pricing a
+//    product tomorrow, or correcting a customer's address, must not silently
+//    restate an invoice already filed in a GST return.
+//
+// 4. PLACE OF SUPPLY DECIDES THE TAX SPLIT. Buyer state == seller state →
+//    CGST+SGST; otherwise IGST. Computed from stored state codes, never from
+//    anything the client sends.
+const { all, get, run, tx, getSetting } = require("../lib/db");
+const { uid, nowIso, requireAuth } = require("../lib/auth");
+const rbac = require("../lib/rbac");
+const audit = require("../lib/audit");
+const { json, fail } = require("../lib/http");
+const money = require("../lib/money");
+const { nextNumber, peek } = require("../lib/numbering");
+
+const clean = (s) => String(s ?? "").trim();
+
+function loadSeller() {
+  const s = getSetting("company", null);
+  if (!s || !s.gstin || !s.stateCode)
+    throw Object.assign(
+      new Error("Company GSTIN and state are not configured. Set them before issuing an invoice (phase A02)."),
+      { status: 409 },
+    );
+  return s;
+}
+
+/** Assemble a full invoice with its lines, payments and serials. */
+function hydrate(inv) {
+  if (!inv) return null;
+  const lines = all("SELECT * FROM invoice_line WHERE invoice_id = ?", inv.id).map((l) => ({
+    ...l,
+    serials: l.serial_ids_json ? JSON.parse(l.serial_ids_json) : [],
+  }));
+  const payments = all("SELECT * FROM payment WHERE invoice_id = ? ORDER BY date", inv.id);
+  const paid = payments.reduce((s, p) => s + p.amount_paise, 0);
+  return {
+    ...inv,
+    intra_state: !!inv.intra_state,
+    seller: inv.seller_json ? JSON.parse(inv.seller_json) : null,
+    buyer: inv.buyer_json ? JSON.parse(inv.buyer_json) : null,
+    lines,
+    payments,
+    paidPaise: paid,
+    balancePaise: inv.total_paise - paid,
+    totalInr: money.toRupees(inv.total_paise),
+  };
+}
+
+function register(router) {
+  router.get("/api/v1/invoices", requireAuth, rbac.require("invoice:read"), (req, res) => {
+    const rows = all(`SELECT i.*, c.legal_name AS customer_name
+                      FROM invoice i LEFT JOIN customer c ON c.id = i.customer_id
+                      ORDER BY i.date DESC, i.number DESC`);
+    const filtered = req.query.status ? rows.filter((r) => r.status === req.query.status) : rows;
+    json(res, 200, {
+      invoices: filtered,
+      count: filtered.length,
+      nextNumber: peek("invoice"),
+    });
+  });
+
+  router.get("/api/v1/invoices/:id", requireAuth, rbac.require("invoice:read"), (req, res) => {
+    const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+    if (!inv) return fail(res, 404, "not_found", "No such invoice.");
+    json(res, 200, { invoice: hydrate(inv) });
+  });
+
+  // --- issue a tax invoice ---
+  router.post("/api/v1/invoices", requireAuth, rbac.require("invoice:issue"), (req, res) => {
+    const b = req.body || {};
+    const seller = loadSeller();
+
+    const customer = get("SELECT * FROM customer WHERE id = ?", clean(b.customerId));
+    if (!customer) return fail(res, 400, "invalid", "customerId does not match a customer.");
+
+    const inputLines = Array.isArray(b.lines) ? b.lines : null;
+    if (!inputLines || !inputLines.length)
+      return fail(res, 400, "invalid", "At least one line is required.");
+
+    // Place of supply: explicit override (e.g. ship-to differs), else the
+    // customer's registered state. Never taken from the client without checking.
+    const placeOfSupply = clean(b.placeOfSupplyState) || customer.state_code;
+    const intraState = placeOfSupply === seller.stateCode;
+
+    // Resolve every line against the catalogue and SNAPSHOT its tax attributes.
+    const resolved = [];
+    for (const l of inputLines) {
+      const product = get("SELECT * FROM product WHERE id = ? OR sku = ?", clean(l.productId), clean(l.productId));
+      if (!product) return fail(res, 400, "invalid", `Unknown product on a line: ${l.productId}`);
+      const qty = Number(l.qty);
+      if (!Number.isFinite(qty) || qty <= 0)
+        return fail(res, 400, "invalid", `qty must be positive for ${product.sku}.`);
+
+      const unit = l.unitPricePaise != null ? Math.round(Number(l.unitPricePaise))
+        : l.unitPriceInr != null ? money.paise(l.unitPriceInr)
+        : product.price_paise;
+      const discount = l.discountPaise != null ? Math.round(Number(l.discountPaise))
+        : l.discountInr != null ? money.paise(l.discountInr) : 0;
+      if (discount < 0) return fail(res, 400, "invalid", "discount cannot be negative.");
+      if (discount > qty * unit)
+        return fail(res, 400, "invalid", `Discount exceeds the line value for ${product.sku}.`);
+
+      // Serials: must exist, belong to this product, and be sellable.
+      const serialNos = Array.isArray(l.serials) ? l.serials.map(clean).filter(Boolean) : [];
+      const serialRows = [];
+      for (const sn of serialNos) {
+        const s = get("SELECT * FROM serial_unit WHERE serial_no = ?", sn);
+        if (!s) return fail(res, 400, "invalid", `Unknown serial ${sn}.`);
+        if (s.product_id !== product.id)
+          return fail(res, 400, "invalid", `Serial ${sn} is not a ${product.sku}.`);
+        if (!["in_stock", "allocated"].includes(s.status))
+          return fail(res, 409, "serial_unavailable", `Serial ${sn} is ${s.status} and cannot be sold.`);
+        if (s.invoice_id) return fail(res, 409, "serial_invoiced", `Serial ${sn} is already on an invoice.`);
+        serialRows.push(s);
+      }
+      if (serialNos.length && serialNos.length !== qty)
+        return fail(res, 400, "invalid",
+          `${product.sku}: ${serialNos.length} serial(s) given for qty ${qty} — they must match.`);
+
+      resolved.push({
+        product, qty,
+        unitPricePaise: unit, discountPaise: discount,
+        gstRatePct: product.gst_rate_pct, // snapshot
+        hsn: product.hsn_sac,             // snapshot
+        description: clean(l.description) || product.name,
+        serialRows,
+      });
+    }
+
+    const computed = money.computeInvoice(
+      resolved.map((r) => ({
+        qty: r.qty, unitPricePaise: r.unitPricePaise,
+        discountPaise: r.discountPaise, gstRatePct: r.gstRatePct,
+      })),
+      { intraState },
+    );
+
+    const date = clean(b.date) || new Date().toISOString().slice(0, 10);
+
+    // Everything below is one transaction: number, invoice, lines, serials.
+    const created = tx(() => {
+      const { number, fy } = nextNumber("invoice", new Date(date));
+      const invId = uid();
+
+      run(`INSERT INTO invoice(id, number, fy, type, date, customer_id, place_of_supply_state, intra_state,
+             seller_json, buyer_json, taxable_paise, cgst_paise, sgst_paise, igst_paise,
+             round_off_paise, total_paise, amount_words, status, reverse_charge, notes, orig_invoice_id, created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        invId, number, fy, "tax_invoice", date, customer.id, placeOfSupply, intraState ? 1 : 0,
+        JSON.stringify(seller),
+        JSON.stringify({
+          legalName: customer.legal_name, gstin: customer.gstin, stateCode: customer.state_code,
+          billAddress: customer.bill_address, shipAddress: customer.ship_address,
+          email: customer.email, phone: customer.phone,
+        }),
+        computed.taxablePaise, computed.cgstPaise, computed.sgstPaise, computed.igstPaise,
+        computed.roundOffPaise, computed.totalPaise, computed.amountWords,
+        "unpaid", 0, clean(b.notes) || null, null, nowIso());
+
+      resolved.forEach((r, i) => {
+        const c = computed.lines[i];
+        const lineId = uid();
+        run(`INSERT INTO invoice_line(id, invoice_id, product_id, description, hsn_sac, qty,
+               unit_price_paise, discount_paise, taxable_paise, gst_rate_pct,
+               cgst_paise, sgst_paise, igst_paise, serial_ids_json)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          lineId, invId, r.product.id, r.description, r.hsn, r.qty,
+          r.unitPricePaise, r.discountPaise, c.taxablePaise, r.gstRatePct,
+          c.cgstPaise, c.sgstPaise, c.igstPaise,
+          r.serialRows.length ? JSON.stringify(r.serialRows.map((s) => s.serial_no)) : null);
+
+        // Bind serials to the invoice and start the warranty clock (I12 moves
+        // them on to dispatched/delivered).
+        for (const s of r.serialRows) {
+          const months = r.product.warranty_months || 0;
+          const start = date;
+          const end = new Date(date);
+          end.setMonth(end.getMonth() + months);
+          run(`UPDATE serial_unit SET status='allocated', customer_id=?, invoice_id=?, warranty_start=?, warranty_end=? WHERE id=?`,
+            customer.id, invId, start, end.toISOString().slice(0, 10), s.id);
+        }
+      });
+
+      return { id: invId, number };
+    });
+
+    audit.record(req, {
+      action: "invoice.issued", subjectType: "invoice", subjectId: created.id,
+      meta: {
+        number: created.number, customer: customer.legal_name,
+        totalPaise: computed.totalPaise, intraState,
+        placeOfSupply, lines: resolved.length,
+      },
+    });
+
+    json(res, 201, { invoice: hydrate(get("SELECT * FROM invoice WHERE id = ?", created.id)) });
+  });
+
+  // --- void (owner only) ---
+  // A void does NOT delete the invoice or free its number: the document must
+  // remain in the series for the auditor to see.
+  router.post("/api/v1/invoices/:id/void", requireAuth, rbac.require("invoice:void"), (req, res) => {
+    const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+    if (!inv) return fail(res, 404, "not_found", "No such invoice.");
+    if (inv.status === "void") return fail(res, 409, "already_void", "This invoice is already void.");
+
+    const paid = all("SELECT * FROM payment WHERE invoice_id = ?", inv.id)
+      .reduce((s, p) => s + p.amount_paise, 0);
+    if (paid > 0) {
+      audit.denied(req, "invoice.void_blocked", { number: inv.number, paidPaise: paid });
+      return fail(res, 409, "has_payments",
+        "This invoice has payments recorded against it. Raise a credit note instead of voiding it.");
+    }
+    const reason = clean((req.body || {}).reason);
+    if (!reason) return fail(res, 400, "invalid", "A reason is required to void an invoice.");
+
+    tx(() => {
+      run("UPDATE invoice SET status='void', notes = ? WHERE id = ?",
+        `${inv.notes ? inv.notes + " | " : ""}VOID: ${reason}`, inv.id);
+      // Release its serials back to stock.
+      run("UPDATE serial_unit SET status='in_stock', customer_id=NULL, invoice_id=NULL, warranty_start=NULL, warranty_end=NULL WHERE invoice_id = ?", inv.id);
+    });
+    audit.record(req, { action: "invoice.voided", subjectType: "invoice", subjectId: inv.id, meta: { number: inv.number, reason } });
+    json(res, 200, { invoice: hydrate(get("SELECT * FROM invoice WHERE id = ?", inv.id)) });
+  });
+}
+
+module.exports = { register, hydrate, loadSeller };

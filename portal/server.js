@@ -459,17 +459,24 @@ function onListen(scheme) {
   fleet.scheduleTraining(); // train once now (+ optional interval), then on every ingest
 }
 
-if (useTls) {
-  const https = require("https");
-  const options = { key: fs.readFileSync(process.env.TLS_KEY), cert: fs.readFileSync(process.env.TLS_CERT) };
-  https.createServer(options, app).listen(PORT, () => onListen("https"));
-  // Optional plain-HTTP → HTTPS redirect helper on a second port.
-  const rport = Number(process.env.HTTP_REDIRECT_PORT || 0);
-  if (rport) require("http").createServer((req, res) => {
-    const host = (req.headers.host || `localhost:${PORT}`).split(":")[0];
-    res.writeHead(301, { Location: `https://${host}:${PORT}${req.url}` });
-    res.end();
-  }).listen(rport, () => console.log(`  ↳ HTTP→HTTPS redirect on :${rport}`));
-} else {
-  app.listen(PORT, () => onListen("http"));
+// Only bind a port when run directly (`node server.js`). Requiring this file as
+// a module — which test/smoke.js does — must NOT start a listener or a training
+// timer. Same pattern the sales and HR portals use.
+if (require.main === module) {
+  if (useTls) {
+    const https = require("https");
+    const options = { key: fs.readFileSync(process.env.TLS_KEY), cert: fs.readFileSync(process.env.TLS_CERT) };
+    https.createServer(options, app).listen(PORT, () => onListen("https"));
+    // Optional plain-HTTP → HTTPS redirect helper on a second port.
+    const rport = Number(process.env.HTTP_REDIRECT_PORT || 0);
+    if (rport) require("http").createServer((req, res) => {
+      const host = (req.headers.host || `localhost:${PORT}`).split(":")[0];
+      res.writeHead(301, { Location: `https://${host}:${PORT}${req.url}` });
+      res.end();
+    }).listen(rport, () => console.log(`  ↳ HTTP→HTTPS redirect on :${rport}`));
+  } else {
+    app.listen(PORT, () => onListen("http"));
+  }
 }
+
+module.exports = { app };

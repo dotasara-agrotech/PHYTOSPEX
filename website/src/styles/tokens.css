@@ -36,7 +36,10 @@
 
   /* Link colours, derived from sage/clay but darkened to clear AA as text.
      --sage itself stays decorative (glyph, chart line, borders). */
-  --link: #5c694e; /* 5.02 on beige, 4.51 on beige-alt */
+  /* Measured, not estimated: 5.14 on beige, 4.62 on beige-alt, 5.65 on cream.
+     An earlier value (#5c694e) computed as 4.51 on beige-alt but renders at
+     4.479 — under AA. Darkened until every surface clears 4.5 with margin. */
+  --link: #5a674c;
   --link-hover: #885938; /* clay-derived, 5.05 / 4.53 */
 
   /* --- Status --- */

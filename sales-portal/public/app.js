@@ -1,0 +1,342 @@
+/* Sales portal UI — vanilla, CSP-safe (script-src 'self'), no build step.
+ * The UI hides what a role cannot do; the server enforces it again (lib/rbac.js).
+ */
+const $ = (id) => document.getElementById(id);
+const el = (t, p = {}, k = []) => {
+  const n = Object.assign(document.createElement(t), p);
+  (Array.isArray(k) ? k : [k]).forEach((c) => c != null && n.append(c));
+  return n;
+};
+const inr = (paise) => "₹" + (Number(paise || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+let TOKEN = sessionStorage.getItem("sales_token") || null;
+let ME = null, PERMS = [];
+const can = (p) => PERMS.includes(p);
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { "content-type": "application/json", ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let j = null;
+  try { j = await res.json(); } catch { /* non-JSON */ }
+  if (res.status === 401 && ME) { signOut(); throw new Error("Session ended."); }
+  if (!res.ok) throw Object.assign(new Error((j && j.message) || `HTTP ${res.status}`), { body: j });
+  return j;
+}
+
+const err = (target, e) => {
+  const box = el("div", { className: "notice bad", textContent: e.message });
+  target.innerHTML = ""; target.append(box);
+};
+
+// ───────────────────────── sign in
+$("doLogin").onclick = async () => {
+  try {
+    const r = await api("POST", "/api/v1/staff/login", { email: $("email").value.trim(), password: $("password").value });
+    TOKEN = r.token; sessionStorage.setItem("sales_token", TOKEN);
+    await start();
+  } catch (e) { err($("loginMsg"), e); }
+};
+function signOut() {
+  TOKEN = null; ME = null; PERMS = [];
+  sessionStorage.removeItem("sales_token");
+  $("appView").classList.add("hidden"); $("loginView").classList.remove("hidden");
+  $("signout").classList.add("hidden"); $("who").textContent = "";
+}
+$("signout").onclick = async () => { try { await api("POST", "/api/v1/staff/logout"); } catch {} signOut(); };
+
+async function start() {
+  const me = await api("GET", "/api/v1/staff/me");
+  ME = me.staff; PERMS = me.permissions;
+  $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
+  $("signout").classList.remove("hidden");
+  $("who").textContent = `${ME.email} · ${ME.role}`;
+  buildTabs();
+}
+
+// ───────────────────────── tabs
+const TABS = [
+  { label: "Overview", show: () => true, render: renderOverview },
+  { label: "Invoices", show: () => can("invoice:read"), render: renderInvoices },
+  { label: "Customers", show: () => can("customer:read"), render: renderCustomers },
+  { label: "Products", show: () => can("product:read"), render: renderProducts },
+  { label: "Inventory", show: () => can("serial:read"), render: renderSerials },
+  { label: "Audit", show: () => can("audit:read"), render: renderAudit },
+];
+function buildTabs() {
+  const nav = $("tabs"); nav.innerHTML = "";
+  const active = TABS.filter((t) => t.show());
+  active.forEach((t, i) => {
+    const b = el("button", { type: "button", textContent: t.label });
+    b.setAttribute("aria-selected", String(i === 0));
+    b.onclick = () => { [...nav.children].forEach((c) => c.setAttribute("aria-selected", "false")); b.setAttribute("aria-selected", "true"); open(t); };
+    nav.append(b);
+  });
+  if (active.length) open(active[0]);
+}
+async function open(tab) {
+  $("panel").innerHTML = '<p class="muted">Loading…</p>';
+  try { await tab.render(); } catch (e) { err($("panel"), e); }
+}
+const table = (headers, rows) => {
+  const t = el("table");
+  t.append(el("thead", {}, el("tr", {}, headers.map((h) =>
+    el("th", { textContent: typeof h === "string" ? h : h.label, className: h.num ? "num" : "" })))));
+  t.append(el("tbody", {}, rows.map((cells) => el("tr", {}, cells.map((c) =>
+    el("td", { className: c && c.num ? "num" : "" }, c && c.node ? c.node : String(c ?? "")))))));
+  return el("div", { className: "scroll" }, t);
+};
+const num = (node) => ({ num: true, node: typeof node === "string" ? document.createTextNode(node) : node });
+
+// ───────────────────────── overview
+async function renderOverview() {
+  const [health, caps, recv, gst] = await Promise.all([
+    api("GET", "/api/v1/health"), api("GET", "/api/v1/capabilities"),
+    can("report:read") ? api("GET", "/api/v1/reports/receivables") : Promise.resolve(null),
+    can("report:read") ? api("GET", "/api/v1/reports/gst") : Promise.resolve(null),
+  ]);
+  const p = $("panel"); p.innerHTML = "";
+  p.append(el("h1", { textContent: "Overview" }));
+
+  if (!health.companyConfigured)
+    p.append(el("div", { className: "notice bad", textContent:
+      "Company GSTIN is not configured. No invoice can be issued until it is — this is deliberate (GST registration is phase A02)." }));
+
+  const kpis = el("div", { className: "grid three" });
+  const kpi = (label, value) => el("div", { className: "card" },
+    el("div", { className: "kpi", textContent: value }, el("small", { textContent: label })));
+  kpis.append(kpi("Next invoice no.", `${health.nextInvoice.fy} · ${String(health.nextInvoice.next).padStart(4, "0")}`));
+  if (recv) kpis.append(kpi("Outstanding", inr(recv.outstandingPaise)));
+  if (gst) kpis.append(kpi(`Tax collected ${gst.fy}`, inr(gst.totalTaxPaise)));
+  p.append(kpis);
+
+  if (recv && recv.rows.length) {
+    const c = el("div", { className: "card" });
+    c.append(el("h2", { textContent: "Receivables aging" }));
+    c.append(table(["Invoice", "Customer", { label: "Balance", num: true }, { label: "Days overdue", num: true }, "Bucket"],
+      recv.rows.slice(0, 10).map((r) => [
+        r.number, r.customer, num(inr(r.balancePaise)), num(String(r.daysOverdue)),
+        { node: el("span", { className: `tag ${r.bucket === "current" ? "" : r.bucket === "over90" ? "bad" : "warn"}`, textContent: r.bucket }) },
+      ])));
+    p.append(c);
+  }
+
+  const blocked = el("div", { className: "card" });
+  blocked.append(el("h2", { textContent: "Not built yet" }));
+  blocked.append(el("p", { className: "small muted", textContent: "Declared honestly so nobody assumes a missing feature is hidden in a menu." }));
+  const ul = el("ul", { className: "small" });
+  Object.entries(caps.blocked).forEach(([id, v]) =>
+    ul.append(el("li", { textContent: `${id} — ${v.name}${v.note ? ": " + v.note : ""}` })));
+  blocked.append(ul);
+  caps.caveats.forEach((c) => blocked.append(el("div", { className: "notice", textContent: c })));
+  p.append(blocked);
+}
+
+/* The PDF endpoint needs the bearer token, and a plain <a href> cannot send one
+ * — a click would just 401. So fetch it with auth and hand the browser a blob. */
+function pdfLink(inv) {
+  const a = el("a", { href: "#", textContent: "PDF", className: "small" });
+  a.onclick = async (ev) => {
+    ev.preventDefault();
+    a.textContent = "…";
+    try {
+      const res = await fetch(`/api/v1/invoices/${inv.id}/pdf`, { headers: { authorization: `Bearer ${TOKEN}` } });
+      if (!res.ok) throw new Error(`Could not fetch the PDF (HTTP ${res.status}).`);
+      const url = URL.createObjectURL(await res.blob());
+      window.open(url, "_blank");
+      // Revoke once the new tab has had time to load it.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) { alert(e.message); } finally { a.textContent = "PDF"; }
+  };
+  return a;
+}
+
+// ───────────────────────── invoices
+async function renderInvoices() {
+  const { invoices, nextNumber } = await api("GET", "/api/v1/invoices");
+  const p = $("panel"); p.innerHTML = "";
+  p.append(el("div", { className: "spread" }, [
+    el("h1", { textContent: "Invoices" }),
+    el("span", { className: "muted small", textContent: `Next: ${nextNumber.fy} / ${String(nextNumber.next).padStart(4, "0")}` }),
+  ]));
+
+  p.append(table(["Number", "Date", "Customer", { label: "Total", num: true }, "Status", "Tax", ""],
+    invoices.map((i) => [
+      { node: el("span", { className: "mono", textContent: i.number }) },
+      i.date, i.customer_name || "—", num(inr(i.total_paise)),
+      { node: el("span", { className: `tag ${i.status === "paid" ? "good" : i.status === "void" ? "bad" : "warn"}`, textContent: i.status }) },
+      i.intra_state ? "CGST+SGST" : "IGST",
+      { node: pdfLink(i) },
+    ])));
+
+  if (can("invoice:issue")) p.append(await newInvoiceCard());
+}
+
+async function newInvoiceCard() {
+  const [{ customers }, { products }] = await Promise.all([
+    api("GET", "/api/v1/customers"), api("GET", "/api/v1/products"),
+  ]);
+  const card = el("div", { className: "card" });
+  card.append(el("h2", { textContent: "Issue a tax invoice" }));
+  card.append(el("div", { className: "notice", textContent:
+    "Once issued an invoice cannot be edited — that is a legal requirement, not a limitation. Check it before you press Issue." }));
+
+  const cust = el("select");
+  customers.forEach((c) => cust.append(el("option", { value: c.id, textContent: `${c.legal_name} (${c.gstin || "unregistered"} · ${c.state_code})` })));
+  card.append(el("label", { textContent: "Customer" }, cust));
+
+  const lineBox = el("div");
+  const lines = [];
+  const addLine = () => {
+    const prod = el("select");
+    products.forEach((pr) => prod.append(el("option", { value: pr.id, textContent: `${pr.sku} — ${pr.name} (${pr.gst_rate_pct}%)` })));
+    const qty = el("input", { type: "number", value: "1", min: "1" });
+    const price = el("input", { type: "number", placeholder: "catalogue price" });
+    const serials = el("input", { placeholder: "serials, comma separated" });
+    const rm = el("button", { className: "btn ghost small", type: "button", textContent: "×" });
+    const row = el("div", { className: "linewrap" }, [
+      el("label", { textContent: "Product" }, prod),
+      el("label", { textContent: "Qty" }, qty),
+      el("label", { textContent: "Unit ₹" }, price),
+      el("label", { textContent: "Serials" }, serials),
+      rm,
+    ]);
+    const entry = { row, get: () => ({
+      productId: prod.value,
+      qty: Number(qty.value),
+      ...(price.value ? { unitPriceInr: Number(price.value) } : {}),
+      ...(serials.value.trim() ? { serials: serials.value.split(",").map((s) => s.trim()).filter(Boolean) } : {}),
+    }) };
+    rm.onclick = () => { row.remove(); lines.splice(lines.indexOf(entry), 1); };
+    lines.push(entry); lineBox.append(row);
+  };
+  addLine();
+  card.append(lineBox);
+
+  const msg = el("div");
+  const add = el("button", { className: "btn ghost small", type: "button", textContent: "+ line" });
+  add.onclick = addLine;
+  const issue = el("button", { className: "btn", type: "button", textContent: "Issue invoice" });
+  issue.onclick = async () => {
+    issue.disabled = true;
+    try {
+      const r = await api("POST", "/api/v1/invoices", { customerId: cust.value, lines: lines.map((l) => l.get()) });
+      msg.innerHTML = "";
+      msg.append(el("div", { className: "notice good", textContent: `Issued ${r.invoice.number} — ${inr(r.invoice.total_paise)}` }));
+      setTimeout(renderInvoices, 900);
+    } catch (e) { err(msg, e); } finally { issue.disabled = false; }
+  };
+  card.append(el("div", { className: "row" }, [add, issue]), msg);
+  return card;
+}
+
+// ───────────────────────── customers
+async function renderCustomers() {
+  const { customers } = await api("GET", "/api/v1/customers");
+  const p = $("panel"); p.innerHTML = "";
+  p.append(el("h1", { textContent: "Customers" }));
+  p.append(table(["Name", "Type", "GSTIN", "State", "Phone"],
+    customers.map((c) => [c.legal_name, c.type,
+      { node: el("span", { className: "mono", textContent: c.gstin || "—" }) },
+      `${c.state_code} ${c.stateName || ""}`, c.phone || "—"])));
+
+  if (can("customer:write")) {
+    const card = el("div", { className: "card" });
+    card.append(el("h2", { textContent: "Add a customer" }));
+    card.append(el("div", { className: "notice", textContent:
+      "The state code decides CGST+SGST vs IGST on every invoice. A GSTIN sets it automatically; without one you must give it." }));
+    const f = {};
+    const grid = el("div", { className: "grid two" });
+    [["legalName", "Legal name"], ["gstin", "GSTIN (optional)"], ["stateCode", "State code (if no GSTIN)"],
+     ["phone", "Phone"], ["email", "Email"], ["billAddress", "Billing address"]].forEach(([k, lab]) => {
+      f[k] = el("input"); grid.append(el("label", { textContent: lab }, f[k]));
+    });
+    const type = el("select");
+    ["b2c", "b2b", "government", "dealer"].forEach((t) => type.append(el("option", { value: t, textContent: t })));
+    grid.append(el("label", { textContent: "Type" }, type));
+    const msg = el("div");
+    const save = el("button", { className: "btn", type: "button", textContent: "Create" });
+    save.onclick = async () => {
+      const body = { type: type.value };
+      Object.entries(f).forEach(([k, i]) => { if (i.value.trim()) body[k] = i.value.trim(); });
+      try { await api("POST", "/api/v1/customers", body); renderCustomers(); } catch (e) { err(msg, e); }
+    };
+    card.append(grid, el("div", { className: "row" }, save), msg);
+    p.append(card);
+  }
+}
+
+// ───────────────────────── products
+async function renderProducts() {
+  const { products } = await api("GET", "/api/v1/products?all=1");
+  const p = $("panel"); p.innerHTML = "";
+  p.append(el("h1", { textContent: "Products" }));
+  p.append(el("div", { className: "notice", textContent:
+    "The catalogue is data. Adding a new device — ENTOVE, OJAS, anything later — is a record here, not a code change." }));
+  p.append(table(["SKU", "Name", "Kind", "HSN", { label: "GST %", num: true }, { label: "Price", num: true }, { label: "Warranty", num: true }],
+    products.map((pr) => [
+      { node: el("span", { className: "mono", textContent: pr.sku }) }, pr.name, pr.kind, pr.hsn_sac,
+      num(String(pr.gst_rate_pct)), num(inr(pr.price_paise)), num(`${pr.warranty_months} mo`)])));
+
+  if (can("product:write")) {
+    const card = el("div", { className: "card" });
+    card.append(el("h2", { textContent: "Add a product" }));
+    const f = {};
+    const grid = el("div", { className: "grid two" });
+    [["sku", "SKU"], ["name", "Name"], ["hsnSac", "HSN / SAC (4–8 digits)"],
+     ["priceInr", "Price ₹"], ["warrantyMonths", "Warranty (months)"]].forEach(([k, lab]) => {
+      f[k] = el("input"); grid.append(el("label", { textContent: lab }, f[k]));
+    });
+    const rate = el("select");
+    [0, 0.25, 3, 5, 12, 18, 28].forEach((r) => rate.append(el("option", { value: String(r), textContent: `${r}%` })));
+    rate.value = "18";
+    grid.append(el("label", { textContent: "GST rate" }, rate));
+    const msg = el("div");
+    const save = el("button", { className: "btn", type: "button", textContent: "Create" });
+    save.onclick = async () => {
+      const body = { gstRatePct: Number(rate.value) };
+      Object.entries(f).forEach(([k, i]) => { if (i.value.trim()) body[k] = i.value.trim(); });
+      if (body.priceInr) body.priceInr = Number(body.priceInr);
+      if (body.warrantyMonths) body.warrantyMonths = Number(body.warrantyMonths);
+      try { await api("POST", "/api/v1/products", body); renderProducts(); } catch (e) { err(msg, e); }
+    };
+    card.append(grid, el("div", { className: "row" }, save), msg);
+    p.append(card);
+  }
+}
+
+// ───────────────────────── inventory
+async function renderSerials() {
+  const { serials, statusCounts } = await api("GET", "/api/v1/serials");
+  const p = $("panel"); p.innerHTML = "";
+  p.append(el("h1", { textContent: "Serial inventory" }));
+  const counts = el("div", { className: "row" });
+  Object.entries(statusCounts).forEach(([k, v]) =>
+    counts.append(el("span", { className: `tag ${k === "in_stock" ? "good" : k === "written_off" ? "bad" : ""}`, textContent: `${k.replace("_", " ")}: ${v}` })));
+  p.append(counts, el("div", { style: "height:1rem" }));
+
+  p.append(table(["Serial", "Product", "Status", "Customer", "Warranty ends"],
+    serials.slice(0, 200).map((s) => [
+      { node: el("span", { className: "mono", textContent: s.serial_no }) },
+      s.product_name || "—",
+      { node: el("span", { className: `tag ${s.status === "delivered" ? "good" : s.status === "in_stock" ? "" : "warn"}`, textContent: s.status.replace("_", " ") }) },
+      s.customer_name || "—", s.warranty_end || "—"])));
+}
+
+// ───────────────────────── audit
+async function renderAudit() {
+  const { entries, total } = await api("GET", "/api/v1/audit?limit=150");
+  const p = $("panel"); p.innerHTML = "";
+  p.append(el("h1", { textContent: "Audit trail" }));
+  p.append(el("p", { className: "muted small", textContent: `${entries.length} of ${total} entries.` }));
+  p.append(table(["When", "Who", "Action", "Detail"],
+    entries.map((e) => [
+      { node: el("span", { className: "small", textContent: new Date(e.at).toLocaleString() }) },
+      { node: el("span", { className: "small", textContent: e.actor_email || "—" }) },
+      { node: el("span", { className: "mono", textContent: e.action }) },
+      { node: el("span", { className: "small muted", textContent: e.meta_json || "" }) }])));
+}
+
+if (TOKEN) start().catch(() => signOut());

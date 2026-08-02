@@ -936,6 +936,203 @@ port 4200), mirrored to `~/pcb phytospex/`. **52/52 tests green.**
 > trust boundary (Cloud Logging + retention lock). Tests prove edit *and* delete
 > are detected, but don't mistake that for prevention.
 
+## Track I — sales portal built ✅ (2026-08-01)
+`PHYTOSPEX/sales-portal/` — **zero dependencies** (node:http + node:sqlite, no
+Express, no npm packages), port 4300. **58/58 tests green.**
+- **Built:** I01 money engine, I02 auth/RBAC/audit, I03 catalog, I04 customers +
+  GSTIN, I05 serial lifecycle, I06 bulk import, **I08 GST tax invoice**, I09 PDF,
+  I11 payments/aging, I12 dispatch/warranty, I14 partial (GST summary).
+- **I01 was already written** (money.js + db.js, 226 lines) and was good —
+  integer paise, correct CGST/SGST split, `sequence` table ready. Built on it.
+- **Five tested guarantees:** integer paise; gapless numbering allocated *inside*
+  the insert transaction (a failed invoice does NOT burn a number — tested);
+  invoices immutable (no PATCH route exists — tested that PATCH/PUT/DELETE 404);
+  issued documents are snapshots (re-pricing a product does not restate an old
+  invoice — tested); duties separated (`sales` can't issue, issuing ≠ collecting).
+- **Deliberate refusals:** no company GSTIN → invoicing blocked (A02 gate);
+  GSTIN-vs-stateCode conflict → 400; changing customer state after invoicing →
+  409; overpayment → 409; **inter-state >₹50,000 without an e-way bill → 409**
+  (I17 unbuilt, so dispatch won't silently let a truck leave; `acknowledgeNoEway`
+  is audited against the user).
+- **PDF is hand-written** (`lib/pdf.js`, ~150 lines, PDF 1.4 + base-14 Helvetica)
+  because zero-dep. **WinAnsi cannot encode ₹** → transliterated to "Rs."; a
+  Devanagari invoice would need an embedded font.
+
+> ⚠ **No MFA on this portal** — the HR portal enforces TOTP, this one doesn't.
+> Wrong for a money system; deliberately blocked on B04 rather than growing a
+> third bespoke MFA. **It MUST sit behind IAP until then.**
+
+> ⚠ **I10 credit notes are missing**, so a *paid* invoice cannot be corrected
+> in-system. Void works only while unpaid. This is the most important next gap.
+
+Two bugs caught by testing, both worth remembering:
+- The UI's PDF link was a plain `<a href>` — it 401'd because a bearer token
+  can't ride on a navigation. Fixed by fetching with auth → blob URL.
+- The PDF's numeric columns were derived from *left* offsets and the GST% cell
+  collided with the taxable amount. Now defined by **right edges**, with a
+  regression test that parses the content stream and asserts no two texts on the
+  same baseline overlap.
+
+## E08 + E10 — factory test & serial provisioning ✅ (2026-08-01)
+Firmware compiles clean (**RAM 20.3%, Flash 75.3%** of 1.9 MB — watch that).
+New: `Factory.h/.cpp`, `SerialScheme.h`, `tools/eol.js`, `tools/test_serial.cpp`.
+- **Why together:** a unit is only "born" when it has *passed test* AND been
+  given an identity recorded off-device. Splitting them lets an untested board
+  ship, or a tested one lose its paperwork.
+- **The loop is closed and verified end-to-end** against the mock:
+  EOL test → serial → provision → `eol-batch.json` → sales-portal `I06` import →
+  unit sits in commercial inventory as `in_stock`. That was the whole point of
+  building I06 first.
+- **E08 walks all 8 channels** (LED-off vs LED-on delta each), so one dead LED
+  fails. `Optic::probe()` only tests channel 0 — fine for field health, useless
+  for EOL — so I added `Optic::channelProbe()`. EOL is all-or-nothing; field
+  health still tolerates `OPTIC_MIN_WORKING_CHANNELS`.
+- **Defence in depth:** the *device* refuses to provision without a passing
+  self-test on record, not just the tool. Bypassing `eol.js` gets you nothing.
+  Provisioning is one-time; reset is logged.
+- **Factory endpoints are token-gated** — `sha256(AP_KEY_SALT ‖ "FACTORY" ‖ mac6)`,
+  8 chars. Routes are inert in the field and a token for one unit is useless on
+  another. Threading respected: self-test drives LEDs/SPI so it goes through the
+  command queue; provisioning is a small NVS write done inline (NVS is
+  thread-safe) so the jig gets a real error back.
+- **Serial: `PHX-<HW>-<YYWW>-<NNNN><C>`** e.g. `PHX-C2-2631-0042F`. Position-
+  weighted check char catches **every** adjacent transposition and 376/406
+  single-char errors. Lives in `SerialScheme.h` — Arduino-free so it compiles on
+  a host, and `eol.js` mirrors it; both assert the *same reference vectors*, so
+  firmware and line tool cannot silently disagree about what a serial is.
+- Mock device gained the full factory surface (`DEAD_CHANNEL=n`, `NO_OPTICS=1`
+  force failures), so this is all testable with no hardware.
+
+> ⚠ **The "no 0/O/1/I/L" comment in `Sensors.cpp` is wrong** — the 32-char
+> alphabet *does* contain **L**. The design is still sound (1 and I are both
+> absent, so L has no confusable), and it must stay 32 chars for the mod-32
+> check character. **Do not "fix" the alphabet** — it is the same one that
+> derives AP passphrases, so changing it invalidates passphrases already
+> printed on labels.
+
+> ⚠ `FACTORY_TILE_REFLECTANCE` (0.50) and `FACTORY_TILE_TOLERANCE` (0.08) in
+> `config.h` are **placeholders**. Measure against the real tile and known-good
+> units before `--tile` is used as a pass/fail gate.
+
+## GCP deployment state (2026-08-01)
+Project **`shaped-totem-503912-k2`**, all on ONE load balancer at
+**34.120.137.188** (host-based routing, not one LB per service).
+- DNS is at **Squarespace** (`nsa1-4.squarespacedns.com`), *not* Cloud DNS — the
+  API is disabled. Records must be edited there; I cannot change them.
+- Certs: `phytospex-admin-cert` (admin), `hr-cert`, `web-cert` (apex + www) —
+  **all ACTIVE**. A stray `admin-dotasaraagrotech-cert` is stuck PROVISIONING and
+  unattached; harmless, worth deleting.
+- LB: url-map `phytospex-admin-lb` → backend `phytospex-backend` → serverless NEG
+  `phytospex-neg` → Cloud Run `phytospex-git` (asia-south1). HTTP:80 catch-all
+  301s to HTTPS via `https-frontend-redirect`.
+- Secrets created: `hr-mfa-key`, `hr-admin-password`. Bucket
+  `gs://shaped-totem-503912-k2-hr-data` for the HR store (Cloud Run disk is
+  ephemeral — HR data would be lost on every revision without it).
+- **gcloud installed via Homebrew** at `/opt/homebrew/share/google-cloud-sdk/bin`
+  (not on PATH by default — export it).
+
+## Track C + D — CI/CD, container hardening, cert monitoring, PII registry ✅ (2026-08-01)
+**C03, C05, C17, D08, D11 done.** Every gate was negative-tested — a gate that
+cannot fail is decoration.
+
+**C03 — CI (4 workflows, `.github/workflows/`).** There was none at all.
+- `ci.yml` — portals + website + containers + the D08 gate, path-filtered
+- `android.yml` — exists because **the app on `main` did not compile** (the
+  `*/`-in-KDoc bug). Compile runs as its own step so that failure is reported
+  as itself, not buried in a test log.
+- `firmware.yml` — host serial test, pio build, **and a cross-implementation
+  check**: C++ and `eol.js` must emit identical serial vectors, else units get
+  labelled with numbers the device rejects. Also runs the full EOL flow against
+  the mock, including asserting a dead-channel board is refused.
+- `endpoints.yml` — daily, see C17.
+- Budget gates that will actually bite: website **0 JS files / <12 kB gzipped /
+  <800 kB total**, firmware **<96 % of the OTA partition**, sales-portal
+  **zero dependencies** (it was a design commitment; now enforced).
+
+> ⚠ **`android-app` had no Gradle wrapper** — that is why the build wasn't
+> reproducible and CI couldn't run it. Generated `gradlew` + `gradle-wrapper.jar`
+> pinned to 8.13. Do not delete these.
+
+**Grower portal had ZERO tests** despite being the live service. Added
+`portal/test/smoke.js` (10 checks: `/healthz`, anonymous access refused on three
+endpoints, brute-force lock engages, advisory corpus grounds + clamps, security
+headers). To make it testable, `portal/server.js` now guards `listen()` with
+`require.main === module` and exports `{ app }` — the pattern the other two
+portals already used.
+
+**C05** — all three images ran as **root**; sales-portal had no Dockerfile at
+all. All now `USER node`. CI builds each image and asserts `id -u != 0`.
+Sales-portal's image pins **node:22** (node:sqlite needs ≥22.5; it fails at
+require time on 20).
+
+**C17** — `scripts/ops/check-endpoints.sh`, network-only, **no GCP credentials**.
+That is deliberate: a cert can read ACTIVE in the console while the LB serves the
+wrong one for a hostname. Daily workflow; exit 1 = expiring, 2 = down.
+> ⚠ `timeout` is GNU coreutils and **does not exist on stock macOS** — it silently
+> broke the first version (every host read "TLS FAILED"). Script now falls back
+> gtimeout → bare. Same trap bit a docker command earlier the same day.
+
+**D08/D11** — `shared/data-classification.json` + `scripts/ops/check-classification.js`.
+The registry covers every persisted field in all four services; the gate parses
+sales-portal's **actual SQL DDL** so drift is caught exactly (portal/hr are JSON
+stores, so collections-only until D01). Verified: adding an `aadhaar_number`
+column fails CI.
+
+> **Modelling correction the gate itself surfaced:** I first classified
+> `employees.name` as `sensitive`, which contradicted `pii.js`. `pii.js` was
+> right. The registry was conflating two different axes — **`class`** governs
+> handling (masking/encryption) and **`personalFields`** governs DPDP obligations
+> (export/erasure). An employee's name is personal data that must appear in a
+> DPDP export but must NOT be masked, or the org chart breaks. Both axes now
+> exist separately.
+
+Also captured: `sales-portal.customer.pan` is the **only** field classified
+`restricted` anywhere, and it is stored in plaintext — it needs J08+B10. The
+registry flags it on every run.
+
+## Track O — analytics: started, but mostly blocked on DATA not tooling (2026-08-01)
+All 8 phases nominally need `D03` (BigQuery) ← `D01` (Postgres) ← `C06` (paid
+Cloud SQL). **But the real blocker is that there is nothing to analyse**: 0
+customers, 0 invoices, 0 farmer outcomes. Eight dashboards over zero data would
+be empty shells that look like progress. Did the two pieces with real value:
+
+**O04 🟡 — found and fixed a serious over-claim in the outcome loop.**
+`compareGroups()` would emit a yield-lift **percentage from 2 plots vs 2 plots**,
+with no interval and no significance test — and `/api/v1/outcomes/insights`
+served it to *growers* as "Growers who followed PHYTOSPEX advice yielded about
+X% more". This is the same failure mode as the calibration overclaim, in the one
+phase whose deliverable is literally "evidence that the product improves yield" —
+i.e. the number destined for marketing and pitch decks.
+- Added `MIN_EFFECT_N` (12/arm), **separate from** the k-anonymity `MIN_GROUP`
+  (2). The privacy floor stops a number identifying one farmer; it does nothing
+  to stop it being meaningless. Two different jobs, two different constants.
+- Welch's t-test + **95% CI** on the difference; `reportable` is false when the
+  interval includes zero. Group means still shown for transparency, delta
+  suppressed.
+- Everything now carries `observational: true`. Followers **self-select** — more
+  engaged, better resourced, better land — so even a large significant delta is
+  an association. Proving causation needs a randomised/matched design.
+- `portal/test/outcomes.js` — 12 tests, the interesting ones being the refusals:
+  2v2 emits no figure however big the gap, and overlapping groups at n=20 are
+  refused even though a naive mean difference would look like a result.
+
+**O01 🟡 — `scripts/ops/kpi-snapshot.js` + `shared/metrics.json`.**
+Reads the ACTUAL stores (portal JSON, sales SQLite, HR JSON) instead of waiting
+for a warehouse — at this volume the whole company fits in three small files.
+Metric definitions live in `shared/metrics.json` so the definitions port to SQL
+unchanged when D01/D03 land; only `source` changes.
+> Design rule enforced in code: **it never invents a number.** Missing store →
+> "no data"; uncomputable → "blocked by M01". A dashboard of confident zeros is
+> worse than an honest blank, because zeros look like measurements. Verified by
+> running it with all three stores absent.
+
+**Genuinely blocked, not skipped:** O02 (needs a CRM, I22 — doesn't exist),
+O05 (needs landed unit cost, M01 — no BOM exists), O07 (needs O02), O03 (needs
+D04), O06/O08 (need D03). `metrics.json` records `gross_margin_per_unit` and
+`lead_conversion_rate` as explicitly uncomputable so nobody quietly estimates them.
+
+**Portal test count is now 22** (10 smoke + 12 outcomes); `npm test` runs both.
+
 ## Open questions / to confirm later
 - Exact hotspot password policy (default `phytospex` documented; may randomize
   per-device + show on WS2812B pattern or a label).

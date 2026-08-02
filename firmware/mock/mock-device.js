@@ -79,6 +79,58 @@ function calStr() {
 
 const ageSec = () => (calibration.calMs ? Math.round((Date.now() - calibration.calMs) / 1000) : 0);
 
+// ── E08/E10 factory surface (mirrors firmware/src/Factory.cpp) ──────────────
+// Lets the EOL tool and the sales-portal import be exercised end to end with no
+// hardware. NO_OPTICS=1 makes the unit fail test, so the "refuse to provision a
+// bad board" path is testable too.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const FACTORY_SALT = process.env.FACTORY_SALT || "PHYTOSPEX-FACTORY-SALT-REPLACE-ME";
+const MOCK_MAC = process.env.MOCK_MAC || "0a1b2c3d4e5f";
+const factory = { serial: "", batch: "", date: "", report: null };
+
+function factoryToken() {
+  const mac6 = Buffer.from(Buffer.from(MOCK_MAC, "hex")).reverse();
+  const d = crypto.createHash("sha256")
+    .update(Buffer.concat([Buffer.from(FACTORY_SALT, "utf8"), Buffer.from("FACTORY", "utf8"), mac6]))
+    .digest();
+  let t = ""; for (let i = 0; i < 8; i++) t += ALPHABET[d[i] & 0x1f];
+  return t;
+}
+function checkChar(body) {
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) { if (body[i] === "-") continue; sum += body.charCodeAt(i) * (i + 2); }
+  return ALPHABET[sum % 32];
+}
+const validSerial = (s) => !!s && s.length >= 6 && s.startsWith("PHX-") && s[s.length - 1] === checkChar(s.slice(0, -1));
+const effectiveSerial = () => factory.serial || SERIAL;
+
+function runFactoryTest(mode) {
+  const channels = CHANNELS.map((nm, i) => {
+    const ok = !NO_OPTICS && !(process.env.DEAD_CHANNEL && Number(process.env.DEAD_CHANNEL) === i);
+    const dark = 1200 + i * 7;
+    const lit = ok ? dark + 40000 + i * 900 : dark + 100;
+    const c = { nm, dark, lit, delta: lit - dark, pass: ok, note: ok ? "ok" : "no LED/photodiode response" };
+    if (mode === "golden_tile") { c.tileRefl = ok ? 0.50 + (i - 4) * 0.005 : 0; c.tileError = Math.abs(c.tileRefl - 0.5); }
+    return c;
+  });
+  const passed = channels.filter((c) => c.pass).length;
+  const failures = [];
+  if (NO_OPTICS) failures.push("optical ADC (ADS1220) not responding");
+  if (passed < CHANNELS.length)
+    failures.push("channel(s) failed: " + channels.filter((c) => !c.pass).map((c) => c.nm).join(","));
+  const rep = {
+    apiVersion: 1, pass: failures.length === 0, mode, serial: effectiveSerial(),
+    provisioned: !!factory.serial, batch: factory.batch, fw: fwVersion, hwRev: HW_REV,
+    atMs: uptime(), mac: MOCK_MAC,
+    subsystems: { adc: !NO_OPTICS, fuelGauge: true, temperature: true, wifiAp: true, ble: true,
+                  batteryVolts: 3.4 + battery / 100 * 0.75, temperatureC },
+    channels, passedChannels: passed, ofChannels: CHANNELS.length,
+  };
+  if (failures.length) rep.failures = failures.join("; ");
+  factory.report = rep;
+  return rep;
+}
+
 const server = http.createServer((req, res) => {
   const send = (code, obj) => {
     res.writeHead(code, { "Content-Type": "application/json" });
@@ -88,7 +140,7 @@ const server = http.createServer((req, res) => {
 
   if (req.method === "GET" && url === "/api/info") {
     return send(200, {
-      apiVersion: 1, serialNumber: SERIAL, model: "PHYTOSPEX-1",
+      apiVersion: 1, serialNumber: effectiveSerial(), model: "PHYTOSPEX-1",
       hardwareRev: HW_REV, firmwareVersion: fwVersion, mcu: "ESP32-S3",
       channels: CHANNELS, features: ["scan", "calibrate", "telemetry", "selftest", "ota"], uptimeMs: uptime(),
       factoryCal: { date: "2026-05-12", referenceTile: "pass", serialVerified: true },
@@ -153,6 +205,54 @@ const server = http.createServer((req, res) => {
       send(200, { apiVersion: 1, op: "selftest-" + (uptime() % 100000), overall, checks });
     });
   }
+  // ---- factory (token-gated, exactly like the firmware) ----
+  {
+    const isFactory = url.startsWith("/api/factory/");
+    if (isFactory) {
+      const tok = req.headers["x-factory-token"] || "";
+      if (tok !== factoryToken())
+        return send(403, { apiVersion: 1, error: "forbidden", message: "Factory token missing or wrong." });
+    }
+    if (req.method === "GET" && url === "/api/factory/status") {
+      return send(200, {
+        apiVersion: 1, provisioned: !!factory.serial, serial: effectiveSerial(),
+        assignedSerial: factory.serial, batch: factory.batch, provisionedAt: factory.date,
+        hwRev: HW_REV, fw: fwVersion, hasReport: !!factory.report,
+        ...(factory.report ? { lastPass: factory.report.pass } : {}),
+      });
+    }
+    if (req.method === "GET" && url === "/api/factory/report") {
+      if (!factory.report) return send(404, { apiVersion: 1, error: "no_report", message: "No self-test has been run on this unit." });
+      return send(200, factory.report);
+    }
+    if (req.method === "POST" && url === "/api/factory/selftest") {
+      return readBody(req, (body) => {
+        const mode = (body && body.mode) === "golden_tile" ? "golden_tile" : "basic";
+        setTimeout(() => runFactoryTest(mode), 300);   // async, like the device's main loop
+        send(202, { apiVersion: 1, accepted: true, mode, op: "eol-" + (uptime() % 100000), poll: "/api/factory/report" });
+      });
+    }
+    if (req.method === "POST" && url === "/api/factory/provision") {
+      return readBody(req, (body) => {
+        const serial = (body && body.serial) || "";
+        if (factory.serial)
+          return send(409, { apiVersion: 1, error: "provision_refused", message: `Already provisioned as ${factory.serial}. Factory reset first.` });
+        if (!validSerial(serial))
+          return send(409, { apiVersion: 1, error: "provision_refused", message: `Serial '${serial}' failed the check-character test.` });
+        if (!factory.report || !factory.report.pass)
+          return send(409, { apiVersion: 1, error: "provision_refused", message: "Refusing to provision: no PASSING self-test on record. Run the EOL test first." });
+        factory.serial = serial; factory.batch = (body && body.batch) || ""; factory.date = (body && body.date) || "";
+        send(200, { apiVersion: 1, ok: true, serial: factory.serial, batch: factory.batch, note: "Identity written to NVS." });
+      });
+    }
+    if (req.method === "POST" && url === "/api/factory/reset") {
+      return readBody(req, () => {
+        factory.serial = ""; factory.batch = ""; factory.date = "";
+        send(200, { apiVersion: 1, ok: true, note: "Identity cleared." });
+      });
+    }
+  }
+
   if (req.method === "GET" && url === "/api/ota/status") {
     return send(200, { apiVersion: 1, firmwareVersion: fwVersion, hardwareRev: HW_REV, updating: false });
   }

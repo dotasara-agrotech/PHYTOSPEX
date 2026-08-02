@@ -1,0 +1,486 @@
+{
+  "$comment": [
+    "D08 — company-wide PII classification registry.",
+    "",
+    "Every field any service PERSISTS must appear here with a class. The gate in",
+    "scripts/ops/check-classification.js parses each service's real schema and",
+    "fails CI when a field is stored that nobody classified — which is what makes",
+    "this a control rather than a document that drifts.",
+    "",
+    "Vocabulary matches hr-portal/lib/pii.js, which already enforces it at the API",
+    "boundary. Exposure tiers (T1-T4) come from SECURITY_ARCHITECTURE.md section 2.",
+    "",
+    "`class` governs HANDLING (masking, encryption, logging).",
+    "`personalFields` governs DPDP OBLIGATIONS (export, erasure, residency).",
+    "They are not the same axis: an employee's name is personal data that must",
+    "appear in a DPDP export, but masking it would make the org chart useless."
+  ],
+  "version": 1,
+  "updated": "2026-08-01",
+  "classes": {
+    "restricted": {
+      "meaning": "Regulated identifiers and financial/health data about a person.",
+      "examples": [
+        "Aadhaar",
+        "PAN",
+        "bank account",
+        "salary",
+        "health"
+      ],
+      "handling": "Field-level encryption (J08) on managed keys (B10). Masked on display. Full value only on step-up re-auth (B06), and the access is audited.",
+      "status": "NOT STORED ANYWHERE TODAY — hr-portal refuses these at the API boundary with 422 because J08/B10 do not exist yet."
+    },
+    "sensitive": {
+      "meaning": "Personal data that identifies or locates a living individual.",
+      "examples": [
+        "personal phone",
+        "personal email",
+        "home address",
+        "date of birth",
+        "precise geolocation"
+      ],
+      "handling": "Masked in list views. Unmasked only for the data subject or an explicitly permitted role. Read access audited. Subject to DPDP access/correction/erasure."
+    },
+    "internal": {
+      "meaning": "Business data, or a person's operational identity that must stay legible to do the job. Not masked — but see personalFields: some of these still carry DPDP obligations.",
+      "examples": [
+        "SKU",
+        "HSN code",
+        "invoice total",
+        "device serial",
+        "job title"
+      ],
+      "handling": "Normal access control. No masking."
+    },
+    "credential": {
+      "meaning": "Material that grants access.",
+      "examples": [
+        "password hash",
+        "session token",
+        "TOTP secret",
+        "recovery codes"
+      ],
+      "handling": "Never logged, never returned by an API, never exported. Hashed or encrypted at rest. Excluded from every data-subject export."
+    },
+    "public": {
+      "meaning": "Intended for publication.",
+      "examples": [
+        "product name",
+        "marketing copy"
+      ],
+      "handling": "None."
+    }
+  },
+  "services": {
+    "portal": {
+      "name": "Grower / advisory portal",
+      "tier": "T3",
+      "store": "JSON file (D01 migrates to Postgres)",
+      "residency": "asia-south1",
+      "entities": {
+        "users": {
+          "note": "Growers. The subject of most DPDP requests.",
+          "fields": {
+            "id": "internal",
+            "email": "sensitive",
+            "name": "sensitive",
+            "phone": "sensitive",
+            "passwordHash": "credential",
+            "orgId": "internal",
+            "createdAt": "internal",
+            "consent": "internal",
+            "policyVersion": "internal"
+          },
+          "personalFields": [
+            "email",
+            "name",
+            "phone"
+          ]
+        },
+        "scans": {
+          "note": "lat/lon is precise farm location — the most re-identifying field in the system. Erasure anonymises rather than deletes, keeping the soil data for fleet baselines.",
+          "fields": {
+            "id": "internal",
+            "userId": "sensitive",
+            "orgId": "internal",
+            "lat": "sensitive",
+            "lon": "sensitive",
+            "plot": "sensitive",
+            "capturedAt": "internal",
+            "crop": "internal",
+            "score": "internal",
+            "deviceSerial": "internal",
+            "result": "internal"
+          },
+          "personalFields": [
+            "userId",
+            "lat",
+            "lon",
+            "plot"
+          ]
+        },
+        "outcomes": {
+          "fields": {
+            "id": "internal",
+            "userId": "sensitive",
+            "crop": "internal",
+            "yieldKgPerAcre": "internal",
+            "note": "sensitive",
+            "rating": "internal"
+          }
+        },
+        "staff": {
+          "fields": {
+            "id": "internal",
+            "email": "sensitive",
+            "name": "sensitive",
+            "role": "internal",
+            "passwordHash": "credential",
+            "orgId": "internal",
+            "createdAt": "internal"
+          }
+        },
+        "tokens": {
+          "fields": {
+            "*": "credential"
+          }
+        },
+        "staffTokens": {
+          "fields": {
+            "*": "credential"
+          }
+        },
+        "orgs": {
+          "fields": {
+            "id": "internal",
+            "name": "internal",
+            "slug": "internal",
+            "kind": "internal",
+            "createdAt": "internal"
+          }
+        },
+        "events": {
+          "fields": {
+            "id": "internal",
+            "at": "internal",
+            "type": "internal",
+            "message": "internal",
+            "orgId": "internal"
+          }
+        },
+        "audit": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "dsr": {
+          "note": "Data-subject requests.",
+          "fields": {
+            "*": "sensitive"
+          }
+        },
+        "firmware": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "settings": {
+          "fields": {
+            "*": "internal"
+          }
+        }
+      }
+    },
+    "sales-portal": {
+      "name": "Sales & commerce portal",
+      "tier": "T3",
+      "store": "SQLite (D01 migrates to Postgres)",
+      "residency": "asia-south1",
+      "retention": "GST records must be kept 6 years — retention purge must NOT delete invoices.",
+      "entities": {
+        "customer": {
+          "note": "B2C customers are individuals; their name/address/phone are personal data. GSTIN and PAN belong to a business but PAN is a regulated identifier — held here only because a GST invoice may legally require it.",
+          "fields": {
+            "id": "internal",
+            "type": "internal",
+            "legal_name": "sensitive",
+            "gstin": "internal",
+            "state_code": "internal",
+            "pan": "restricted",
+            "bill_address": "sensitive",
+            "ship_address": "sensitive",
+            "email": "sensitive",
+            "phone": "sensitive",
+            "org_ref": "internal",
+            "credit_terms_days": "internal",
+            "created_at": "internal"
+          },
+          "personalFields": [
+            "legal_name",
+            "bill_address",
+            "ship_address",
+            "email",
+            "phone",
+            "pan"
+          ]
+        },
+        "staff": {
+          "fields": {
+            "id": "internal",
+            "name": "sensitive",
+            "email": "sensitive",
+            "role": "internal",
+            "password_hash": "credential",
+            "created_at": "internal"
+          }
+        },
+        "staff_token": {
+          "fields": {
+            "token": "credential",
+            "staff_id": "internal",
+            "created_at": "internal"
+          }
+        },
+        "invoice": {
+          "note": "buyer_json is a SNAPSHOT of customer identity at issue time. It is personal data and it is deliberately immutable — a DPDP erasure cannot rewrite an issued tax invoice, because GST law requires it kept for 6 years. Erasure must be handled by suppressing the customer record, not the invoice.",
+          "fields": {
+            "id": "internal",
+            "number": "internal",
+            "fy": "internal",
+            "type": "internal",
+            "date": "internal",
+            "customer_id": "internal",
+            "place_of_supply_state": "internal",
+            "intra_state": "internal",
+            "seller_json": "internal",
+            "buyer_json": "sensitive",
+            "taxable_paise": "internal",
+            "cgst_paise": "internal",
+            "sgst_paise": "internal",
+            "igst_paise": "internal",
+            "round_off_paise": "internal",
+            "total_paise": "internal",
+            "amount_words": "internal",
+            "status": "internal",
+            "reverse_charge": "internal",
+            "notes": "internal",
+            "orig_invoice_id": "internal",
+            "created_at": "internal"
+          }
+        },
+        "invoice_line": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "payment": {
+          "note": "ref_no can be a UPI handle or cheque number — treat as personal.",
+          "fields": {
+            "id": "internal",
+            "invoice_id": "internal",
+            "date": "internal",
+            "amount_paise": "internal",
+            "mode": "internal",
+            "ref_no": "sensitive",
+            "notes": "internal",
+            "created_at": "internal"
+          }
+        },
+        "serial_unit": {
+          "note": "Once sold, a serial links to a customer and therefore to a person.",
+          "fields": {
+            "id": "internal",
+            "serial_no": "internal",
+            "product_id": "internal",
+            "hw_rev": "internal",
+            "batch_no": "internal",
+            "mfg_date": "internal",
+            "factory_cal_ref": "internal",
+            "mac": "internal",
+            "ap_ssid": "internal",
+            "status": "internal",
+            "customer_id": "internal",
+            "invoice_id": "internal",
+            "warranty_start": "internal",
+            "warranty_end": "internal",
+            "location": "internal",
+            "notes": "internal",
+            "created_at": "internal"
+          }
+        },
+        "product": {
+          "fields": {
+            "*": "public"
+          }
+        },
+        "sequence": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "setting": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "audit": {
+          "note": "actor_email and ip are personal data about staff.",
+          "fields": {
+            "id": "internal",
+            "at": "internal",
+            "actor_type": "internal",
+            "actor_id": "internal",
+            "actor_email": "sensitive",
+            "action": "internal",
+            "subject_type": "internal",
+            "subject_id": "internal",
+            "ip": "sensitive",
+            "meta_json": "internal"
+          }
+        }
+      }
+    },
+    "hr-portal": {
+      "name": "HR portal",
+      "tier": "T4",
+      "store": "JSON file (must move before real employee data — Cloud Run disk is ephemeral)",
+      "residency": "asia-south1",
+      "enforced_by": "hr-portal/lib/pii.js — restricted fields are refused with 422 at the API boundary.",
+      "entities": {
+        "employees": {
+          "fields": {
+            "id": "internal",
+            "empCode": "internal",
+            "name": "internal",
+            "workEmail": "internal",
+            "designation": "internal",
+            "department": "internal",
+            "managerId": "internal",
+            "employmentType": "internal",
+            "joinedOn": "internal",
+            "exitedOn": "internal",
+            "status": "internal",
+            "location": "internal",
+            "personalEmail": "sensitive",
+            "phone": "sensitive",
+            "dob": "sensitive",
+            "address": "sensitive",
+            "emergencyContact": "sensitive",
+            "createdAt": "internal",
+            "updatedAt": "internal"
+          },
+          "personalFields": [
+            "name",
+            "workEmail",
+            "personalEmail",
+            "phone",
+            "dob",
+            "address",
+            "emergencyContact"
+          ],
+          "note": "name and workEmail are personal data (listed in personalFields) but are classified internal because masking them would break the org chart and every approval screen. pii.js enforces the same split at runtime."
+        },
+        "accounts": {
+          "fields": {
+            "id": "internal",
+            "email": "sensitive",
+            "name": "sensitive",
+            "role": "internal",
+            "employeeId": "internal",
+            "passwordHash": "credential",
+            "totpSecret": "credential",
+            "totpPending": "credential",
+            "recoveryCodes": "credential",
+            "totpEnabled": "internal",
+            "totpLastStep": "internal",
+            "mustChangePassword": "internal",
+            "createdAt": "internal",
+            "disabledAt": "internal",
+            "updatedAt": "internal"
+          }
+        },
+        "sessions": {
+          "fields": {
+            "*": "credential"
+          }
+        },
+        "leaveRequests": {
+          "note": "A sick-leave reason can reveal health data.",
+          "fields": {
+            "id": "internal",
+            "employeeId": "internal",
+            "typeId": "internal",
+            "typeCode": "internal",
+            "from": "internal",
+            "to": "internal",
+            "days": "internal",
+            "reason": "sensitive",
+            "status": "internal",
+            "approverId": "internal",
+            "decidedBy": "internal",
+            "decidedAt": "internal",
+            "decisionNote": "sensitive",
+            "createdAt": "internal",
+            "updatedAt": "internal"
+          }
+        },
+        "attendance": {
+          "fields": {
+            "id": "internal",
+            "employeeId": "internal",
+            "date": "internal",
+            "checkIn": "internal",
+            "checkOut": "internal",
+            "source": "internal"
+          }
+        },
+        "assets": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "leaveTypes": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "lifecycle": {
+          "fields": {
+            "*": "internal"
+          }
+        },
+        "audit": {
+          "fields": {
+            "id": "internal",
+            "at": "internal",
+            "actorId": "internal",
+            "actorEmail": "sensitive",
+            "actorRole": "internal",
+            "action": "internal",
+            "subjectType": "internal",
+            "subjectId": "internal",
+            "fields": "internal",
+            "outcome": "internal",
+            "ip": "sensitive",
+            "detail": "internal",
+            "prevHash": "internal",
+            "hash": "internal"
+          }
+        },
+        "settings": {
+          "fields": {
+            "*": "internal"
+          }
+        }
+      }
+    },
+    "website": {
+      "name": "Public website",
+      "tier": "T0",
+      "store": "none — static files",
+      "residency": "n/a",
+      "note": "Persists nothing. The enquiry form (K05) is deliberately not live; when it is, its fields must be added here BEFORE the endpoint ships.",
+      "entities": {}
+    }
+  }
+}

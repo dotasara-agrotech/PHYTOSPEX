@@ -1,6 +1,7 @@
 ---
+import CtaBand from "../../components/CtaBand.astro";
 import Base from "../../layouts/Base.astro";
-import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
+import { localeFrom, localePaths, useTranslations } from "../../i18n";
 
 export function getStaticPaths() {
   return localePaths();
@@ -66,10 +67,9 @@ const schema = {
         <h2 class="how__safetyTitle">{t("how.safety.title")}</h2>
         <p>{t("how.safety.body")}</p>
       </div>
-
-      <p><a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.enquire")}</a></p>
     </div>
   </section>
+  <CtaBand locale={locale} />
 </Base>
 
 <style>

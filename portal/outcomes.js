@@ -21,7 +21,15 @@ const { normalizeProduct } = require("./advisory");
 
 const GRID_DEG = Number(process.env.FLEET_GRID_DEG || 0.5);          // match fleet.js cells
 const MIN_SAMPLES = Number(process.env.OUTCOME_MIN_SAMPLES || 3);    // floor to report a crop/region
-const MIN_GROUP = Number(process.env.OUTCOME_MIN_GROUP || 2);        // floor per comparison arm
+const MIN_GROUP = Number(process.env.OUTCOME_MIN_GROUP || 2);        // PRIVACY floor per comparison arm
+
+// STATISTICAL floor — deliberately separate from, and much higher than, the
+// privacy floor above. MIN_GROUP=2 stops a number identifying one farmer; it
+// does nothing to stop a number being meaningless. A yield "lift" computed from
+// 2 plots vs 2 plots is noise, and this system's whole purpose (O04) is to
+// produce evidence the product works — so a claim it cannot support is the most
+// damaging thing it could emit.
+const MIN_EFFECT_N = Number(process.env.OUTCOME_MIN_EFFECT_N || 12); // per arm, to report any effect
 
 // --- math helpers ---
 const round = (x, dp = 1) => (x == null || isNaN(x) ? null : Math.round(x * 10 ** dp) / 10 ** dp);
@@ -78,14 +86,92 @@ const yieldStats = (kgs) => {
   return { unit: "kg/acre", n: s.length, mean: round(mean(s)), median: round(percentile(s, 50)), p10: round(percentile(s, 10)), p90: round(percentile(s, 90)) };
 };
 
-// Mean yield of two groups + relative delta, floored by MIN_GROUP.
+const variance = (a) => {
+  if (a.length < 2) return null;
+  const m = mean(a);
+  return a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1);
+};
+
+// Two-sided 95% t critical values by degrees of freedom. Table to df=30, then
+// the normal approximation — standard practice and accurate to ~1%.
+const T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+  2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+  2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042];
+const tCrit95 = (df) => (df < 1 ? null : df <= 30 ? T95[Math.floor(df) - 1] : 1.96);
+
+/**
+ * Compare mean yield of two groups, with an honest interval.
+ *
+ * Returns a point estimate ONLY when the sample can support one, and always
+ * alongside a 95% confidence interval from Welch's t (unequal variances — the
+ * two arms have no reason to share one).
+ *
+ * `reportable` is the flag callers must respect before showing a number to a
+ * human. When the interval straddles zero, the honest reading is "no detectable
+ * difference", not the point estimate — which will always be non-zero and will
+ * always look like a result.
+ *
+ * ⚠ CAUSALITY: this is observational and self-selected. Growers who follow
+ * advice differ from those who don't in ways that also affect yield — they tend
+ * to be more engaged, better resourced, farming better land. Even a large,
+ * significant delta here is a CORRELATION. Proving the advice caused it needs a
+ * randomised or matched design (a proper O04 study). Every consumer of this
+ * object must carry that caveat; `interpretation` states it.
+ */
 function compareGroups(withKgs, withoutKgs) {
-  if (withKgs.length < MIN_GROUP || withoutKgs.length < MIN_GROUP) return null;
+  if (withKgs.length < MIN_GROUP || withoutKgs.length < MIN_GROUP) return null; // privacy floor
+
   const a = mean(withKgs), b = mean(withoutKgs);
-  return {
+  const base = {
     withN: withKgs.length, withoutN: withoutKgs.length,
     withMeanYield: round(a), withoutMeanYield: round(b),
-    deltaPct: b > 0 ? round(((a - b) / b) * 100) : null,
+    observational: true,
+  };
+
+  // Statistical floor: below this we report the group means but refuse a delta.
+  if (withKgs.length < MIN_EFFECT_N || withoutKgs.length < MIN_EFFECT_N) {
+    return {
+      ...base,
+      deltaPct: null,
+      reportable: false,
+      reason: "insufficient_sample",
+      needPerArm: MIN_EFFECT_N,
+      interpretation:
+        `Too few plots to estimate an effect (have ${withKgs.length} vs ${withoutKgs.length}, ` +
+        `need ${MIN_EFFECT_N} each). Group means are shown for transparency only — do not quote a lift.`,
+    };
+  }
+
+  const va = variance(withKgs), vb = variance(withoutKgs);
+  const na = withKgs.length, nb = withoutKgs.length;
+  const se = Math.sqrt(va / na + vb / nb);
+
+  // Welch–Satterthwaite degrees of freedom.
+  const df = se > 0
+    ? (va / na + vb / nb) ** 2 / ((va / na) ** 2 / (na - 1) + (vb / nb) ** 2 / (nb - 1))
+    : 0;
+  const t = tCrit95(df);
+  const diff = a - b;
+  const margin = t != null && se > 0 ? t * se : null;
+
+  const ciLoAbs = margin != null ? diff - margin : null;
+  const ciHiAbs = margin != null ? diff + margin : null;
+  const significant = ciLoAbs != null && (ciLoAbs > 0 || ciHiAbs < 0);
+
+  return {
+    ...base,
+    deltaPct: b > 0 ? round((diff / b) * 100) : null,
+    deltaKgPerAcre: round(diff),
+    ci95KgPerAcre: ciLoAbs == null ? null : [round(ciLoAbs), round(ciHiAbs)],
+    ci95Pct: ciLoAbs == null || !(b > 0) ? null : [round((ciLoAbs / b) * 100), round((ciHiAbs / b) * 100)],
+    dfWelch: round(df),
+    significant,
+    reportable: significant,
+    interpretation: significant
+      ? `Followers yielded ${round(diff)} kg/acre more on average (95% CI ${round(ciLoAbs)} to ${round(ciHiAbs)}). ` +
+        "Observational and self-selected — this is an association, not proof the advice caused it."
+      : "No statistically detectable difference: the 95% confidence interval includes zero. " +
+        "Do not report a lift figure from this.",
   };
 }
 
@@ -235,13 +321,35 @@ function registerOutcomeRoutes(app, { requireAuth, requireStaff, anyAuth, visibl
     const c = model.crops.find((x) => x.crop.toLowerCase() === crop);
     if (!c || !c.adviceEffect)
       return res.json({ crop: req.query.crop || null, available: false, reason: "insufficient_outcomes", minSamples: model.minSamples });
+
+    const eff = c.adviceEffect;
+
+    // A lift figure is only shown when the data supports one. Previously this
+    // endpoint quoted deltaPct unconditionally — which meant it could tell a
+    // farmer "advice lifted yield 23%" off two plots versus two. That is the
+    // single most damaging thing an outcome loop can do: it makes an unfounded
+    // claim to the person deciding what to spend money on.
+    if (!eff.reportable) {
+      return res.json({
+        crop: c.crop, available: false,
+        reason: eff.reason || "not_statistically_detectable",
+        sampleSize: c.n,
+        note: `We do not yet have enough harvest reports for ${c.crop} to say whether the advice ` +
+              `changed yields. ${c.n} plot(s) reported so far — the figure will appear when it means something.`,
+      });
+    }
+
     res.json({
       crop: c.crop, available: true, sampleSize: c.n,
-      followedAdviceYieldLiftPct: c.adviceEffect.deltaPct,
-      followersMeanYieldKgPerAcre: c.adviceEffect.withMeanYield,
-      note: c.adviceEffect.deltaPct != null && c.adviceEffect.deltaPct > 0
-        ? `Growers who followed PHYTOSPEX advice for ${c.crop} yielded about ${c.adviceEffect.deltaPct}% more (from ${c.n} reported plots).`
-        : `Outcome data for ${c.crop} is still building (${c.n} plots).`,
+      followedAdviceYieldLiftPct: eff.deltaPct,
+      confidenceInterval95Pct: eff.ci95Pct,
+      followersMeanYieldKgPerAcre: eff.withMeanYield,
+      nonFollowersMeanYieldKgPerAcre: eff.withoutMeanYield,
+      observational: true,
+      note: `Growers who followed the advice for ${c.crop} yielded about ${eff.deltaPct}% more ` +
+            `(95% confidence: ${eff.ci95Pct[0]}% to ${eff.ci95Pct[1]}%, from ${c.n} reported plots). ` +
+            "This compares growers who chose to follow the advice with those who did not, so it shows " +
+            "an association rather than proof the advice caused the difference.",
     });
   });
 }

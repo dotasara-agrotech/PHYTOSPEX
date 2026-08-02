@@ -62,3 +62,71 @@ Adafruit NeoPixel, Adafruit BusIO.
 `mock/` has a Node server that speaks the same API + WebSocket with realistic
 canned data — point the app's `DEVICE_BASE_URL` at it to develop the app before
 boards arrive. See [`mock/README.md`](mock/README.md).
+
+## End-of-line manufacturing test (E08) + serial provisioning (E10)
+
+A unit is only "born" when it has **passed test AND been given an identity that
+is recorded off-device**. Doing those together, in one operation, is what stops
+an untested board reaching a customer or a tested board losing its paperwork.
+
+```
+Factory.*         EOL test suite, NVS identity, token gate
+SerialScheme.h    the serial format + check character (Arduino-free, host-testable)
+tools/eol.js      production-line driver; writes a batch file
+tools/test_serial.cpp  host test for the serial scheme
+```
+
+### The line
+
+```bash
+cd tools
+export FACTORY_SALT='<the factory secret from AP_KEY_SALT>'
+
+node eol.js token --mac <mac>            # the unit prints its MAC at boot
+node eol.js run --mac <mac> --seq 42 --tile
+# → self-test, then serial assignment, then provisioning; appends to eol-batch.json
+
+node eol.js import --portal https://sales.dotasaraagrotech.in --token <staff-bearer>
+# → the whole batch lands in the sales portal's serial registry (I06), in_stock
+```
+
+That last step is the point: a unit leaving the line is already in the
+commercial system, with no re-keying.
+
+### What the test actually checks
+
+Battery gauge, temperature sensor, SoftAP, and **every one of the 8 optical
+channels** — LED-off vs LED-on delta per channel, so a board with a single dead
+LED fails. `--tile` additionally verifies reflectance against the golden
+reference tile (needs a white/dark calibration first).
+
+EOL is all-or-nothing: a field health check tolerates
+`OPTIC_MIN_WORKING_CHANNELS`, but shipping a unit does not.
+
+### Refusals (defence in depth)
+
+- **The device refuses to provision without a passing self-test on record** —
+  not just the tool. Bypassing `eol.js` does not get you a serial.
+- Provisioning is **one-time**; a second attempt is refused until a factory reset,
+  which is written to the event log.
+- Malformed serials are rejected by the check character.
+- Every factory endpoint is gated by a token derived from `AP_KEY_SALT` + the
+  chip's own eFuse MAC — so the routes are inert in the field, and a token for
+  one unit is useless on another.
+
+### Serial format
+
+`PHX-<HW>-<YYWW>-<NNNN><C>` — e.g. `PHX-C2-2631-0042F`. The trailing check
+character catches every adjacent transposition and >90% of single-character
+errors, because these get read off a label and typed into a warranty lookup.
+
+Verify both implementations agree before a production run:
+
+```bash
+c++ -std=c++17 -I../include -o /tmp/test_serial test_serial.cpp && /tmp/test_serial
+node eol.js selftest-vectors        # must print the same reference vectors
+```
+
+⚠ `FACTORY_TILE_REFLECTANCE` / `FACTORY_TILE_TOLERANCE` in `config.h` are
+placeholders. Measure them against the actual tile and known-good units before
+using `--tile` as a pass/fail gate.

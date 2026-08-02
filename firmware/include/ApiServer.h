@@ -10,13 +10,14 @@
 // I2C/SPI and the WebSocket on a single task.
 
 namespace ApiServer {
-    enum class Cmd { None, CalWhite, CalDark, Scan };
+    enum class Cmd { None, CalWhite, CalDark, Scan, FactoryTest };
 
     struct Command {
         Cmd    cmd = Cmd::None;
         String op;
         int    integrationMs = 0;
         int    averages = 0;
+        bool   goldenTile = false;   // FactoryTest: run the reference-tile check too
     };
 
     void begin(const String& serial, const String& ssid, const String& passphrase);

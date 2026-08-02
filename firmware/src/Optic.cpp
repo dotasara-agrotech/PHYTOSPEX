@@ -244,6 +244,31 @@ OpticHealth probe() {
     return gHealth;
 }
 
+bool channelProbe(int index, int integrationMs, int averages, long& darkOut, long& litOut) {
+    darkOut = litOut = 0;
+    if (index < 0 || index >= CHANNEL_COUNT) return false;
+    if (!adcVerify()) { gHealth.adcResponding = false; gReady = false; return false; }
+    gHealth.adcResponding = true;
+    gReady = true;
+
+    const int integ = integrationMs > 0 ? integrationMs : DEFAULT_INTEGRATION_MS;
+    const int n = averages > 0 ? averages : DEFAULT_AVERAGES;
+
+    ledsOff();
+    delay(integ);
+    long off = 0;
+    for (int a = 0; a < n; a++) off += adcReadOnce();
+    darkOut = off / n;
+
+    ledOn(index);
+    delay(integ);
+    long on = 0;
+    for (int a = 0; a < n; a++) on += adcReadOnce();
+    litOut = on / n;
+    ledsOff();
+    return true;
+}
+
 OpticHealth health() { return gHealth; }
 bool adcResponding() { return gHealth.adcResponding; }
 bool calibrationValid() { return gCalValid; }

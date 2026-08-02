@@ -31,6 +31,14 @@ COPY . .
 # Persisted store lives here; override with HR_DATA_DIR to point at a mount.
 ENV HR_DATA_DIR=/app/data
 
+# --- C05 container hardening ---------------------------------------------
+# Run as the unprivileged `node` user (uid 1000) that the official image ships.
+# A container escape then starts without root, and a compromised process cannot
+# rewrite its own application code. The data directory is chowned because the
+# app must still be able to write its store.
+RUN mkdir -p /app/data && chown -R node:node /app
+USER node
+
 EXPOSE 8080
 
 CMD ["node", "server.js"]

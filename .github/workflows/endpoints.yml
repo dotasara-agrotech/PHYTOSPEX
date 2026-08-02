@@ -1,0 +1,42 @@
+# C17 — certificate expiry and endpoint monitoring.
+#
+# Runs daily from outside the infrastructure, with no GCP credentials. That is
+# the point: it sees what a visitor sees. A certificate can read ACTIVE in the
+# console while the load balancer serves the wrong one for a hostname, and a
+# console-side renewal check would never notice.
+#
+# A failure here opens a GitHub notification, which is a cheap alerting channel
+# that costs nothing and needs no on-call tooling. C09 replaces it with real
+# alert policies when there is someone to page.
+name: Endpoints
+
+on:
+  schedule:
+    - cron: '0 3 * * *'      # 08:30 IST daily
+  workflow_dispatch:
+  push:
+    paths: ['scripts/ops/check-endpoints.sh', '.github/workflows/endpoints.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Certificates and health
+        run: bash scripts/ops/check-endpoints.sh --ci
+
+      # Exit 1 = expiring soon (warning), exit 2 = down or expired (critical).
+      # Both fail the job; the log distinguishes them.
+      - name: Explain a failure
+        if: failure()
+        run: |
+          echo "::error::An endpoint is unhealthy or a certificate is near expiry."
+          echo "Google-managed certificates auto-renew, so the usual causes are:"
+          echo "  • DNS moved and the managed cert is stuck PROVISIONING"
+          echo "  • the hostname resolves somewhere that serves a different cert"
+          echo "  • the Cloud Run service behind the load balancer is down"
+          echo "Check: gcloud compute ssl-certificates list --project shaped-totem-503912-k2"

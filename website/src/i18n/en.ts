@@ -253,6 +253,60 @@ export const en = {
   "footer.rights": "All rights reserved.",
   "footer.builtIn": "Built in India.",
 
+  /* --- Credibility strip (home) --- */
+  "proof.title": "Built on published agronomy, not guesswork",
+  "proof.lede":
+    "We are a young company with no track record to point at yet. So instead of testimonials, here is exactly what the advice rests on — and where it stops.",
+  "proof.1.title": "Grounded in ICAR & Soil Health Card guidance",
+  "proof.1.body": "Every recommendation is drawn from published Indian agronomic sources, and the app shows you which one.",
+  "proof.2.title": "Every dose capped at a safe maximum",
+  "proof.2.body": "Before any quantity reaches your screen it is checked against a source-backed limit. Over-application is refused, not rounded.",
+  "proof.3.title": "Works with no signal at all",
+  "proof.3.body": "The instrument talks to your phone over its own Wi-Fi. Nothing needs the internet until you choose to sync.",
+  "proof.4.title": "English and हिन्दी throughout",
+  "proof.4.body": "Not a translated afterthought — both languages were built in from the first screen, including the manual.",
+
+  /* --- How it works, summarised on the home page --- */
+  "home.how.title": "Four steps, standing in the field",
+  "home.how.body": "No sample posting, no lab queue, no waiting for a report that arrives after the sowing window.",
+  "cta.seeHow": "See how it works in detail",
+
+  /* --- Closing CTA band --- */
+  "cta.band.title": "We are placing units with farmers this season",
+  "cta.band.body":
+    "Pilots are open to farmers, FPOs, KVKs and agricultural institutions. If you would like to try one, or just want to ask something, we read every message.",
+  "cta.band.action": "Get in touch",
+
+  /* --- FAQ --- */
+  "nav.faq": "FAQ",
+  "faq.title": "Questions we get asked",
+  "faq.lede": "Straight answers, including to the awkward ones.",
+  "faq.q1": "Can I buy one today?",
+  "faq.a1":
+    "Not yet. PHYTOSPEX is completing regulatory certification and laboratory validation, and we are not taking general orders until that is finished. Pilot placements are open now, and we will publish pricing and availability the moment we can honour them.",
+  "faq.q2": "How accurate is it?",
+  "faq.a2":
+    "This is the question we are least willing to answer loosely. The instrument measures reflected light honestly and repeatably; turning that into soil chemistry is the hard part, and our validation against accredited laboratory results is not complete. Until it is, the app shows a confidence range with every value and tells you plainly where it is uncertain. We would rather lose a sale than quote an accuracy figure we cannot yet defend.",
+  "faq.q3": "Does it replace a laboratory soil test?",
+  "faq.a3":
+    "No, and we would be careful of anyone who says their handheld device does. A laboratory measures soil chemistry directly. This measures light and infers from it. It is built to give you a fast, in-field indication between lab tests — not to replace the Soil Health Card.",
+  "faq.q4": "Does it need internet or a smartphone?",
+  "faq.a4":
+    "It needs an Android phone, but no internet. The device creates its own Wi-Fi hotspot that your phone joins. Readings, advice and history are stored on the phone and sync only when you next have a connection — and only if you are signed in.",
+  "faq.q5": "What does it actually measure?",
+  "faq.a5":
+    "It shines eight wavelengths of light, from violet to near-infrared, onto a prepared soil sample and measures what comes back. The shape of that reflectance curve carries information about organic matter, moisture and soil condition, which the app converts into indicators with a confidence range.",
+  "faq.q6": "Who is it for?",
+  "faq.a6":
+    "Individual farmers who want an answer at the plot; FPOs and cooperatives sharing one instrument across many member fields; and KVKs, universities and government bodies doing extension work who need exportable records.",
+  "faq.q7": "What happens to my data?",
+  "faq.a7":
+    "Readings stay on your phone unless you sign in and sync. If you do, they are stored on servers in India. We do not sell your data or share it with advertisers, and you can ask us to export or delete it at any time.",
+  "faq.q8": "How do I get involved in a pilot?",
+  "faq.a8":
+    "Email us with your district, what you grow, and roughly how much land — that is genuinely all we need to start a conversation. We reply within two working days.",
+  "faq.more": "Something we have not answered?",
+
   /* --- Errors --- */
   "404.title": "Page not found",
   "404.body": "That page does not exist, or has moved.",

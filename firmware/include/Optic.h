@@ -61,4 +61,10 @@ namespace Optic {
     // Does a freshly measured raw vector show real per-channel signal vs dark?
     // (Guards against the optics failing between calibration and a scan.)
     bool scanSignalValid(const long* raw, int n);
+
+    // Measure ONE channel's LED-off and LED-on levels. probe() only exercises
+    // channel 0, which is enough for a health check but not for end-of-line
+    // test — a unit with one dead LED would pass. E08 walks every channel with
+    // this. Returns false if the ADC is not responding.
+    bool channelProbe(int index, int integrationMs, int averages, long& darkOut, long& litOut);
 }

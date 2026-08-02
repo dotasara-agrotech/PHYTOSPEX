@@ -1,0 +1,107 @@
+---
+import Icon from "./Icon.astro";
+import { useTranslations, type Locale } from "../i18n";
+
+/**
+ * The credibility section a "Trust & Authority" page normally fills with
+ * customer logos, certifications and case-study metrics.
+ *
+ * We have none of those — no customers, no certification yet, no field results.
+ * Inventing them is out of the question, and leaving the section out would lose
+ * the one thing we CAN evidence: what the advice is built on and where it stops.
+ * So this states the substantiable claims and says plainly why there are no
+ * testimonials, which for a pre-launch instrument reads as more credible than
+ * borrowed authority would.
+ */
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+
+const items = [
+  { icon: "book", title: t("proof.1.title"), body: t("proof.1.body") },
+  { icon: "shield", title: t("proof.2.title"), body: t("proof.2.body") },
+  { icon: "offline", title: t("proof.3.title"), body: t("proof.3.body") },
+  { icon: "language", title: t("proof.4.title"), body: t("proof.4.body") },
+];
+---
+
+<section class="section section--alt proof">
+  <div class="wrap">
+    <div class="proof__head">
+      <h2>{t("proof.title")}</h2>
+      <p class="lede">{t("proof.lede")}</p>
+    </div>
+
+    <ul class="proof__grid">
+      {
+        items.map((i) => (
+          <li class="proof__item">
+            <span class="proof__icon" aria-hidden="true">
+              <Icon name={i.icon} size={20} />
+            </span>
+            <div>
+              <h3>{i.title}</h3>
+              <p>{i.body}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .proof__head {
+    max-width: var(--measure);
+    margin-bottom: var(--s-12);
+  }
+
+  .proof__grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--s-8) var(--s-12);
+  }
+
+  @media (min-width: 44rem) {
+    .proof__grid {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .proof__item {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--s-4);
+    align-items: start;
+    margin: 0;
+    max-width: none;
+  }
+
+  /* A tinted disc rather than a bare glyph: it gives the icon a deliberate
+     footprint and keeps the four rows visually aligned regardless of title length. */
+  .proof__icon {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    color: var(--sage-dark);
+  }
+
+  .proof__item h3 {
+    font-size: 1.02rem;
+    margin-bottom: var(--s-2);
+  }
+
+  .proof__item p {
+    margin-bottom: 0;
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+  }
+</style>

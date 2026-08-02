@@ -1,0 +1,91 @@
+---
+import Icon from "./Icon.astro";
+import { localePath, useTranslations, type Locale } from "../i18n";
+import { company } from "../data/company";
+
+/**
+ * The closing ask, repeated on every content page.
+ *
+ * One primary action only. The email is shown as text as well as being a link
+ * because a farmer or an FPO officer may well be reading this on a phone with
+ * no mail client configured, and needs to be able to write it down.
+ */
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+---
+
+<section class="cta-band">
+  <div class="wrap cta-band__inner">
+    <div class="cta-band__copy">
+      <h2>{t("cta.band.title")}</h2>
+      <p>{t("cta.band.body")}</p>
+    </div>
+    <div class="cta-band__actions">
+      <a class="btn btn--primary" href={localePath(locale, "/contact")}>
+        {t("cta.band.action")}
+        <Icon name="arrowRight" size={17} />
+      </a>
+      <a class="cta-band__mail" href={`mailto:${company.email}`}>
+        <Icon name="mail" size={16} />
+        <span>{company.email}</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<style>
+  .cta-band {
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+    background: var(--cream);
+    padding-block: var(--s-12);
+  }
+
+  .cta-band__inner {
+    display: grid;
+    gap: var(--s-8);
+    align-items: center;
+  }
+
+  @media (min-width: 52rem) {
+    .cta-band__inner {
+      grid-template-columns: 1.4fr auto;
+      gap: var(--s-12);
+    }
+  }
+
+  .cta-band h2 {
+    font-size: var(--step-h2);
+    margin-bottom: var(--s-3);
+  }
+
+  .cta-band p {
+    margin-bottom: 0;
+    color: var(--ink-muted);
+  }
+
+  .cta-band__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-4);
+  }
+
+  .cta-band__mail {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: 34px;
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+    text-decoration: none;
+  }
+
+  .cta-band__mail:hover {
+    color: var(--link-hover);
+    text-decoration: underline;
+  }
+</style>

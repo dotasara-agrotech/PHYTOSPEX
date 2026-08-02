@@ -77,6 +77,21 @@ static const uint32_t OPTIC_PROBE_INTERVAL_MS = 8000;    // main-loop optical he
 #define FACTORY_CAL_DATE  "2026-05-12"
 #define FACTORY_CAL_TILE  "pass"   // golden reference-tile result
 
+// ---- E08 end-of-line test / E10 provisioning ----
+// The factory endpoints are gated by a token derived from AP_KEY_SALT + the
+// chip's eFuse MAC, so only a jig holding the factory secret can drive them and
+// a token for one unit is useless on another. 8 chars of the unambiguous
+// alphabet ≈ 40 bits — ample against an attacker who must also be on the unit's
+// own SoftAP, and short enough to pass around a production line.
+#define FACTORY_TOKEN_CHARS 8
+// Refuse to test a unit that is too flat to trust the analog front end.
+static const float FACTORY_MIN_BATTERY_V = 3.60f;
+// Golden reference tile: a nominal 50 % diffuse grey, flat across Vis–NIR.
+// ⚠ CALIBRATE THESE against the actual tile before production — the tolerance
+// below is a placeholder and must come from measuring known-good units.
+static const float FACTORY_TILE_REFLECTANCE = 0.50f;
+static const float FACTORY_TILE_TOLERANCE   = 0.08f;
+
 // ---- Signed OTA updates ----
 // The app streams a signed firmware image to POST /api/ota; the device verifies
 // SHA-256 + an ECDSA P-256 signature over that hash against the release PUBLIC

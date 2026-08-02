@@ -1,0 +1,132 @@
+# C03 — firmware CI.
+#
+# Three things, cheapest first:
+#   1. the serial scheme's host test (milliseconds, no toolchain)
+#   2. firmware and the production-line tool agree on what a serial IS
+#   3. the ESP32-S3 image actually compiles
+#
+# (2) matters more than it looks. The serial format is implemented twice — in
+# C++ for the device and in JS for the EOL jig. If they ever drift, units get
+# labelled with numbers the device rejects, and you find out on the production
+# line. Both sides assert the same reference vectors; this job compares them.
+name: Firmware
+
+on:
+  push:
+    branches: [main]
+    paths: ['firmware/**', '.github/workflows/firmware.yml']
+  pull_request:
+    paths: ['firmware/**', '.github/workflows/firmware.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  serial-scheme:
+    name: Serial scheme (host)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
+      - name: C++ host test
+        working-directory: firmware/tools
+        run: |
+          c++ -std=c++17 -I../include -o /tmp/test_serial test_serial.cpp
+          /tmp/test_serial | tee /tmp/cpp.txt
+
+      - name: JS reference vectors
+        working-directory: firmware/tools
+        run: node eol.js selftest-vectors | tee /tmp/js.txt
+
+      - name: The two implementations must produce identical serials
+        run: |
+          # Pull the PHX-... vectors out of both outputs and diff them.
+          grep -o 'PHX-[A-Z0-9-]*' /tmp/cpp.txt | sort -u > /tmp/cpp.vec
+          grep -o 'PHX-[A-Z0-9-]*' /tmp/js.txt  | sort -u > /tmp/js.vec
+          echo "--- C++ ---"; cat /tmp/cpp.vec
+          echo "--- JS  ---"; cat /tmp/js.vec
+          if ! diff -u /tmp/cpp.vec /tmp/js.vec; then
+            echo "FAIL: firmware and the EOL tool disagree about the serial format."
+            echo "Units would be labelled with serials the device rejects."
+            exit 1
+          fi
+          test -s /tmp/cpp.vec || { echo "FAIL: no vectors produced"; exit 1; }
+
+  build:
+    name: ESP32-S3 build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            firmware/.pio
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build
+        working-directory: firmware
+        run: pio run -e phytospex
+
+      # Flash is ~75 % of a 1.9 MB partition. Dual-OTA means the image must fit
+      # the slot with room to grow, so fail before a release discovers it.
+      - name: Flash budget
+        working-directory: firmware
+        run: |
+          size=$(stat -c%s .pio/build/phytospex/firmware.bin)
+          limit=1887436   # 96 % of the 1,966,080-byte app partition
+          echo "firmware.bin: ${size} bytes (limit ${limit})"
+          test "$size" -lt "$limit" || { echo "FAIL: image will not leave room in the OTA slot"; exit 1; }
+
+  mock-device:
+    name: Mock device + EOL flow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
+      # End-to-end without hardware: boot the mock, run the factory self-test,
+      # assign a serial, provision it, and confirm a FAILING board is refused.
+      - name: EOL flow against the mock device
+        working-directory: firmware
+        env:
+          FACTORY_SALT: PHYTOSPEX-FACTORY-SALT-REPLACE-ME
+        run: |
+          cd mock && npm install --omit=dev --silent 2>/dev/null || true
+          PORT=8099 MOCK_MAC=0a1b2c3d4e5f node mock-device.js & sleep 2
+          PORT=8098 MOCK_MAC=aabbccddeeff DEAD_CHANNEL=3 node mock-device.js & sleep 2
+          cd ../tools
+
+          echo "--- a good board should provision ---"
+          node eol.js run --host 127.0.0.1:8099 --mac 0a1b2c3d4e5f --seq 42 --tile
+
+          echo "--- a board with a dead channel must NOT ---"
+          if node eol.js run --host 127.0.0.1:8098 --mac aabbccddeeff --seq 1; then
+            echo "FAIL: a failing board was provisioned"; exit 1
+          fi
+          echo "correctly refused"
+
+          echo "--- and the device itself refuses, even bypassing the tool ---"
+          TOK=$(node eol.js token --mac aabbccddeeff)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            http://127.0.0.1:8098/api/factory/provision \
+            -H "X-Factory-Token: $TOK" -H 'content-type: application/json' \
+            -d '{"serial":"PHX-C2-2631-0001W","batch":"B-1"}')
+          test "$code" = "409" || { echo "FAIL: expected 409, got $code"; exit 1; }
+          echo "device refused with 409"
