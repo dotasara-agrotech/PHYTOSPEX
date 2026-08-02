@@ -192,6 +192,35 @@ const call = async (method, url, { token, body } = {}) => {
     staffTok = tok;
   });
 
+  // ─────────────────────────── first-run credential (B01)
+  console.log("\nThe seeded password is not permanent (B01)");
+
+  await check("a first-run password reaches nothing until it is changed", async () => {
+    const seeded = db.allStaff().find((s) => s.email === "smoke@test.local");
+    assert.ok(seeded.mustChangePassword, "the seeded superadmin must be flagged");
+    for (const [method, url] of [["GET", "/api/v1/staff"], ["GET", "/api/v1/scans"], ["GET", "/api/v1/orgs"]]) {
+      const r = await call(method, url, { token: staffTok });
+      assert.strictEqual(r.status, 403, `${method} ${url} must be refused`);
+      assert.strictEqual(r.body.error, "password_change_required");
+    }
+    // ...but the routes needed to COMPLY must work, or the account is bricked.
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: staffTok })).status, 200);
+  });
+
+  await check("changing it clears the block and rotates the token", async () => {
+    const r = await call("POST", "/api/v1/staff/password", {
+      token: staffTok, body: { current: "smoke-password-1234", next: "chosen-password-4567" },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.token && r.body.token !== staffTok, "the token must be rotated, not killed");
+    const dead = staffTok;
+    staffTok = r.body.token;
+    assert.strictEqual((await call("GET", "/api/v1/staff", { token: dead })).status, 401,
+      "the pre-change token must stop working");
+    assert.strictEqual((await call("GET", "/api/v1/staff", { token: staffTok })).status, 200);
+    assert.ok(!db.allStaff().find((s) => s.email === "smoke@test.local").mustChangePassword);
+  });
+
   await check("the session list marks the current device (B08)", async () => {
     const r = await call("GET", "/api/v1/staff/sessions", { token: staffTok });
     assert.strictEqual(r.status, 200);

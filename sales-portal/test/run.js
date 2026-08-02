@@ -15,6 +15,8 @@ const DB = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sales-test-")), "sal
 process.env.DB_FILE = DB;
 process.env.SALES_OWNER_EMAIL = "owner@test.local";
 process.env.SALES_OWNER_PASSWORD = "owner-password-1234";
+// The seeded password is ISSUED, so B01 forces a change at first sign-in.
+const OWNER_PASSWORD = "owner-chosen-password-4567";
 // Set BEFORE requiring the server so the encrypted-at-rest path is what the
 // tests actually exercise — testing the unencrypted fallback would prove nothing
 // about production.
@@ -177,7 +179,79 @@ function makeStaff(email, role, password = "staff-password-1234") {
 
   // ───────────────────────────────────── auth + RBAC (I02)
   section("Auth & RBAC (I02)");
-  const owner = await login("owner@test.local", "owner-password-1234");
+  let owner = await login("owner@test.local", "owner-password-1234");
+
+  // B01 — the seeded owner's password was ISSUED (printed to a deploy log, or
+  // typed into a config), so it is a shared credential and must reach nothing
+  // until it is replaced. This portal issues tax invoices; a permanent
+  // first-run password on it is not a small thing.
+  await check("a first-run password reaches nothing until it is changed", async () => {
+    assert.ok(dbmod.get("SELECT must_change_password FROM staff WHERE email = ?", "owner@test.local").must_change_password,
+      "the seeded owner must be flagged");
+    for (const [method, url] of [["GET", "/api/v1/products"], ["GET", "/api/v1/invoices"], ["GET", "/api/v1/audit"]]) {
+      const r = await call(method, url, { token: owner });
+      assert.strictEqual(r.status, 403, `${method} ${url} must be refused`);
+      assert.strictEqual(r.body.error, "password_change_required");
+    }
+    // ...but the routes needed to COMPLY must work, or the account is bricked.
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: owner })).status, 200);
+  });
+
+  await check("changing it clears the block and rotates the token", async () => {
+    const r = await call("POST", "/api/v1/staff/password",
+      { token: owner, body: { current: "owner-password-1234", next: OWNER_PASSWORD } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.token && r.body.token !== owner, "the token must be rotated, not killed");
+    const dead = owner;
+    owner = r.body.token;
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: dead })).status, 401,
+      "the pre-change token must stop working");
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: owner })).status, 200);
+    assert.ok(!dbmod.get("SELECT must_change_password FROM staff WHERE email = ?", "owner@test.local").must_change_password);
+  });
+
+  await check("a plaintext bootstrap password is REFUSED in production", () => {
+    const { loadBootstrapPassword, hashPassword } = require("../../shared/identity/password");
+    const opts = { hashEnv: "X_HASH", fileEnv: "X_FILE", plainEnv: "X_PLAIN" };
+
+    assert.throws(
+      () => loadBootstrapPassword({ ...opts, env: { X_PLAIN: "p", NODE_ENV: "production" } }),
+      /plaintext password and NODE_ENV=production/,
+      "production must not accept a password from an env var");
+
+    // Dev keeps the convenient path, but says so.
+    const dev = loadBootstrapPassword({ ...opts, env: { X_PLAIN: "p", NODE_ENV: "development" } });
+    assert.strictEqual(dev.source, "X_PLAIN");
+    assert.ok(dev.warn, "the plaintext path must warn even in dev");
+
+    // A hash is accepted anywhere and never yields the plaintext back.
+    const prod = loadBootstrapPassword({ ...opts, env: { X_HASH: hashPassword("a-password"), NODE_ENV: "production" } });
+    assert.strictEqual(prod.source, "X_HASH");
+    assert.strictEqual(prod.plain, null);
+    assert.ok(!prod.warn);
+
+    // A malformed hash must fail loudly, not quietly generate a random password
+    // while the operator believes their secret is in use.
+    assert.throws(() => loadBootstrapPassword({ ...opts, env: { X_HASH: "nonsense" } }), /salt:hash/);
+    // Same for a secret file that cannot be read.
+    assert.throws(() => loadBootstrapPassword({ ...opts, env: { X_FILE: "/nonexistent/secret" } }), /could not be read/);
+  });
+
+  await check("an account created BY an admin is flagged too — they know the password", async () => {
+    const r = await call("POST", "/api/v1/staff", {
+      token: owner,
+      body: { name: "New Hire", email: "hire@test.local", role: "viewer", password: "issued-by-the-owner-1" },
+    });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    assert.ok(dbmod.get("SELECT must_change_password FROM staff WHERE email = ?", "hire@test.local").must_change_password,
+      "a password chosen by someone else is a shared credential");
+
+    // They enrol a factor, and are still held at the password gate.
+    const tok = await login("hire@test.local", "issued-by-the-owner-1");
+    const blocked = await call("GET", "/api/v1/products", { token: tok });
+    assert.strictEqual(blocked.status, 403);
+    assert.strictEqual(blocked.body.error, "password_change_required");
+  });
   makeStaff("mgr@test.local", "manager");
   makeStaff("sales@test.local", "sales");
   makeStaff("store@test.local", "store");
@@ -869,10 +943,14 @@ function makeStaff(email, role, password = "staff-password-1234") {
     // sign-on, and sessions never expire.
     assert.ok(r.body.caveats.some((c) => /B04|single sign-on/i.test(c)),
       "must still declare that central identity does not exist");
-    assert.ok(r.body.caveats.some((c) => /B08|expire/i.test(c)),
-      "must still declare that sessions do not expire");
+    assert.ok(r.body.built.B08, "session hardening is built now — say so");
+    // Caveats must not outlive the gap they describe. Both of these were true
+    // earlier today and are now false; a stale caveat is a lie in the same way
+    // an overstated accuracy figure is, and this endpoint exists to be honest.
     assert.ok(!r.body.caveats.some((c) => /No MFA/i.test(c)),
       "the no-MFA caveat is now false and must be gone");
+    assert.ok(!r.body.caveats.some((c) => /do not expire/i.test(c)),
+      "the sessions-never-expire caveat is now false and must be gone");
   });
 
   server.close();

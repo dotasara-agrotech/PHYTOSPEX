@@ -60,6 +60,21 @@
         </p>
       </div>
 
+      <!-- B01. The password you were given is a shared credential: whoever
+           issued it knows it. Nothing else in the portal is reachable until
+           this is done — the server enforces that, not just this form. -->
+      <div class="card hidden" id="pwStep">
+        <h2>Choose your own password</h2>
+        <p class="muted small">
+          The password you signed in with was issued to you, so someone else
+          knows it. Pick your own before using the portal.
+        </p>
+        <label>Current password <input type="password" id="pwCurrent" autocomplete="current-password" /></label>
+        <label>New password <input type="password" id="pwNext" autocomplete="new-password" /></label>
+        <p class="muted small">At least 12 characters — this portal issues invoices.</p>
+        <button class="btn" id="doPwChange">Set password</button>
+      </div>
+
       <div id="loginMsg"></div>
     </main>
 

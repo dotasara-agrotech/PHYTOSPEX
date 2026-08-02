@@ -1338,6 +1338,87 @@ catching `staffSessions`, the renamed `staff_token`, and the five new
 - **Sessions are per-service.** Revoking on one portal does nothing to the other
   two — that is B04's job.
 
+## B01 ✅ — the first-run password is no longer permanent (2026-08-02)
+
+Third chunk of the day. B02 was marked ✅ while its own dependency B01 sat 🟡,
+which is incoherent, so B01 was the obvious next piece.
+
+**The defect was the same shape as the dead `totp.js`.** The HR portal set
+`mustChangePassword: true` on the seeded admin and *returned it in the API* —
+and enforced it **nowhere**. The bootstrap password, the one printed to a deploy
+log, worked forever. A flag that looks like a control and is checked nowhere is
+worse than no flag, because it stops anyone asking the question. The grower and
+sales portals did not even have the field.
+
+**Now enforced at the session layer**, next to the MFA check, so it covers every
+route by default. Exempt: change-my-password, who-am-I, sign-out — enough to
+comply or leave, and nothing else. Applies to admin-created accounts too: if
+somebody else chose your password, they know it, so it is a shared credential
+until you replace it.
+
+**`shared/identity/password.js` → `loadBootstrapPassword`**, preference order:
+1. `*_PASSWORD_HASH` — a scrypt `salt:hash`. The service never sees the
+   plaintext. `scripts/ops/hash-password.js` generates it (input never echoed).
+2. `*_PASSWORD_FILE` — a mounted secret. Plaintext exists only in the container
+   filesystem, not in `--set-env-vars` or `gcloud describe`.
+3. `*_PASSWORD` — legacy, and **refused outright when `NODE_ENV=production`**.
+4. nothing — generate and print once.
+
+Refusing plaintext in production is what makes the phase's "no plain
+`STAFF_PASSWORD`" literally true rather than aspirational, and it costs nothing
+in running systems: the bootstrap path only executes when the account store is
+empty, so only a *fresh* production deploy is affected. Verified against the
+built image: `docker run -e SALES_OWNER_PASSWORD=… ` exits with the error naming
+the hash and file alternatives. A malformed hash and an unreadable secret file
+both fail loudly too — the dangerous failure mode is quietly generating a random
+password while the operator believes their secret is in use.
+
+**Also changed:** the sales and grower portals now ROTATE the session token on a
+password change instead of killing every session including the current one.
+Killing it forced an immediate re-login, and the TOTP code just used is spent —
+locking the operator out for up to 30 seconds at exactly the moment they are
+reacting to a suspected compromise. The grower portal previously revoked
+*nothing* on a password change.
+
+**Counts: portal 30 → 32, sales 82 → 83, HR 61 → 63.** The gate was
+mutation-tested: disabling it turns 1/2/1 checks red across the three services.
+
+### What I got wrong this round
+
+**1. I shipped a stale caveat and wrote a test that protected it.** The sales
+portal's `/capabilities` still said *"Sessions do not expire (B08). Sign out on
+shared machines."* — false since this morning — and my own test asserted a
+caveat matching `/B08|expire/` was present, so the suite was **enforcing the
+lie**. Found it by looking at a screenshot of the running UI, not from the
+tests. The test now asserts the false claims are *absent*. A stale caveat is the
+same failure as an overstated accuracy figure, on the endpoint whose entire job
+is honesty.
+
+**2. The D08 gate I wrote last chunk invented a column.** Its
+`(\w+)\s*:` key regex matched inside comments, so a comment reading
+"Enforced in lib/auth.js: the account…" produced a phantom column named `js`
+that had to be classified for CI to go green. Now strips comments first. A gate
+that invents fields trains people to ignore it just as fast as one that misses
+them.
+
+**3. `hash-password.js` printed nothing when piped.** It created a readline per
+prompt, and closing the first destroyed stdin, so the confirmation never
+resolved and the script exited silently having produced no hash. Non-TTY input
+is now read once, up front.
+
+**4. I referenced a script before writing it.** The "generate it with
+scripts/ops/hash-password.js" error message went in before the script existed —
+a fabricated pointer that would have sent an operator to a missing file. Caught
+it in the same session; the script exists and its four paths are tested.
+
+### Still missing
+- **B04** — no SSO; three separate sign-ins.
+- **B06 🟡** — payroll and bank-detail changes have no step-up because neither
+  exists yet (J05/J08).
+- **The three MFA keys are still not set in production** (B10). Unchanged and
+  still the highest-value ops task.
+- **No IAP in front of either T4 portal (B12).**
+
 ## Open questions / to confirm later
 - Exact hotspot password policy (default `phytospex` documented; may randomize
   per-device + show on WS2812B pattern or a label).

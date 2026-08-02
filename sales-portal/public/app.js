@@ -39,7 +39,7 @@ const err = (target, e) => {
 // login, which is how a mandatory second factor gets switched off again.
 const show = (id) => $(id).classList.remove("hidden");
 const hide = (id) => $(id).classList.add("hidden");
-const LOGIN_STEPS = ["passwordStep", "enrolStep", "recoveryStep", "verifyStep"];
+const LOGIN_STEPS = ["passwordStep", "enrolStep", "recoveryStep", "verifyStep", "pwStep"];
 const loginStep = (id) => { LOGIN_STEPS.forEach(hide); if (id) show(id); $("loginMsg").innerHTML = ""; };
 
 $("doLogin").onclick = async () => {
@@ -68,7 +68,37 @@ $("doEnrol").onclick = async () => {
 };
 
 $("doRecoveryDone").onclick = async () => {
-  try { loginStep(null); await start(); } catch (e) { err($("loginMsg"), e); }
+  try { await afterMfa(); } catch (e) { err($("loginMsg"), e); }
+};
+
+/**
+ * B01 — between clearing MFA and entering the app there is one more gate: an
+ * issued password must be replaced. Checking it here (rather than letting
+ * start() run and 403 on every panel) is what makes the rule visible instead
+ * of looking like a broken portal.
+ */
+async function afterMfa() {
+  const me = await api("GET", "/api/v1/staff/me");
+  if (me.staff && me.staff.mustChangePassword) {
+    loginStep("pwStep");
+    $("pwCurrent").focus();
+    return;
+  }
+  loginStep(null);
+  await start();
+}
+
+$("doPwChange").onclick = async () => {
+  try {
+    const r = await api("POST", "/api/v1/staff/password",
+      { current: $("pwCurrent").value, next: $("pwNext").value });
+    // The server rotates the token and kills every other session, so the one
+    // we hold is dead unless we take the new one.
+    if (r.token) { TOKEN = r.token; sessionStorage.setItem("sales_token", TOKEN); }
+    $("pwCurrent").value = ""; $("pwNext").value = "";
+    loginStep(null);
+    await start();
+  } catch (e) { err($("loginMsg"), e); }
 };
 
 $("doVerify").onclick = async () => {
@@ -76,8 +106,7 @@ $("doVerify").onclick = async () => {
     const usingRecovery = $("doVerify").dataset.mode === "recovery";
     await api("POST", usingRecovery ? "/api/v1/staff/totp/recovery" : "/api/v1/staff/totp/verify",
       { code: $("verifyCode").value.trim() });
-    loginStep(null);
-    await start();
+    await afterMfa();
   } catch (e) { err($("loginMsg"), e); }
 };
 

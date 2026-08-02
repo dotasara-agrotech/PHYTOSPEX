@@ -8,11 +8,20 @@
 const crypto = require("crypto");
 const db = require("./db");
 const { hashPassword, verifyPassword, newToken } = require("./auth");
+const { loadBootstrapPassword } = require("../shared/identity/password");
 const loginGuard = require("./ratelimit");
 const totp = require("./totp");
 const policy = require("../shared/identity/session");
 
 const LIMITS = policy.limitsFromEnv("PORTAL");
+
+// The only routes reachable while a password change is outstanding: comply,
+// check who you are, or leave.
+const PASSWORD_EXEMPT = new Set([
+  "/api/v1/staff/password",
+  "/api/v1/staff/me",
+  "/api/v1/staff/logout",
+]);
 
 // 429 response for a locked-out email (shared by the login route).
 function lockedResponse(res, gate) {
@@ -28,7 +37,13 @@ function lockedResponse(res, gate) {
 const ROLES = ["superadmin", "admin", "staff"];
 const publicStaff = (s) => {
   const org = s.orgId ? db.findOrgById(s.orgId) : null;
-  return { id: s.id, name: s.name, email: s.email, role: s.role, orgId: s.orgId || null, orgName: org ? org.name : null, createdAt: s.createdAt };
+  return {
+    id: s.id, name: s.name, email: s.email, role: s.role,
+    orgId: s.orgId || null, orgName: org ? org.name : null, createdAt: s.createdAt,
+    // The UI needs this to show the forced password-change step; without it the
+    // panel would sign in successfully and then 403 everywhere (B01).
+    mustChangePassword: !!s.mustChangePassword,
+  };
 };
 
 // Bootstrap: ensure a superadmin exists (in the HQ org) so the panel is reachable
@@ -38,25 +53,34 @@ function seedStaff() {
   if (db.allStaff().length > 0) return;
   const hq = db.hqOrg() || db.ensureTenancy().hq;
   const email = (process.env.STAFF_EMAIL || "admin@dotasara.local").trim();
-  const password = process.env.STAFF_PASSWORD || crypto.randomBytes(9).toString("base64url");
+  // B01 — prefers a pre-hashed secret, then a mounted secret file, and only
+  // then the legacy plaintext env var (which warns). See shared/identity.
+  const boot = loadBootstrapPassword({
+    hashEnv: "STAFF_PASSWORD_HASH",
+    fileEnv: "STAFF_PASSWORD_FILE",
+    plainEnv: "STAFF_PASSWORD",
+  });
   db.addStaff({
     id: crypto.randomUUID(),
     name: process.env.STAFF_NAME || "Administrator",
     email,
     role: "superadmin",
     orgId: hq.id,
-    passwordHash: hashPassword(password),
+    passwordHash: boot.hash,
+    // Enforced in requireStaff: this credential reaches nothing until replaced.
+    mustChangePassword: true,
     createdAt: new Date().toISOString(),
   });
   console.log("\n──────────────────────────────────────────────");
   console.log(" PHYTOSPEX portal — seeded superadmin (HQ) account");
   console.log(`   email:    ${email}`);
-  if (process.env.STAFF_PASSWORD) {
-    console.log("   password: (from STAFF_PASSWORD env)");
-  } else {
-    console.log(`   password: ${password}`);
-    console.log("   ↑ shown once — set STAFF_PASSWORD to pin it, then change it in the panel.");
+  console.log(`   source:   ${boot.source}`);
+  if (boot.generated) {
+    console.log(`   password: ${boot.plain}`);
+    console.log("   ↑ shown once — set STAFF_PASSWORD_HASH to pin it.");
   }
+  if (boot.warn) console.log(`   ⚠ ${boot.warn}`);
+  console.log("   It must be changed at first sign-in before the panel is usable.");
   console.log("──────────────────────────────────────────────\n");
 }
 
@@ -83,6 +107,9 @@ function requireStaff(req, res, next) {
     expired: session
       ? policy.expiryState({ createdAt: session.createdAt, lastSeenAt: session.lastSeenAt, ...LIMITS })
       : null,
+    // B01 — an issued password must be replaced before the panel is usable.
+    mustChangePassword: !!(member && member.mustChangePassword),
+    exempt: PASSWORD_EXEMPT.has(req.path),
   });
 
   if (!verdict.ok) {
@@ -302,8 +329,20 @@ function registerStaffRoutes(app) {
       return res.status(401).json({ error: "bad_credentials", message: "Current password is wrong." });
     if (!nextPw || nextPw.length < 8)
       return res.status(400).json({ error: "weak", message: "New password must be 8+ characters." });
-    db.updateStaff(req.staff.id, { passwordHash: hashPassword(nextPw) });
-    res.json({ ok: true });
+    db.updateStaff(req.staff.id, { passwordHash: hashPassword(nextPw), mustChangePassword: false });
+    // Every OTHER session dies; this one is ROTATED onto a new token rather
+    // than killed. Killing it too would force an immediate re-login, and the
+    // TOTP code just used is spent — locking the operator out for up to 30
+    // seconds at exactly the moment they are reacting to a suspected
+    // compromise. Previously this route revoked nothing at all.
+    db.clearStaffSessionsFor(req.staff.id);
+    const rotated = newToken();
+    db.createStaffSession(rotated, req.staff.id, true, {
+      ip: loginGuard.clientIp(req),
+      userAgent: String(req.get("user-agent") || "").slice(0, 200) || null,
+    });
+    db.logEvent("staff.password_changed", `${req.staff.name} changed their password`, req.staff.orgId);
+    res.json({ ok: true, token: rotated, message: "Password changed. All other sessions were signed out." });
   });
 
   // --- team management (admin+ , org-scoped) ---
@@ -338,6 +377,9 @@ function registerStaffRoutes(app) {
       role: targetRole,
       orgId: targetOrg,
       passwordHash: hashPassword(password),
+      // YOU chose this password, so you know it: a shared credential until the
+      // holder replaces it (B01).
+      mustChangePassword: true,
       createdAt: new Date().toISOString(),
     });
     db.logEvent("staff.created", `${member.name} added as ${member.role}`, member.orgId);

@@ -13,6 +13,7 @@ const crypto = require("node:crypto");
 const { createRouter, createServerHandler, json, fail } = require("./lib/http");
 const { get, run, getSetting, setSetting, FILE } = require("./lib/db");
 const auth = require("./lib/auth");
+const { loadBootstrapPassword } = require("../shared/identity/password");
 const totp = require("./lib/totp");
 const rbac = require("./lib/rbac");
 const audit = require("./lib/audit");
@@ -67,8 +68,11 @@ router.get("/api/v1/capabilities", (req, res) =>
     built: {
       I01: "DB + GST money engine (integer paise, CGST/SGST vs IGST)",
       I02: "Auth, RBAC & audit trail",
+      B01: "No permanent bootstrap password — an issued password reaches nothing until it is changed",
       B02: "Mandatory TOTP second factor (shared/identity), recovery codes",
-      B06: "Step-up re-auth on invoice void and staff creation",
+      B03: "Recovery codes and an audited admin MFA reset",
+      B06: "Step-up re-auth on invoice void, staff creation and MFA reset",
+      B08: "Idle + absolute session timeouts, device list, revoke-others; tokens hashed at rest",
       I03: "Product catalog — any device, as data",
       I04: "Customer master + GSTIN validation",
       I05: "Serial inventory & lifecycle state machine",
@@ -92,8 +96,7 @@ router.get("/api/v1/capabilities", (req, res) =>
       totp.hasKey()
         ? "TOTP secrets are encrypted at rest."
         : "SALES_MFA_KEY is NOT set — TOTP secrets are stored unencrypted. Set it before real use.",
-      "Single sign-on (B04) does not exist yet: this portal keeps its own accounts and its own session namespace.",
-      "Sessions do not expire (B08). Sign out on shared machines.",
+      "Single sign-on (B04) does not exist yet: this portal keeps its own accounts and its own session namespace, so signing out here does not sign you out of the HR or grower portals.",
       "GST registration (A02) must be real before issuing to customers — the portal will not invoice without a configured GSTIN.",
       "Credit notes (I10) are not built, so a paid invoice cannot yet be corrected in-system.",
     ],
@@ -133,13 +136,22 @@ function seedOwner() {
   const existing = get("SELECT COUNT(*) AS n FROM staff").n;
   if (existing > 0) return;
   const email = process.env.SALES_OWNER_EMAIL || "sales-owner@dotasaraagrotech.in";
-  const generated = !process.env.SALES_OWNER_PASSWORD;
-  const password = process.env.SALES_OWNER_PASSWORD || crypto.randomBytes(12).toString("base64url");
-  run("INSERT INTO staff(id, name, email, role, password_hash, created_at) VALUES(?,?,?,?,?,?)",
-    auth.uid(), "Owner", email, "owner", auth.hashPassword(password), auth.nowIso());
+  // B01 — prefers a pre-hashed secret, then a mounted secret file, and only
+  // then the legacy plaintext env var (which warns). See shared/identity.
+  const boot = loadBootstrapPassword({
+    hashEnv: "SALES_OWNER_PASSWORD_HASH",
+    fileEnv: "SALES_OWNER_PASSWORD_FILE",
+    plainEnv: "SALES_OWNER_PASSWORD",
+  });
+  run(`INSERT INTO staff(id, name, email, role, password_hash, created_at, must_change_password)
+       VALUES(?,?,?,?,?,?,1)`,
+    auth.uid(), "Owner", email, "owner", boot.hash, auth.nowIso());
   console.log("\n──────────── SALES PORTAL FIRST RUN ────────────");
   console.log(`  owner: ${email}`);
-  if (generated) console.log(`  password (shown once): ${password}`);
+  console.log(`  credential source: ${boot.source}`);
+  if (boot.generated) console.log(`  password (shown once): ${boot.plain}`);
+  if (boot.warn) console.log(`  ⚠ ${boot.warn}`);
+  console.log("  It must be changed at first sign-in before the portal is usable.");
   console.log("  Configure the company GSTIN before issuing any invoice.");
   console.log("────────────────────────────────────────────────\n");
 }

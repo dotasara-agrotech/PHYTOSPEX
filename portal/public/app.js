@@ -105,14 +105,36 @@ async function boot() {
 // this wrong is not a security hole — the server refuses either way — but it
 // looks like a broken login, which is how a mandatory factor gets switched off.
 let loginStage = "password";
-const LOGIN_STAGES = ["password", "enrol", "recovery", "verify"];
+const LOGIN_STAGES = ["password", "enrol", "recovery", "verify", "changepw"];
 const setStage = (s) => {
   loginStage = s;
   LOGIN_STAGES.forEach((x) => { $(`login-step-${x}`).hidden = x !== s; });
   $("login-submit").textContent =
-    s === "password" ? "Sign in" : s === "recovery" ? "I have saved them" : "Continue";
+    s === "password" ? "Sign in"
+      : s === "recovery" ? "I have saved them"
+        : s === "changepw" ? "Set password" : "Continue";
   $("login-error").hidden = true;
 };
+
+/**
+ * B01 — between clearing MFA and entering the panel there is one more gate: an
+ * issued password must be replaced. Checking it here, rather than letting
+ * startApp() run and 403 on every view, is what makes the rule visible instead
+ * of looking like a broken panel.
+ */
+async function afterMfa() {
+  const r = await fetch("/api/v1/staff/me", { headers: { Authorization: `Bearer ${token}` } });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.staff && j.staff.mustChangePassword) {
+    setStage("changepw");
+    $("login-pw-current").focus();
+    return;
+  }
+  localStorage.setItem(TOKEN_KEY, token);
+  staffMe = j.staff || staffMe;
+  setStage("password");
+  startApp();
+}
 
 const postJson = async (url, body, tok) => {
   const r = await fetch(url, {
@@ -159,9 +181,7 @@ $("login-form").addEventListener("submit", async (e) => {
     }
 
     if (loginStage === "recovery") {           // codes acknowledged; session is live
-      localStorage.setItem(TOKEN_KEY, token);
-      setStage("password");
-      startApp();
+      await afterMfa();
       return;
     }
 
@@ -171,10 +191,21 @@ $("login-form").addEventListener("submit", async (e) => {
       const url = /^\d{6}$/.test(code) ? "/api/v1/staff/totp/verify" : "/api/v1/staff/totp/recovery";
       const r = await postJson(url, { code }, token);
       if (!r.ok) return fail(r.body.message);
-      localStorage.setItem(TOKEN_KEY, token);
       $("login-verify-code").value = "";
-      setStage("password");
-      startApp();
+      await afterMfa();
+      return;
+    }
+
+    if (loginStage === "changepw") {
+      const r = await postJson("/api/v1/staff/password", {
+        current: $("login-pw-current").value, next: $("login-pw-next").value,
+      }, token);
+      if (!r.ok) return fail(r.body.message);
+      // The server rotates the token and kills every other session, so the one
+      // we hold is dead unless we take the new one.
+      if (r.body.token) token = r.body.token;
+      $("login-pw-current").value = ""; $("login-pw-next").value = "";
+      await afterMfa();
     }
   } catch { fail("Network error — is the portal running?"); }
 });

@@ -110,6 +110,10 @@ addColumns("staff", {
   totp_enabled: "INTEGER DEFAULT 0",
   totp_last_step: "INTEGER",
   recovery_json: "TEXT",
+  // B01 — set on the first-run owner and on any account whose password was
+  // chosen by somebody else. Enforced in lib/auth.js: the account reaches
+  // nothing until the holder picks their own.
+  must_change_password: "INTEGER DEFAULT 0",
 });
 // B08 — `staff_token` kept the bearer token in plain text as its primary key.
 // It is DROPPED rather than migrated: every token it held was stored

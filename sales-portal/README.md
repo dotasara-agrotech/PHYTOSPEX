@@ -5,8 +5,9 @@ which serial went where. Product-agnostic from day one.
 
 ```bash
 SALES_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4300 (Node >= 22.5)
+node ../scripts/ops/hash-password.js               # -> SALES_OWNER_PASSWORD_HASH
 npm run seed       # demo company, product, customer, 5 serials — empty DB only
-npm test           # 79 checks
+npm test           # 83 checks
 ```
 
 `SALES_MFA_KEY` encrypts TOTP secrets at rest. Without it the portal still runs,
@@ -30,6 +31,7 @@ installs nothing, there is no build step, and the UI is vanilla JS under a stric
 |---|---|
 | **I01** | GST money engine — integer paise, per-line tax, CGST/SGST vs IGST |
 | **I02** | Auth, RBAC, audit trail |
+| **B01** | No permanent bootstrap password — an issued one reaches nothing until changed |
 | **B02** ★★ | **Mandatory TOTP second factor** — no route is reachable with a password alone |
 | **B03** | Recovery codes, single-use and hashed at rest |
 | **B06** | Step-up re-auth: invoice void and staff creation need a *fresh* code |
@@ -127,5 +129,5 @@ lib/    db.js  money.js  numbering.js  auth.js  rbac.js  audit.js  http.js  pdf.
 routes/ staff.js  catalog.js  customers.js  serials.js
         invoices.js  invoicePdf.js  payments.js  dispatch.js
 public/ index.html  app.js  style.css        ← vanilla, CSP-safe
-test/   run.js                               ← 79 checks
+test/   run.js                               ← 83 checks
 ```

@@ -24,6 +24,9 @@ const { json, fail } = require("../lib/http");
 const publicStaff = (s) => ({
   id: s.id, name: s.name, email: s.email, role: s.role,
   totpEnabled: !!s.totp_enabled,
+  // The UI needs this to show the forced password-change step; without it the
+  // client would sign in successfully and then 403 on every panel (B01).
+  mustChangePassword: !!s.must_change_password,
 });
 const clean = (s) => String(s ?? "").trim();
 
@@ -243,9 +246,12 @@ function register(router) {
     if (password.length < 12)
       return fail(res, 400, "weak", "Password must be at least 12 characters — this portal issues invoices.");
 
-    // totp_enabled defaults to 0, so their first sign-in is forced into enrolment.
+    // totp_enabled defaults to 0, so their first sign-in is forced into
+    // enrolment. must_change_password is 1 because YOU chose this password and
+    // therefore know it — it is a shared credential until they replace it (B01).
     const s = { id: auth.uid(), name, email, role, password_hash: auth.hashPassword(password), created_at: auth.nowIso() };
-    run("INSERT INTO staff(id, name, email, role, password_hash, created_at) VALUES(?,?,?,?,?,?)",
+    run(`INSERT INTO staff(id, name, email, role, password_hash, created_at, must_change_password)
+         VALUES(?,?,?,?,?,?,1)`,
       s.id, s.name, s.email, s.role, s.password_hash, s.created_at);
     audit.record(req, { action: "staff.created", subjectType: "staff", subjectId: s.id, meta: { email, role } });
     json(res, 201, { staff: publicStaff(s) });
@@ -293,10 +299,21 @@ function register(router) {
       return fail(res, 401, "bad_credentials", "Current password is wrong.");
     if (clean(nextPw).length < 12)
       return fail(res, 400, "weak", "Password must be at least 12 characters.");
-    run("UPDATE staff SET password_hash = ? WHERE id = ?", auth.hashPassword(nextPw), req.actor.id);
+    run("UPDATE staff SET password_hash = ?, must_change_password = 0 WHERE id = ?",
+      auth.hashPassword(nextPw), req.actor.id);
+    // Every OTHER session dies; this one is ROTATED onto a new token rather
+    // than killed. Killing it too would force an immediate re-login, and since
+    // the TOTP code they just used is spent, they would be locked out for up to
+    // 30 seconds waiting for the next one — a self-inflicted outage at exactly
+    // the moment someone is reacting to a suspected compromise.
     auth.clearSessionsFor(req.actor.id);
+    const rotated = auth.createSession(req.actor.id, true, req);
     audit.record(req, { action: "staff.password_changed", subjectType: "staff", subjectId: req.actor.id });
-    json(res, 200, { ok: true, message: "Password changed. All sessions were signed out." });
+    json(res, 200, {
+      ok: true,
+      token: rotated,
+      message: "Password changed. All other sessions were signed out; use the new token.",
+    });
   });
 
   // --- audit trail ---

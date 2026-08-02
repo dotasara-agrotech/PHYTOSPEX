@@ -16,6 +16,9 @@ const STORE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hr-test-")), "hr-
 process.env.HR_STORE_FILE = STORE;
 process.env.HR_ADMIN_EMAIL = "admin@test.local";
 process.env.HR_ADMIN_PASSWORD = "admin-password-1234";
+// The seeded password is ISSUED, so B01 forces a change at first sign-in. Every
+// login after that point uses the chosen one.
+const ADMIN_PASSWORD = "admin-chosen-password-4567";
 process.env.HR_MFA_KEY = require("crypto").randomBytes(32).toString("hex");
 
 const { app, seedAdmin } = require("../server.js");
@@ -107,6 +110,33 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
   });
 
   const admin = await signIn("admin@test.local", "admin-password-1234");
+
+  // B01 — the seeded admin's password was issued, not chosen: it was printed to
+  // a deploy log or typed into a config, so it is a SHARED credential. It must
+  // reach nothing until it is replaced. This flag existed before and was
+  // enforced nowhere, which made the first-run password permanent.
+  await check("a first-run password reaches nothing until it is changed", async () => {
+    assert.ok(db.findAccountByEmail("admin@test.local").mustChangePassword,
+      "the seeded admin must be flagged");
+    for (const [method, url] of [["GET", "/api/v1/employees"], ["GET", "/api/v1/audit"], ["GET", "/api/v1/leave"]]) {
+      const r = await call(method, url, { token: admin.token });
+      assert.strictEqual(r.status, 403, `${method} ${url} must be refused`);
+      assert.strictEqual(r.body.error, "password_change_required");
+    }
+    // ...but the routes needed to COMPLY must still work, or the account is bricked.
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: admin.token })).status, 200);
+  });
+
+  await check("changing it clears the block and rotates the token", async () => {
+    const r = await call("POST", "/api/v1/auth/password", {
+      token: admin.token, body: { current: "admin-password-1234", next: ADMIN_PASSWORD },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.token && r.body.token !== admin.token, "the token must be rotated");
+    admin.token = r.body.token;
+    assert.ok(!db.findAccountByEmail("admin@test.local").mustChangePassword, "the flag must clear");
+  });
+
   await check("after TOTP enrolment the session works", async () => {
     const r = await call("GET", "/api/v1/employees", { token: admin.token });
     assert.strictEqual(r.status, 200);
@@ -116,7 +146,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     // refused straight after. Deterministic: no dependence on where in the
     // 30-second window the suite happens to be running.
     const login = await call("POST", "/api/v1/auth/login", {
-      body: { email: "admin@test.local", password: "admin-password-1234" },
+      body: { email: "admin@test.local", password: ADMIN_PASSWORD },
     });
     const stored = db.findAccountByEmail("admin@test.local").totpLastStep;
     assert.ok(typeof stored === "number", "enrolment must record the used step");
@@ -133,14 +163,14 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
 
     const code = totp.totp(admin.secret);
     const login1 = await call("POST", "/api/v1/auth/login", {
-      body: { email: "admin@test.local", password: "admin-password-1234" },
+      body: { email: "admin@test.local", password: ADMIN_PASSWORD },
     });
     const a = await call("POST", "/api/v1/auth/totp/verify", { token: login1.body.token, body: { code } });
     assert.strictEqual(a.status, 200, `first use should succeed: ${JSON.stringify(a.body)}`);
     assert.strictEqual(typeof db.findAccountByEmail("admin@test.local").totpLastStep, "number");
 
     const login2 = await call("POST", "/api/v1/auth/login", {
-      body: { email: "admin@test.local", password: "admin-password-1234" },
+      body: { email: "admin@test.local", password: ADMIN_PASSWORD },
     });
     const b = await call("POST", "/api/v1/auth/totp/verify", { token: login2.body.token, body: { code } });
     assert.strictEqual(b.status, 401, "replayed code should be refused");

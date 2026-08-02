@@ -29,6 +29,16 @@ single-use recovery codes. `MFA_KEY` encrypts the TOTP secrets at rest — witho
 it the portal still runs but stores them in **plain text** and warns on boot.
 It is its own key, never `HR_MFA_KEY` or `SALES_MFA_KEY`.
 
+**The seeded password is not permanent (`B01`).** It reaches nothing until the
+holder replaces it — same for any account an admin creates, because whoever
+chose the password knows it. For deployment, supply a hash instead of a
+plaintext password (a plaintext `STAFF_PASSWORD` is **refused** when
+`NODE_ENV=production`):
+
+```bash
+node scripts/ops/hash-password.js     # -> STAFF_PASSWORD_HASH
+```
+
 Growers are deliberately *not* covered: they are customers, often on a shared or
 feature phone, and an authenticator requirement would lock them out of their own
 soil data.
@@ -104,6 +114,8 @@ create-org + a top-bar org filter).
 ## Config (env)
 `PORT` · `STAFF_EMAIL` / `STAFF_PASSWORD` / `STAFF_NAME` (seed) · `ORG_HQ_NAME` ·
 `MFA_KEY` / `MFA_KEY_FILE` (encrypts staff TOTP secrets — set it) ·
+`STAFF_PASSWORD_HASH` / `STAFF_PASSWORD_FILE` (bootstrap credential; plaintext
+`STAFF_PASSWORD` is refused in production) ·
 `PORTAL_SESSION_IDLE_MINUTES` / `PORTAL_SESSION_MAX_HOURS` (default 30 min / 12 h) ·
 `TLS_KEY` / `TLS_CERT` / `TRUST_PROXY` / `HTTP_REDIRECT_PORT` · `STORE_FILE` /
 `DATA_DIR` (store location) · `FLEET_GRID_DEG` / `FLEET_MIN_SAMPLES` /

@@ -80,7 +80,7 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: portal/package-lock.json }
       - run: npm ci --omit=dev || npm install --omit=dev
         working-directory: portal
-      - name: Tests (30 checks — staff MFA, session expiry, outcome honesty)
+      - name: Tests (32 checks — staff MFA, forced password change, session expiry)
         run: npm test
         working-directory: portal
 
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       # Zero dependencies by design — nothing to install.
-      - name: Tests (79 checks — GST money, gapless numbering, MFA, step-up, sessions)
+      - name: Tests (83 checks — GST money, gapless numbering, MFA, step-up, sessions)
         run: npm test
         working-directory: sales-portal
       - name: Assert it really has no dependencies
@@ -112,7 +112,7 @@ jobs:
         with: { node-version: '22' }
       - run: npm install --omit=dev
         working-directory: hr-portal
-      - name: Tests (61 checks — MFA, RBAC, PII refusal, audit chain, sessions)
+      - name: Tests (63 checks — MFA, RBAC, PII refusal, audit chain, sessions)
         run: npm test
         working-directory: hr-portal
 

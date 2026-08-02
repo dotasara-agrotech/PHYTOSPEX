@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm install          # or: ln -s ../portal/node_modules/express node_modules/express
 HR_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 61 checks
+npm test             # 63 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -22,6 +22,7 @@ There is no default password — that is the failure `B01` exists to kill.
 | **J03** | Attendance & check-in |
 | **J04** | Leave: apply, approve, balances |
 | **J11** | Asset assignment, including demo device serials |
+| **B01** | Hashed/file bootstrap credential; forced first-login password change |
 | **B02** | Mandatory TOTP MFA with recovery codes and replay protection |
 | **B03** | Audited admin MFA reset — kills the target's sessions, forces re-enrolment |
 | **B06** *(subset)* | Step-up re-auth before resetting someone else's second factor |
@@ -114,5 +115,5 @@ with a `501` naming its blockers rather than 404-ing:
 lib/    db.js  pii.js  rbac.js  audit.js  auth.js  totp.js  ratelimit.js
 routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
-test/   run.js                             ← 61 checks, security-first
+test/   run.js                             ← 63 checks, security-first
 ```

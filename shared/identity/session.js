@@ -93,7 +93,10 @@ function shouldTouch({ lastSeenAt, now = Date.now(), intervalMs = TOUCH_INTERVAL
  * All inputs are booleans (or an expiryState result) the caller derives from
  * its own schema. Returns { ok: true } or { ok: false, status, error, ... }.
  */
-function evaluate({ hasSession, mfaOk, accountExists, accountDisabled = false, totpEnabled = false, expired = null } = {}) {
+function evaluate({
+  hasSession, mfaOk, accountExists, accountDisabled = false, totpEnabled = false,
+  expired = null, mustChangePassword = false, exempt = false,
+} = {}) {
   if (!hasSession)
     return { ok: false, status: 401, error: "unauthorized", message: "Sign-in required." };
 
@@ -123,6 +126,21 @@ function evaluate({ hasSession, mfaOk, accountExists, accountDisabled = false, t
       message: "Two-factor verification is required before this portal can be used.",
       totpEnabled: !!totpEnabled,
       next: totpEnabled ? "verify" : "enrol",
+    };
+
+  // B01 — a bootstrap password is a SHARED credential: it was printed to a
+  // deploy log, typed into a config, or handed over by whoever created the
+  // account. `mustChangePassword` used to be set on seeded accounts, returned
+  // by the API, and enforced NOWHERE — so the first-run password kept working
+  // forever. Enforcing it here, at the session layer, means every route is
+  // covered except the few the caller marks exempt (changing the password,
+  // reading your own identity, signing out).
+  if (mustChangePassword && !exempt)
+    return {
+      ok: false,
+      status: 403,
+      error: "password_change_required",
+      message: "Set your own password before using this portal — the current one was issued to you.",
     };
 
   return { ok: true };

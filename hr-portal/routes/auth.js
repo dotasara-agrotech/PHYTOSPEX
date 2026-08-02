@@ -21,6 +21,14 @@ const policy = require("../../shared/identity/session");
 // operator says otherwise (HR_SESSION_IDLE_MINUTES / HR_SESSION_MAX_HOURS).
 const LIMITS = policy.limitsFromEnv("HR");
 
+// The only routes reachable while a password change is outstanding: comply,
+// check who you are, or leave. Everything else is refused by requireAuth.
+const PASSWORD_EXEMPT = new Set([
+  "/api/v1/auth/password",
+  "/api/v1/auth/me",
+  "/api/v1/auth/logout",
+]);
+
 const publicAccount = (a) => ({
   id: a.id,
   email: a.email,
@@ -55,6 +63,10 @@ function requireAuth(req, res, next) {
     expired: session
       ? policy.expiryState({ createdAt: session.createdAt, lastSeenAt: session.lastSeenAt, ...LIMITS })
       : null,
+    // B01 — a first-run or admin-issued password must be replaced before the
+    // portal is usable. Exempt only what is needed to comply or to leave.
+    mustChangePassword: !!(account && account.mustChangePassword),
+    exempt: PASSWORD_EXEMPT.has(req.path),
   });
 
   if (!verdict.ok) {

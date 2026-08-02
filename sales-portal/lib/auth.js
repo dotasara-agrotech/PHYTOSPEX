@@ -61,6 +61,15 @@ const resetFailures = (email) => attempts.delete(String(email || "").toLowerCase
 // the caller's own sessions.
 const LIMITS = sessionPolicy.limitsFromEnv("SALES");
 
+// The only routes reachable while a password change is outstanding: comply,
+// check who you are, or leave. Everything else is refused by requireAuth, so a
+// route added tomorrow is covered without anyone remembering to guard it.
+const PASSWORD_EXEMPT = new Set([
+  "/api/v1/staff/password",
+  "/api/v1/staff/me",
+  "/api/v1/staff/logout",
+]);
+
 /** Best-effort client IP, for the session list only. */
 const clientIp = (req) => {
   const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
@@ -148,6 +157,9 @@ function requireAuth(req, res, next) {
     expired: session
       ? sessionPolicy.expiryState({ createdAt: session.created_at, lastSeenAt: session.last_seen_at, ...LIMITS })
       : null,
+    // B01 — an issued password must be replaced before the portal is usable.
+    mustChangePassword: !!(staff && staff.must_change_password),
+    exempt: PASSWORD_EXEMPT.has(req.path),
   });
 
   if (!verdict.ok) {

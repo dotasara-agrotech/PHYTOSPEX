@@ -244,7 +244,8 @@
             "totp_pending": "credential",
             "totp_enabled": "internal",
             "totp_last_step": "internal",
-            "recovery_json": "credential"
+            "recovery_json": "credential",
+            "must_change_password": "internal"
           }
         },
         "invoice": {

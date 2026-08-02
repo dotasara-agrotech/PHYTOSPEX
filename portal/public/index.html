@@ -38,6 +38,16 @@
         <pre id="login-recovery" class="small"></pre>
       </div>
 
+      <!-- B01. The password you were given is a shared credential: whoever
+           issued it knows it. The server refuses everything else until this is
+           done; this form just makes that visible instead of looking broken. -->
+      <div id="login-step-changepw" hidden>
+        <p class="small">The password you signed in with was issued to you, so
+          someone else knows it. Choose your own before using the panel.</p>
+        <label>Current password<input id="login-pw-current" type="password" autocomplete="current-password" /></label>
+        <label>New password<input id="login-pw-next" type="password" autocomplete="new-password" /></label>
+      </div>
+
       <div id="login-step-verify" hidden>
         <label>Authenticator code<input id="login-verify-code" type="text" inputmode="numeric"
           autocomplete="one-time-code" maxlength="9" /></label>

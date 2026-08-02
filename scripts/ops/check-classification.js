@@ -59,7 +59,13 @@ console.log("\nsales-portal (SQL schema parsed — exact)");
   // change is worse than no gate, because it reads green.
   for (const m of src.matchAll(/addColumns\(\s*"(\w+)"\s*,\s*\{([\s\S]*?)\}\s*\)/g)) {
     const [, name, body] = m;
-    const cols = [...body.matchAll(/(\w+)\s*:/g)].map((x) => x[1]);
+    // Strip comments FIRST. `(\w+)\s*:` is naive enough to match inside one —
+    // a comment mentioning "lib/auth.js: the account..." produced a phantom
+    // column named `js`, which would have had to be classified to go green.
+    // A gate that invents fields is only marginally better than one that
+    // misses them; both train people to stop reading it.
+    const code = body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+    const cols = [...code.matchAll(/(\w+)\s*:/g)].map((x) => x[1]);
     if (!tables[name]) tables[name] = [];
     for (const c of cols) if (!tables[name].includes(c)) tables[name].push(c);
   }

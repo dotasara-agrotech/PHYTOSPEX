@@ -17,6 +17,7 @@ const auditLog = require("./lib/audit");
 const rbac = require("./lib/rbac");
 const totp = require("./lib/totp");
 const { hashPassword } = require("./lib/auth");
+const { loadBootstrapPassword } = require("../shared/identity/password");
 
 const authRoutes = require("./routes/auth");
 const employeeRoutes = require("./routes/employees");
@@ -150,8 +151,13 @@ app.use(express.static(path.join(__dirname, "public"), { maxAge: 0 }));
 function seedAdmin() {
   if (db.allAccounts().length) return;
   const email = process.env.HR_ADMIN_EMAIL || "hr-admin@dotasaraagrotech.in";
-  const generated = !process.env.HR_ADMIN_PASSWORD;
-  const password = process.env.HR_ADMIN_PASSWORD || crypto.randomBytes(12).toString("base64url");
+  // B01 — prefers a pre-hashed secret, then a mounted secret file, and only
+  // then the legacy plaintext env var (which warns). See shared/identity.
+  const boot = loadBootstrapPassword({
+    hashEnv: "HR_ADMIN_PASSWORD_HASH",
+    fileEnv: "HR_ADMIN_PASSWORD_FILE",
+    plainEnv: "HR_ADMIN_PASSWORD",
+  });
 
   db.addAccount({
     id: db.uid(),
@@ -159,10 +165,12 @@ function seedAdmin() {
     name: "HR Administrator",
     role: "hr_admin",
     employeeId: null,
-    passwordHash: hashPassword(password),
+    passwordHash: boot.hash,
     totpEnabled: false,
     totpSecret: null,
     recoveryCodes: [],
+    // Enforced in routes/auth.js: this credential reaches nothing until it is
+    // replaced. It used to be set here and checked nowhere.
     mustChangePassword: true,
     createdAt: db.nowIso(),
     disabledAt: null,
@@ -170,10 +178,13 @@ function seedAdmin() {
 
   console.log("\n──────────────── HR PORTAL FIRST RUN ────────────────");
   console.log(`  admin: ${email}`);
-  if (generated) {
-    console.log(`  password (shown once): ${password}`);
-    console.log("  Set HR_ADMIN_PASSWORD to choose your own.");
+  console.log(`  credential source: ${boot.source}`);
+  if (boot.generated) {
+    console.log(`  password (shown once): ${boot.plain}`);
+    console.log("  Set HR_ADMIN_PASSWORD_HASH to choose your own.");
   }
+  if (boot.warn) console.log(`  ⚠ ${boot.warn}`);
+  console.log("  It must be changed at first sign-in before the portal is usable.");
   console.log("  You must enrol TOTP on first sign-in — MFA is mandatory.");
   if (!totp.hasKey())
     console.log("  ⚠ HR_MFA_KEY is not set: TOTP secrets will be stored UNENCRYPTED. Set it before real use.");
