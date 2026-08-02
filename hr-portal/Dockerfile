@@ -22,11 +22,19 @@ FROM node:20-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
+# ── BUILD CONTEXT IS THE REPO ROOT, not this directory ─────────────────────
+#     docker build -f hr-portal/Dockerfile -t phx-hr-portal .
+# See sales-portal/Dockerfile for why: shared/identity (B02/B04) lives outside
+# this directory and Docker cannot COPY from outside its context.
+COPY hr-portal/package.json hr-portal/package-lock.json* ./
 RUN npm ci --omit=dev || npm install --omit=dev
 
-# App source (node_modules + data/ excluded via .dockerignore).
-COPY . .
+# App source (node_modules + data/ excluded via the ROOT .dockerignore — the
+# per-service one no longer applies once the context moved).
+COPY hr-portal/ ./
+# Shared identity spine. Left root-owned deliberately: the runtime user must not
+# be able to rewrite the code that verifies its own second factor.
+COPY shared/ /shared/
 
 # Persisted store lives here; override with HR_DATA_DIR to point at a mount.
 ENV HR_DATA_DIR=/app/data

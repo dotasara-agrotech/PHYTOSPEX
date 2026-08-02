@@ -15,10 +15,16 @@ const DB = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sales-test-")), "sal
 process.env.DB_FILE = DB;
 process.env.SALES_OWNER_EMAIL = "owner@test.local";
 process.env.SALES_OWNER_PASSWORD = "owner-password-1234";
+// Set BEFORE requiring the server so the encrypted-at-rest path is what the
+// tests actually exercise — testing the unencrypted fallback would prove nothing
+// about production.
+process.env.SALES_MFA_KEY = require("node:crypto").randomBytes(32).toString("hex");
 
 const { handler, seedOwner } = require("../server.js");
 const dbmod = require("../lib/db");
 const money = require("../lib/money");
+const totpLib = require("../lib/totp");
+const sessionPolicy = require("../../shared/identity/session");
 const { hashPassword, uid, nowIso } = require("../lib/auth");
 
 let pass = 0;
@@ -42,11 +48,76 @@ const call = async (method, url, { token, body, raw } = {}) => {
   return { status: res.status, body: json };
 };
 
+// TOTP secrets minted during the tests, so later checks can produce a live code.
+const secrets = new Map();
+
+/**
+ * A code for a chosen 30-second step. `offsetSec: 30` yields the NEXT step's
+ * code, which the server still accepts (±1 window) but which defeats the replay
+ * guard — that is how a second factor is presented twice in one test run
+ * without waiting half a minute.
+ */
+const codeAt = (secret, offsetSec = 0) =>
+  totpLib.totp(secret, { time: Math.floor(Date.now() / 1000) + offsetSec });
+
+/**
+ * Sign in fully: password, then the mandatory second factor. A first sign-in is
+ * forced through enrolment. The password-only token is deliberately NOT usable
+ * for anything else — that is asserted in the MFA section below.
+ */
 const login = async (email, password) => {
   const r = await call("POST", "/api/v1/staff/login", { body: { email, password } });
   assert.strictEqual(r.status, 200, `login failed: ${JSON.stringify(r.body)}`);
-  return r.body.token;
+  assert.strictEqual(r.body.mfaRequired, true, "login must always demand a second factor");
+  const token = r.body.token;
+
+  if (r.body.next === "enrol") {
+    const e = await call("POST", "/api/v1/staff/totp/enrol", { token });
+    assert.strictEqual(e.status, 200, `enrol failed: ${JSON.stringify(e.body)}`);
+    secrets.set(email, e.body.secret);
+    const c = await call("POST", "/api/v1/staff/totp/confirm", { token, body: { code: codeAt(e.body.secret) } });
+    assert.strictEqual(c.status, 200, `confirm failed: ${JSON.stringify(c.body)}`);
+    assert.ok(Array.isArray(c.body.recoveryCodes) && c.body.recoveryCodes.length > 0, "enrolment must issue recovery codes");
+    secrets.set(`${email}:recovery`, c.body.recoveryCodes);
+  } else {
+    const v = await call("POST", "/api/v1/staff/totp/verify", { token, body: { code: codeAt(secrets.get(email)) } });
+    assert.strictEqual(v.status, 200, `verify failed: ${JSON.stringify(v.body)}`);
+  }
+  return token;
 };
+
+/**
+ * Perform a step-up with a valid, unused code.
+ *
+ * The replay guard means an account genuinely cannot present two codes inside
+ * one 30-second window — correct behaviour, but the whole suite runs in a few
+ * seconds, so a second step-up has no in-window code left. Rolling
+ * `totp_last_step` back simulates the 30 seconds a real user would have waited.
+ * This does not weaken the test: the replay guard is proven on its own, against
+ * the live route, in "a correct code ... CANNOT then be replayed". Here we only
+ * need a genuine factor presentation so the step-up FRESHNESS check is what is
+ * under test.
+ */
+const stepUp = async (token, email) => {
+  const nowStep = Math.floor(Date.now() / 1000 / 30);
+  dbmod.run("UPDATE staff SET totp_last_step = ? WHERE lower(email) = lower(?)", nowStep - 1, email);
+  const r = await call("POST", "/api/v1/staff/step-up",
+    { token, body: { code: totpLib.totp(secrets.get(email), { time: nowStep * 30 }) } });
+  assert.strictEqual(r.status, 200, `step-up failed: ${JSON.stringify(r.body)}`);
+  return r;
+};
+
+/** Make a session's second factor look old, so step-up (B06) must re-challenge. */
+const expireStepUp = (token) =>
+  dbmod.run("UPDATE staff_session SET mfa_at = ? WHERE token_hash = ?",
+    new Date(Date.now() - 3600_000).toISOString(), sessionPolicy.hashToken(token));
+
+/** Age a session so the idle or absolute timeout (B08) must fire. */
+const ageSession = (token, { createdMsAgo = 0, lastSeenMsAgo = 0 } = {}) =>
+  dbmod.run("UPDATE staff_session SET created_at = ?, last_seen_at = ? WHERE token_hash = ?",
+    new Date(Date.now() - createdMsAgo).toISOString(),
+    new Date(Date.now() - lastSeenMsAgo).toISOString(),
+    sessionPolicy.hashToken(token));
 
 function makeStaff(email, role, password = "staff-password-1234") {
   dbmod.run("INSERT INTO staff(id,name,email,role,password_hash,created_at) VALUES(?,?,?,?,?,?)",
@@ -124,6 +195,286 @@ function makeStaff(email, role, password = "staff-password-1234") {
   });
   await check("unknown permission denies by default", () => {
     assert.strictEqual(require("../lib/rbac").can({ role: "owner" }, "made:up"), false);
+  });
+
+  // ───────────────────────────────────── mandatory second factor (B02)
+  section("Mandatory second factor (B02)");
+
+  // Interop, not self-consistency: an implementation can agree with itself and
+  // still be rejected by every authenticator app. These are the published
+  // RFC 6238 vectors (ASCII secret "12345678901234567890", SHA-1, 8 digits).
+  await check("TOTP matches the published RFC 6238 test vectors", () => {
+    const secret = totpLib.base32Encode(Buffer.from("12345678901234567890", "ascii"));
+    const vectors = [
+      [59, "94287082"], [1111111109, "07081804"], [1111111111, "14050471"],
+      [1234567890, "89005924"], [2000000000, "69279037"], [20000000000, "65353130"],
+    ];
+    for (const [t, expected] of vectors)
+      assert.strictEqual(totpLib.totp(secret, { time: t, digits: 8 }), expected, `vector at T=${t}`);
+  });
+
+  makeStaff("mfa@test.local", "viewer");
+  const mfaTok = await login("mfa@test.local", "staff-password-1234");
+  const mfaSecret = secrets.get("mfa@test.local");
+  const mfaRecovery = secrets.get("mfa@test.local:recovery");
+
+  // THE gate. If this passes when it should not, everything else is decoration.
+  await check("a password-only token cannot reach anything", async () => {
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.next, "verify", "an enrolled user is sent to verify");
+    const half = r.body.token;
+
+    for (const [method, url] of [["GET", "/api/v1/products"], ["GET", "/api/v1/staff/me"], ["GET", "/api/v1/invoices"]]) {
+      const p = await call(method, url, { token: half });
+      assert.strictEqual(p.status, 401, `${method} ${url} must refuse a half-authenticated token`);
+      assert.strictEqual(p.body.error, "mfa_required");
+    }
+  });
+
+  await check("a wrong TOTP code is refused", async () => {
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    const v = await call("POST", "/api/v1/staff/totp/verify", { token: r.body.token, body: { code: "000000" } });
+    assert.strictEqual(v.status, 401);
+    assert.strictEqual(v.body.error, "bad_code");
+  });
+
+  await check("a correct code promotes the session, and CANNOT then be replayed", async () => {
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    const tok = r.body.token;
+    // Next step's code: valid inside the ±1 window, and newer than the step
+    // already consumed at enrolment.
+    const code = codeAt(mfaSecret, 30);
+    const v = await call("POST", "/api/v1/staff/totp/verify", { token: tok, body: { code } });
+    assert.strictEqual(v.status, 200, JSON.stringify(v.body));
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: tok })).status, 200);
+
+    // Same code, a fresh half-session: shoulder-surfing must not work.
+    const r2 = await call("POST", "/api/v1/staff/login",
+      { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    const replay = await call("POST", "/api/v1/staff/totp/verify", { token: r2.body.token, body: { code } });
+    assert.strictEqual(replay.status, 401, "a used code must not be accepted again");
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: r2.body.token })).status, 401);
+  });
+
+  await check("an already-enrolled account cannot silently re-enrol", async () => {
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    const e = await call("POST", "/api/v1/staff/totp/enrol", { token: r.body.token });
+    assert.strictEqual(e.status, 409, "re-enrolling would let an attacker swap the factor");
+    assert.strictEqual(e.body.error, "already_enrolled");
+  });
+
+  await check("enrolment cannot be confirmed with a wrong code", async () => {
+    makeStaff("enrol@test.local", "viewer");
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "enrol@test.local", password: "staff-password-1234" } });
+    assert.strictEqual(r.body.next, "enrol", "a new account must be forced into enrolment");
+    const tok = r.body.token;
+    await call("POST", "/api/v1/staff/totp/enrol", { token: tok });
+    const c = await call("POST", "/api/v1/staff/totp/confirm", { token: tok, body: { code: "111111" } });
+    assert.strictEqual(c.status, 401);
+    // A pending secret must not authenticate anything.
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: tok })).status, 401);
+    const row = dbmod.get("SELECT totp_enabled FROM staff WHERE email = ?", "enrol@test.local");
+    assert.ok(!row.totp_enabled, "a failed confirmation must leave the factor disabled");
+  });
+
+  await check("a recovery code works exactly once (B03)", async () => {
+    const one = mfaRecovery[0];
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    const ok = await call("POST", "/api/v1/staff/totp/recovery", { token: r.body.token, body: { code: one } });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    assert.strictEqual(ok.body.remaining, mfaRecovery.length - 1);
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: r.body.token })).status, 200);
+
+    const r2 = await call("POST", "/api/v1/staff/login",
+      { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    const again = await call("POST", "/api/v1/staff/totp/recovery", { token: r2.body.token, body: { code: one } });
+    assert.strictEqual(again.status, 401, "a recovery code must be single-use");
+  });
+
+  await check("TOTP secrets are encrypted at rest, and a wrong key cannot read them", () => {
+    const row = dbmod.get("SELECT totp_secret FROM staff WHERE email = ?", "mfa@test.local");
+    assert.ok(row.totp_secret, "a secret must be stored");
+    const bare = mfaSecret.replace(/\s/g, "");
+    assert.ok(!row.totp_secret.includes(bare), "the base32 secret must not appear in the database");
+
+    const { createSecretBox } = require("../../shared/identity/secretbox");
+    const wrong = createSecretBox({ keyEnv: "WRONG_KEY", env: { WRONG_KEY: "not-the-real-key" } });
+    assert.strictEqual(wrong.decrypt(JSON.parse(row.totp_secret)), null,
+      "a different key must fail to decrypt, not return garbage");
+  });
+
+  await check("the session policy refuses a half-authenticated session", () => {
+    const policy = require("../../shared/identity/session");
+    assert.strictEqual(policy.evaluate({ hasSession: true, mfaOk: false, accountExists: true }).error, "mfa_required");
+    assert.strictEqual(policy.evaluate({ hasSession: false, mfaOk: true, accountExists: true }).error, "unauthorized");
+    assert.strictEqual(policy.evaluate({ hasSession: true, mfaOk: true, accountExists: false }).error, "unauthorized");
+    // A disabled account loses a session it already holds (B19 offboarding).
+    const off = policy.evaluate({ hasSession: true, mfaOk: true, accountExists: true, accountDisabled: true });
+    assert.strictEqual(off.ok, false);
+    assert.ok(off.revoke, "an offboarded account's session must be revoked, not just refused");
+    assert.strictEqual(policy.evaluate({ hasSession: true, mfaOk: true, accountExists: true }).ok, true);
+  });
+
+  // ───────────────────────────────────── session hardening (B08)
+  section("Session hardening (B08)");
+
+  await check("the bearer token is NEVER stored — only its hash", () => {
+    const rows = dbmod.all("SELECT token_hash FROM staff_session");
+    assert.ok(rows.length > 0, "there should be live sessions to inspect");
+    // The literal token must not appear anywhere in the session table.
+    for (const r of rows)
+      assert.ok(!r.token_hash.includes(mfaTok) && r.token_hash !== mfaTok,
+        "a raw token is present in the store");
+    assert.strictEqual(
+      dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?", mfaTok).n, 0,
+      "looking a session up by its RAW token must find nothing");
+    assert.ok(dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?",
+      sessionPolicy.hashToken(mfaTok)).n > 0, "but the hash must find it");
+    // The old plaintext-keyed table must be gone, not merely unused.
+    assert.strictEqual(
+      dbmod.get("SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name='staff_token'").n, 0,
+      "the plaintext-token table must be dropped");
+  });
+
+  await check("an idle session is refused and deleted", async () => {
+    makeStaff("idle@test.local", "viewer");
+    const tok = await login("idle@test.local", "staff-password-1234");
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: tok })).status, 200);
+
+    ageSession(tok, { createdMsAgo: 60 * 60_000, lastSeenMsAgo: 45 * 60_000 }); // idle 45 min
+    const r = await call("GET", "/api/v1/products", { token: tok });
+    assert.strictEqual(r.status, 401);
+    assert.strictEqual(r.body.error, "session_expired");
+    assert.strictEqual(r.body.reason, "idle");
+    // Refusing is not enough — the row must be gone, or it lingers forever.
+    assert.strictEqual(
+      dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?", sessionPolicy.hashToken(tok)).n, 0,
+      "an expired session must be deleted, not just refused");
+  });
+
+  await check("an ACTIVE session past the absolute age is still refused", async () => {
+    makeStaff("abs@test.local", "viewer");
+    const tok = await login("abs@test.local", "staff-password-1234");
+    // Continuously active — last seen a second ago — but signed in 13h back.
+    ageSession(tok, { createdMsAgo: 13 * 3600_000, lastSeenMsAgo: 1000 });
+    const r = await call("GET", "/api/v1/products", { token: tok });
+    assert.strictEqual(r.status, 401, "activity must not extend a session forever");
+    assert.strictEqual(r.body.reason, "absolute");
+  });
+
+  await check("an expired session cannot be rescued by the MFA path", async () => {
+    makeStaff("exp2@test.local", "viewer");
+    const tok = await login("exp2@test.local", "staff-password-1234");
+    ageSession(tok, { createdMsAgo: 60 * 60_000, lastSeenMsAgo: 50 * 60_000 });
+    // Expiry is checked BEFORE the mfaOk state, so the answer is "sign in
+    // again", never "just re-verify your factor".
+    const r = await call("GET", "/api/v1/staff/me", { token: tok });
+    assert.strictEqual(r.body.error, "session_expired");
+    assert.notStrictEqual(r.body.error, "mfa_required");
+  });
+
+  await check("a session with no creation time is treated as expired (fails closed)", () => {
+    const now = Date.now();
+    assert.strictEqual(sessionPolicy.expiryState({ createdAt: null, now }).expired, true);
+    assert.strictEqual(sessionPolicy.expiryState({ createdAt: "not-a-date", now }).expired, true);
+    assert.strictEqual(sessionPolicy.expiryState({ createdAt: new Date(now).toISOString(), now }).expired, false);
+  });
+
+  await check("the session list shows devices and marks the current one", async () => {
+    const r = await call("GET", "/api/v1/staff/sessions", { token: owner });
+    assert.strictEqual(r.status, 200);
+    const cur = r.body.sessions.filter((s) => s.current);
+    assert.strictEqual(cur.length, 1, "exactly one session is the current one");
+    assert.ok(r.body.idleMinutes > 0 && r.body.maxHours > 0, "limits must be reported");
+    // The id is a hash, and must not be the bearer token.
+    assert.notStrictEqual(cur[0].id, owner);
+    assert.strictEqual(cur[0].id, sessionPolicy.hashToken(owner));
+  });
+
+  await check("revoke-others kills other sessions and keeps the current one", async () => {
+    makeStaff("multi@test.local", "viewer");
+    const a = await login("multi@test.local", "staff-password-1234");
+    // A second sign-in for the same account, verified with the next step's code.
+    const r2 = await call("POST", "/api/v1/staff/login",
+      { body: { email: "multi@test.local", password: "staff-password-1234" } });
+    const b = r2.body.token;
+    await call("POST", "/api/v1/staff/totp/verify",
+      { token: b, body: { code: codeAt(secrets.get("multi@test.local"), 30) } });
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: b })).status, 200);
+
+    const rev = await call("POST", "/api/v1/staff/sessions/revoke-others", { token: a });
+    assert.strictEqual(rev.status, 200);
+    assert.ok(rev.body.revoked >= 1);
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: b })).status, 401, "the other session must die");
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: a })).status, 200, "the caller must stay signed in");
+  });
+
+  await check("you cannot revoke a session belonging to someone else", async () => {
+    const mine = await call("GET", "/api/v1/staff/sessions", { token: owner });
+    const ownerSessionId = mine.body.sessions[0].id;
+    // `viewer` tries to revoke the owner's session by id.
+    const r = await call("DELETE", `/api/v1/staff/sessions/${ownerSessionId}`, { token: viewer });
+    assert.strictEqual(r.status, 404, "revocation must be scoped to your own sessions");
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: owner })).status, 200,
+      "the owner's session must survive");
+  });
+
+  // ───────────────────────────────────── admin MFA reset (B03)
+  section("Admin MFA reset (B03)");
+
+  await check("an admin can reset a locked-out colleague's factor", async () => {
+    makeStaff("lost@test.local", "viewer");
+    const before = await login("lost@test.local", "staff-password-1234");
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: before })).status, 200);
+    const targetId = dbmod.get("SELECT id FROM staff WHERE email = ?", "lost@test.local").id;
+
+    const r = await call("POST", `/api/v1/staff/${targetId}/mfa/reset`, { token: owner });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+
+    // Their existing session dies with the reset — otherwise a stolen session
+    // survives the very action meant to recover from it.
+    assert.strictEqual((await call("GET", "/api/v1/products", { token: before })).status, 401);
+    // And the next sign-in is forced back through enrolment.
+    const again = await call("POST", "/api/v1/staff/login",
+      { body: { email: "lost@test.local", password: "staff-password-1234" } });
+    assert.strictEqual(again.body.next, "enrol");
+  });
+
+  await check("MFA reset refuses without the permission, and without a fresh factor", async () => {
+    makeStaff("victim@test.local", "viewer");
+    await login("victim@test.local", "staff-password-1234");
+    const victimId = dbmod.get("SELECT id FROM staff WHERE email = ?", "victim@test.local").id;
+
+    // A manager has no staff:manage — resetting a colleague's factor is the
+    // perfect insider attack, so it is owner-only.
+    assert.strictEqual((await call("POST", `/api/v1/staff/${victimId}/mfa/reset`, { token: mgr })).status, 403);
+
+    // Even the owner needs a CURRENT code (B06).
+    expireStepUp(owner);
+    const stale = await call("POST", `/api/v1/staff/${victimId}/mfa/reset`, { token: owner });
+    assert.strictEqual(stale.status, 403);
+    assert.strictEqual(stale.body.error, "step_up_required");
+
+    // The victim's factor must be untouched by the refused attempts.
+    assert.ok(dbmod.get("SELECT totp_enabled FROM staff WHERE id = ?", victimId).totp_enabled,
+      "a refused reset must not disable anything");
+
+    await stepUp(owner, "owner@test.local");
+  });
+
+  await check("step-up freshness expires (B06)", () => {
+    const policy = require("../../shared/identity/session");
+    const now = Date.now();
+    assert.strictEqual(policy.stepUpState({ mfaAt: new Date(now - 10_000).toISOString(), now }).fresh, true);
+    assert.strictEqual(policy.stepUpState({ mfaAt: new Date(now - 3600_000).toISOString(), now }).fresh, false);
+    assert.strictEqual(policy.stepUpState({ mfaAt: null, now }).fresh, false, "no factor ever presented is not fresh");
   });
 
   // ───────────────────────────────────── company + catalogue (I03)
@@ -351,6 +702,30 @@ function makeStaff(email, role, password = "staff-password-1234") {
     const r2 = await call("POST", "/api/v1/invoices/INV-nope/void", { token: mgr, body: { reason: "x" } });
     assert.strictEqual(r2.status, 403);
   });
+
+  // B06 — a valid session is not enough to void; the factor must be RECENT.
+  // Asserted end-to-end on the real route, because a policy unit test alone
+  // would not prove the guard is actually mounted on the money operation.
+  await check("a stale session cannot void an invoice until it steps up (B06)", async () => {
+    expireStepUp(owner);
+    const stale = await call("POST", `/api/v1/invoices/${inv1.id}/void`, { token: owner, body: { reason: "oops" } });
+    assert.strictEqual(stale.status, 403, "an hour-old factor must not be able to void");
+    assert.strictEqual(stale.body.error, "step_up_required");
+
+    // A wrong code must not restore freshness.
+    const bad = await call("POST", "/api/v1/staff/step-up", { token: owner, body: { code: "000000" } });
+    assert.strictEqual(bad.status, 401);
+    assert.strictEqual(
+      (await call("POST", `/api/v1/invoices/${inv1.id}/void`, { token: owner, body: { reason: "oops" } })).status,
+      403, "a failed step-up must leave the session stale");
+
+    await stepUp(owner, "owner@test.local");
+
+    // Now it gets past step-up and is refused for the REAL reason (payments).
+    const after = await call("POST", `/api/v1/invoices/${inv1.id}/void`, { token: owner, body: { reason: "oops" } });
+    assert.strictEqual(after.status, 409);
+    assert.strictEqual(after.body.error, "has_payments");
+  });
   await check("receivables aging reports the outstanding balance", async () => {
     const r = await call("GET", "/api/v1/reports/receivables", { token: mgr });
     assert.strictEqual(r.status, 200);
@@ -488,7 +863,16 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(r.status, 200);
     assert.ok(r.body.built.I08);
     assert.ok(r.body.blocked.I10, "credit notes must be declared missing");
-    assert.ok(r.body.caveats.some((c) => /MFA/.test(c)));
+    assert.ok(r.body.built.B02, "the second factor is built now — say so");
+    // The caveat that used to be asserted here was "no MFA on this portal yet".
+    // What must stay honest is what is STILL missing: there is no single
+    // sign-on, and sessions never expire.
+    assert.ok(r.body.caveats.some((c) => /B04|single sign-on/i.test(c)),
+      "must still declare that central identity does not exist");
+    assert.ok(r.body.caveats.some((c) => /B08|expire/i.test(c)),
+      "must still declare that sessions do not expire");
+    assert.ok(!r.body.caveats.some((c) => /No MFA/i.test(c)),
+      "the no-MFA caveat is now false and must be gone");
   });
 
   server.close();

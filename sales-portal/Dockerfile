@@ -13,12 +13,25 @@
 # for books of account. Before this handles a real invoice it needs either a
 # mounted volume or, properly, Cloud SQL (phase D01/C06). Run with
 # `--max-instances=1` regardless: SQLite is a single writer.
+#
+# ── BUILD CONTEXT IS THE REPO ROOT, not this directory ─────────────────────
+#     docker build -f sales-portal/Dockerfile -t phx-sales-portal .
+#
+# This service shares `shared/identity` (B02/B04) with the HR portal, and Docker
+# cannot COPY from outside its context. The image mirrors the repo layout —
+# /app is this service, /shared is the repo's shared/ — so `../../shared/...`
+# resolves to the same place in development and in the container. Built from
+# this directory instead, the image would silently omit shared/ and the service
+# would crash at require time with every test still passing.
 FROM node:22-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY . .
+COPY sales-portal/ ./
+# Left root-owned deliberately: the runtime user must not be able to rewrite
+# the code that verifies its own second factor.
+COPY shared/ /shared/
 
 # --- C05 container hardening ---
 # Unprivileged `node` user (uid 1000), shipped by the official image. A

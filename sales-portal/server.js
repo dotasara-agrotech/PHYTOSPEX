@@ -13,6 +13,7 @@ const crypto = require("node:crypto");
 const { createRouter, createServerHandler, json, fail } = require("./lib/http");
 const { get, run, getSetting, setSetting, FILE } = require("./lib/db");
 const auth = require("./lib/auth");
+const totp = require("./lib/totp");
 const rbac = require("./lib/rbac");
 const audit = require("./lib/audit");
 const money = require("./lib/money");
@@ -66,6 +67,8 @@ router.get("/api/v1/capabilities", (req, res) =>
     built: {
       I01: "DB + GST money engine (integer paise, CGST/SGST vs IGST)",
       I02: "Auth, RBAC & audit trail",
+      B02: "Mandatory TOTP second factor (shared/identity), recovery codes",
+      B06: "Step-up re-auth on invoice void and staff creation",
       I03: "Product catalog — any device, as data",
       I04: "Customer master + GSTIN validation",
       I05: "Serial inventory & lifecycle state machine",
@@ -86,7 +89,11 @@ router.get("/api/v1/capabilities", (req, res) =>
       I21: { name: "Purchase orders" }, I22: { name: "Sales CRM" },
     },
     caveats: [
-      "No MFA on this portal yet (B02/B04). It MUST sit behind IAP until central identity exists.",
+      totp.hasKey()
+        ? "TOTP secrets are encrypted at rest."
+        : "SALES_MFA_KEY is NOT set — TOTP secrets are stored unencrypted. Set it before real use.",
+      "Single sign-on (B04) does not exist yet: this portal keeps its own accounts and its own session namespace.",
+      "Sessions do not expire (B08). Sign out on shared machines.",
       "GST registration (A02) must be real before issuing to customers — the portal will not invoice without a configured GSTIN.",
       "Credit notes (I10) are not built, so a paid invoice cannot yet be corrected in-system.",
     ],
@@ -144,6 +151,10 @@ if (require.main === module) {
     console.log(`Sales portal on http://localhost:${PORT}  (db: ${FILE})`);
     if (!getSetting("company", null))
       console.log("⚠ Company GSTIN not configured — invoicing is blocked until PUT /api/v1/company.");
+    // Loud, because the failure is silent otherwise: everything works, and the
+    // second factors sit in the database in plain text.
+    if (!totp.hasKey())
+      console.log("⚠ SALES_MFA_KEY unset — TOTP secrets stored UNENCRYPTED. Set it before real use.");
   });
 }
 

@@ -27,8 +27,18 @@ CREATE TABLE IF NOT EXISTS staff (
   id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT,
   password_hash TEXT, created_at TEXT
 );
-CREATE TABLE IF NOT EXISTS staff_token (
-  token TEXT PRIMARY KEY, staff_id TEXT, created_at TEXT
+-- A session is only usable once mfa_ok is 1 — see lib/auth.js. Storing the
+-- half-authenticated session is what lets us audit "password ok, MFA pending"
+-- and lets the enrolment routes work without granting access to anything else.
+-- mfa_at records WHEN the factor was presented, for step-up re-auth (B06).
+--
+-- The PRIMARY KEY is a SHA-256 of the bearer token, never the token itself
+-- (B08): reading this file must not yield usable sessions. created_at and
+-- last_seen_at drive the absolute and idle timeouts; ip and user_agent exist
+-- only so a person can recognise their own devices in the session list.
+CREATE TABLE IF NOT EXISTS staff_session (
+  token_hash TEXT PRIMARY KEY, staff_id TEXT, created_at TEXT, last_seen_at TEXT,
+  mfa_ok INTEGER DEFAULT 0, mfa_at TEXT, ip TEXT, user_agent TEXT
 );
 CREATE TABLE IF NOT EXISTS product (
   id TEXT PRIMARY KEY, sku TEXT UNIQUE, name TEXT, kind TEXT,
@@ -79,6 +89,34 @@ CREATE INDEX IF NOT EXISTS idx_line_invoice ON invoice_line(invoice_id);
 CREATE INDEX IF NOT EXISTS idx_payment_invoice ON payment(invoice_id);
 `;
 db.exec(SCHEMA);
+
+// --- migrations ---
+// `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists, so
+// a database created before a column was added would silently lack it and the
+// service would fail at runtime rather than at boot. Adding columns explicitly
+// and idempotently is what makes an existing data/sales.db survive an upgrade.
+function addColumns(table, columns) {
+  const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  for (const [name, decl] of Object.entries(columns))
+    if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${decl}`);
+}
+
+// B02 — second factor. Secrets are stored encrypted (see lib/totp.js); the
+// pending secret is separate from the live one so an abandoned enrolment can
+// never authenticate. totp_last_step is the replay guard.
+addColumns("staff", {
+  totp_secret: "TEXT",
+  totp_pending: "TEXT",
+  totp_enabled: "INTEGER DEFAULT 0",
+  totp_last_step: "INTEGER",
+  recovery_json: "TEXT",
+});
+// B08 — `staff_token` kept the bearer token in plain text as its primary key.
+// It is DROPPED rather than migrated: every token it held was stored
+// unhashed, so all of them must be treated as compromised. The cost is that
+// everyone signs in again once; the alternative is carrying a known-exposed
+// credential forward for the sake of not retyping a password.
+db.exec("DROP TABLE IF EXISTS staff_token");
 
 // --- helpers ---
 const run = (sql, ...p) => db.prepare(sql).run(...p);

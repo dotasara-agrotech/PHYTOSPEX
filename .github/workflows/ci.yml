@@ -35,14 +35,24 @@ jobs:
         id: f
         with:
           filters: |
+            # `shared/**` is in all three service filters because they now share
+            # shared/identity (B02/B04). A change there can break any of them,
+            # so it must run every suite — otherwise the one place where a bug
+            # reaches every staff portal at once would be the least tested.
             portal:
               - 'portal/**'
+              - 'shared/**'
+              - '.dockerignore'
               - '.github/workflows/ci.yml'
             sales:
               - 'sales-portal/**'
+              - 'shared/**'
+              - '.dockerignore'
               - '.github/workflows/ci.yml'
             hr:
               - 'hr-portal/**'
+              - 'shared/**'
+              - '.dockerignore'
               - '.github/workflows/ci.yml'
             website:
               - 'website/**'
@@ -70,7 +80,7 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: portal/package-lock.json }
       - run: npm ci --omit=dev || npm install --omit=dev
         working-directory: portal
-      - name: Smoke tests
+      - name: Tests (30 checks — staff MFA, session expiry, outcome honesty)
         run: npm test
         working-directory: portal
 
@@ -83,7 +93,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       # Zero dependencies by design — nothing to install.
-      - name: Tests (58 checks)
+      - name: Tests (79 checks — GST money, gapless numbering, MFA, step-up, sessions)
         run: npm test
         working-directory: sales-portal
       - name: Assert it really has no dependencies
@@ -102,7 +112,7 @@ jobs:
         with: { node-version: '22' }
       - run: npm install --omit=dev
         working-directory: hr-portal
-      - name: Tests (52 checks — MFA, RBAC, PII refusal, audit chain)
+      - name: Tests (61 checks — MFA, RBAC, PII refusal, audit chain, sessions)
         run: npm test
         working-directory: hr-portal
 
@@ -119,8 +129,12 @@ jobs:
         service: [portal, hr-portal, sales-portal]
     steps:
       - uses: actions/checkout@v4
+      # Context is the REPO ROOT: the images copy shared/identity, which lives
+      # outside any single service directory. Building with the service
+      # directory as context yields an image missing shared/ that crashes at
+      # require time — while every unit test still passes.
       - name: Build ${{ matrix.service }}
-        run: docker build -t phx-${{ matrix.service }}:ci ${{ matrix.service }}
+        run: docker build -f ${{ matrix.service }}/Dockerfile -t phx-${{ matrix.service }}:ci .
 
       - name: It must not run as root
         run: |

@@ -36,6 +36,9 @@ async function api(p, opts = {}) {
 function showLogin() {
   $("app").hidden = true;
   $("login").hidden = false;
+  // Always return to step 1: a session that ended mid-enrolment must not leave
+  // the form showing a stale secret or an enrol box with no token behind it.
+  if (typeof setStage === "function") setStage("password");
   $("login-email").focus();
 }
 function forceLogout() {
@@ -96,21 +99,84 @@ async function boot() {
   } catch { showLogin(); }
 }
 
+// ---------- sign-in (B02 — two steps, always) ----------
+// Step 1 returns a token that can do NOTHING but enrol or verify a second
+// factor, so the UI must not call startApp() until step 2 succeeds. Getting
+// this wrong is not a security hole — the server refuses either way — but it
+// looks like a broken login, which is how a mandatory factor gets switched off.
+let loginStage = "password";
+const LOGIN_STAGES = ["password", "enrol", "recovery", "verify"];
+const setStage = (s) => {
+  loginStage = s;
+  LOGIN_STAGES.forEach((x) => { $(`login-step-${x}`).hidden = x !== s; });
+  $("login-submit").textContent =
+    s === "password" ? "Sign in" : s === "recovery" ? "I have saved them" : "Continue";
+  $("login-error").hidden = true;
+};
+
+const postJson = async (url, body, tok) => {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
+    body: JSON.stringify(body || {}),
+  });
+  return { ok: r.ok, body: await r.json().catch(() => ({})) };
+};
+
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const email = $("login-email").value.trim(), password = $("login-password").value;
   const err = $("login-error");
   err.hidden = true;
+  const fail = (m) => { err.textContent = m || "Sign-in failed."; err.hidden = false; };
+
   try {
-    const r = await fetch("/api/v1/staff/login", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { err.textContent = j.message || "Sign-in failed."; err.hidden = false; return; }
-    token = j.token; localStorage.setItem(TOKEN_KEY, token); staffMe = j.staff;
-    $("login-password").value = "";
-    startApp();
-  } catch { err.textContent = "Network error — is the portal running?"; err.hidden = false; }
+    if (loginStage === "password") {
+      const email = $("login-email").value.trim(), password = $("login-password").value;
+      const r = await postJson("/api/v1/staff/login", { email, password });
+      if (!r.ok) return fail(r.body.message);
+      token = r.body.token;                       // half-authenticated: enrol/verify only
+      staffMe = r.body.staff;
+      $("login-password").value = "";
+
+      if (r.body.next === "enrol") {
+        const e2 = await postJson("/api/v1/staff/totp/enrol", {}, token);
+        if (!e2.ok) return fail(e2.body.message);
+        $("login-secret").textContent = e2.body.secret;
+        $("login-otpauth").textContent = e2.body.otpauth;
+        setStage("enrol");
+      } else {
+        setStage("verify");
+      }
+      return;
+    }
+
+    if (loginStage === "enrol") {
+      const r = await postJson("/api/v1/staff/totp/confirm", { code: $("login-enrol-code").value.trim() }, token);
+      if (!r.ok) return fail(r.body.message);
+      $("login-recovery").textContent = (r.body.recoveryCodes || []).join("\n");
+      setStage("recovery");
+      return;
+    }
+
+    if (loginStage === "recovery") {           // codes acknowledged; session is live
+      localStorage.setItem(TOKEN_KEY, token);
+      setStage("password");
+      startApp();
+      return;
+    }
+
+    if (loginStage === "verify") {
+      const code = $("login-verify-code").value.trim();
+      // A recovery code is xxxx-xxxx; a TOTP code is six digits.
+      const url = /^\d{6}$/.test(code) ? "/api/v1/staff/totp/verify" : "/api/v1/staff/totp/recovery";
+      const r = await postJson(url, { code }, token);
+      if (!r.ok) return fail(r.body.message);
+      localStorage.setItem(TOKEN_KEY, token);
+      $("login-verify-code").value = "";
+      setStage("password");
+      startApp();
+    }
+  } catch { fail("Network error — is the portal running?"); }
 });
 
 // ---------- shared bits ----------

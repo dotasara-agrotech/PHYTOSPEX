@@ -48,6 +48,10 @@ function write(data) {
 const nowIso = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
 
+// B08 — session tokens are stored hashed. Shared with the other staff portals
+// so all three answer "is this session still valid" the same way.
+const { hashToken, shouldTouch } = require("../../shared/identity/session");
+
 module.exports = {
   storePath: () => FILE,
   _read: read,
@@ -80,25 +84,51 @@ module.exports = {
   // ---------- sessions ----------
   // A session is only usable once `mfaOk` is true — see routes/auth.js. Storing
   // the half-authenticated session lets us audit "password ok, MFA pending".
-  createSession(token, accountId, mfaOk = false) {
+  //
+  // Sessions are keyed by the SHA-256 of the bearer token, never the token
+  // itself (B08). This store is a plain JSON file on disk: anyone who can read
+  // it — a backup, a stray volume mount, a container-escape — could previously
+  // have lifted live tokens straight out of it and been signed in as anyone.
+  // createdAt and lastSeenAt drive the absolute and idle timeouts; ip and
+  // userAgent exist only so a person recognises their own devices.
+  createSession(token, accountId, mfaOk = false, meta = {}) {
     const d = read();
-    d.sessions[token] = { accountId, mfaOk, createdAt: nowIso() };
+    const at = nowIso();
+    d.sessions[hashToken(token)] = {
+      accountId, mfaOk, createdAt: at, lastSeenAt: at,
+      mfaAt: mfaOk ? at : null,
+      ip: meta.ip || null,
+      userAgent: meta.userAgent || null,
+    };
     write(d);
-    return d.sessions[token];
+    return d.sessions[hashToken(token)];
   },
   getSession(token) {
-    return read().sessions[token] || null;
+    return read().sessions[hashToken(token)] || null;
   },
   markSessionMfa(token) {
     const d = read();
-    if (!d.sessions[token]) return null;
-    d.sessions[token].mfaOk = true;
+    const k = hashToken(token);
+    if (!d.sessions[k]) return null;
+    const at = nowIso();
+    d.sessions[k].mfaOk = true;
+    d.sessions[k].mfaAt = at;
+    d.sessions[k].lastSeenAt = at;
     write(d);
-    return d.sessions[token];
+    return d.sessions[k];
+  },
+  /** Keep the idle clock current, but only about once a minute. */
+  touchSession(token, session) {
+    if (!shouldTouch({ lastSeenAt: session.lastSeenAt })) return;
+    const d = read();
+    const k = hashToken(token);
+    if (!d.sessions[k]) return;
+    d.sessions[k].lastSeenAt = nowIso();
+    write(d);
   },
   clearSession(token) {
     const d = read();
-    delete d.sessions[token];
+    delete d.sessions[hashToken(token)];
     write(d);
   },
   /** Revoke every session for an account — used on offboarding (B19). */
@@ -113,6 +143,32 @@ module.exports = {
     }
     if (n) write(d);
     return n;
+  },
+  /** Revoke every OTHER session, keeping the caller signed in (B08). */
+  clearOtherSessions(accountId, keepToken) {
+    const d = read();
+    const keep = hashToken(keepToken);
+    let n = 0;
+    for (const t of Object.keys(d.sessions)) {
+      if (d.sessions[t].accountId === accountId && t !== keep) { delete d.sessions[t]; n++; }
+    }
+    if (n) write(d);
+    return n;
+  },
+  listSessions(accountId) {
+    const d = read();
+    return Object.entries(d.sessions)
+      .filter(([, s]) => s.accountId === accountId)
+      .map(([id, s]) => ({ id, ...s }))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  },
+  revokeSessionById(accountId, id) {
+    const d = read();
+    const s = d.sessions[id];
+    if (!s || s.accountId !== accountId) return false;
+    delete d.sessions[id];
+    write(d);
+    return true;
   },
 
   // ---------- employees ----------

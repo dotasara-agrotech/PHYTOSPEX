@@ -20,7 +20,7 @@
 //    CGST+SGST; otherwise IGST. Computed from stored state codes, never from
 //    anything the client sends.
 const { all, get, run, tx, getSetting } = require("../lib/db");
-const { uid, nowIso, requireAuth } = require("../lib/auth");
+const { uid, nowIso, requireAuth, requireStepUp } = require("../lib/auth");
 const rbac = require("../lib/rbac");
 const audit = require("../lib/audit");
 const { json, fail } = require("../lib/http");
@@ -214,7 +214,10 @@ function register(router) {
   // --- void (owner only) ---
   // A void does NOT delete the invoice or free its number: the document must
   // remain in the series for the auditor to see.
-  router.post("/api/v1/invoices/:id/void", requireAuth, rbac.require("invoice:void"), (req, res) => {
+  // B06 step-up: a void destroys the effect of a legal document, so it needs a
+  // second factor presented in the last few minutes — not merely a session
+  // authenticated this morning and left open on an unattended laptop.
+  router.post("/api/v1/invoices/:id/void", requireAuth, rbac.require("invoice:void"), requireStepUp, (req, res) => {
     const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
     if (inv.status === "void") return fail(res, 409, "already_void", "This invoice is already void.");

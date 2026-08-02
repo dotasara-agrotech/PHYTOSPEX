@@ -449,6 +449,161 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.ok(r.body.caveats.length >= 3);
   });
 
+  // ------------------------------------------------- session hardening (B08)
+  section("Session hardening (B08)");
+  const policy = require("../../shared/identity/session");
+
+  /** Age a session in the store so a timeout must fire. */
+  const ageSession = (token, { createdMsAgo = 0, lastSeenMsAgo = 0 }) => {
+    const raw = JSON.parse(fs.readFileSync(STORE, "utf8"));
+    const s = raw.sessions[policy.hashToken(token)];
+    s.createdAt = new Date(Date.now() - createdMsAgo).toISOString();
+    s.lastSeenAt = new Date(Date.now() - lastSeenMsAgo).toISOString();
+    fs.writeFileSync(STORE, JSON.stringify(raw, null, 2));
+  };
+
+  await check("the bearer token is NEVER written to the store", () => {
+    const raw = fs.readFileSync(STORE, "utf8");
+    assert.ok(!raw.includes(admin.token),
+      "a live bearer token is sitting in the JSON store in plain text");
+    assert.ok(raw.includes(policy.hashToken(admin.token)), "the hash should be there instead");
+  });
+
+  await check("an idle session is refused and deleted", async () => {
+    makeAccount("idle@test.local", "employee", null);
+    const s = await signIn("idle@test.local", "some-long-password-99");
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: s.token })).status, 200);
+
+    ageSession(s.token, { createdMsAgo: 60 * 60_000, lastSeenMsAgo: 45 * 60_000 });
+    const r = await call("GET", "/api/v1/auth/me", { token: s.token });
+    assert.strictEqual(r.status, 401);
+    assert.strictEqual(r.body.error, "session_expired");
+    assert.strictEqual(r.body.reason, "idle");
+    const raw = JSON.parse(fs.readFileSync(STORE, "utf8"));
+    assert.ok(!raw.sessions[policy.hashToken(s.token)], "an expired session must be deleted, not just refused");
+  });
+
+  await check("an ACTIVE session past the absolute age is still refused", async () => {
+    makeAccount("abs@test.local", "employee", null);
+    const s = await signIn("abs@test.local", "some-long-password-99");
+    ageSession(s.token, { createdMsAgo: 13 * 3600_000, lastSeenMsAgo: 1000 });
+    const r = await call("GET", "/api/v1/auth/me", { token: s.token });
+    assert.strictEqual(r.status, 401, "constant activity must not make a session immortal");
+    assert.strictEqual(r.body.reason, "absolute");
+  });
+
+  /**
+   * Sign in a SECOND time for an account that already has a live session.
+   * The replay guard means one account cannot present two codes inside one
+   * 30-second window — correct behaviour, but the suite runs in seconds.
+   * Rolling `totpLastStep` back simulates the 30 seconds a real user would have
+   * waited; the guard itself is proven separately, against the live route.
+   */
+  const signInAgain = async (email, password, secret) => {
+    const login = await call("POST", "/api/v1/auth/login", { body: { email, password } });
+    assert.strictEqual(login.status, 200, JSON.stringify(login.body));
+    db.updateAccount(db.findAccountByEmail(email).id, { totpLastStep: Math.floor(Date.now() / 1000 / 30) - 1 });
+    const v = await call("POST", "/api/v1/auth/totp/verify", { token: login.body.token, body: { code: totp.totp(secret) } });
+    assert.strictEqual(v.status, 200, JSON.stringify(v.body));
+    return { token: login.body.token };
+  };
+
+  await check("the session list marks the current device; revoke-others spares it", async () => {
+    makeAccount("multi@test.local", "employee", null);
+    const a = await signIn("multi@test.local", "some-long-password-99");
+    const b = await signInAgain("multi@test.local", "some-long-password-99", a.secret);
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: b.token })).status, 200);
+
+    const list = await call("GET", "/api/v1/auth/sessions", { token: a.token });
+    assert.strictEqual(list.status, 200);
+    assert.strictEqual(list.body.sessions.filter((x) => x.current).length, 1);
+    assert.notStrictEqual(list.body.sessions[0].id, a.token, "the id must be a hash, not the token");
+
+    const rev = await call("POST", "/api/v1/auth/sessions/revoke-others", { token: a.token });
+    assert.ok(rev.body.revoked >= 1);
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: b.token })).status, 401);
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: a.token })).status, 200);
+  });
+
+  await check("you cannot revoke someone else's session", async () => {
+    const mine = await call("GET", "/api/v1/auth/sessions", { token: admin.token });
+    const adminSessionId = mine.body.sessions[0].id;
+    const r = await call("DELETE", `/api/v1/auth/sessions/${adminSessionId}`, { token: mgrS.token });
+    assert.strictEqual(r.status, 404, "revocation must be scoped to your own sessions");
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: admin.token })).status, 200);
+  });
+
+  await check("changing a password ROTATES the token and kills the old one", async () => {
+    makeAccount("rot@test.local", "employee", null);
+    const s = await signIn("rot@test.local", "some-long-password-99");
+    const r = await call("POST", "/api/v1/auth/password", {
+      token: s.token, body: { current: "some-long-password-99", next: "a-brand-new-password-1" },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.token && r.body.token !== s.token, "a new token must be issued");
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: s.token })).status, 401,
+      "the pre-change token must stop working");
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: r.body.token })).status, 200);
+  });
+
+  // ------------------------------------------------- admin MFA reset (B03)
+  section("Admin MFA reset (B03)");
+
+  await check("an admin can reset a locked-out colleague's factor", async () => {
+    makeAccount("lost@test.local", "employee", null);
+    const s = await signIn("lost@test.local", "some-long-password-99");
+    const target = db.findAccountByEmail("lost@test.local");
+
+    const r = await call("POST", `/api/v1/auth/accounts/${target.id}/mfa/reset`, { token: admin.token });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    // Their session dies with the reset, or a stolen session survives the very
+    // action meant to recover from it.
+    assert.strictEqual((await call("GET", "/api/v1/auth/me", { token: s.token })).status, 401);
+    // And the next sign-in is forced back through enrolment.
+    const again = await call("POST", "/api/v1/auth/login",
+      { body: { email: "lost@test.local", password: "some-long-password-99" } });
+    assert.strictEqual(again.body.next, "enrol");
+    assert.ok(!db.findAccountByEmail("lost@test.local").totpEnabled);
+  });
+
+  await check("a stale admin session cannot reset a factor until it steps up (B06)", async () => {
+    makeAccount("victim@test.local", "employee", null);
+    await signIn("victim@test.local", "some-long-password-99");
+    const victim = db.findAccountByEmail("victim@test.local");
+
+    // Age the admin's factor without touching the session's validity.
+    const raw = JSON.parse(fs.readFileSync(STORE, "utf8"));
+    raw.sessions[policy.hashToken(admin.token)].mfaAt = new Date(Date.now() - 3600_000).toISOString();
+    fs.writeFileSync(STORE, JSON.stringify(raw, null, 2));
+
+    const stale = await call("POST", `/api/v1/auth/accounts/${victim.id}/mfa/reset`, { token: admin.token });
+    assert.strictEqual(stale.status, 403);
+    assert.strictEqual(stale.body.error, "step_up_required");
+    assert.ok(db.findAccountByEmail("victim@test.local").totpEnabled,
+      "a refused reset must not disable anything");
+
+    // A wrong code must not restore freshness either.
+    const bad = await call("POST", "/api/v1/auth/step-up", { token: admin.token, body: { code: "000000" } });
+    assert.strictEqual(bad.status, 401);
+
+    db.updateAccount(admin.accountId || db.findAccountByEmail("admin@test.local").id,
+      { totpLastStep: Math.floor(Date.now() / 1000 / 30) - 1 });
+    const up = await call("POST", "/api/v1/auth/step-up",
+      { token: admin.token, body: { code: totp.totp(admin.secret) } });
+    assert.strictEqual(up.status, 200, JSON.stringify(up.body));
+
+    const ok = await call("POST", `/api/v1/auth/accounts/${victim.id}/mfa/reset`, { token: admin.token });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+  });
+
+  await check("a non-admin cannot reset anyone's factor", async () => {
+    const target = db.findAccountByEmail("admin@test.local");
+    const r = await call("POST", `/api/v1/auth/accounts/${target.id}/mfa/reset`, { token: mgrS.token });
+    assert.strictEqual(r.status, 403, "resetting a factor is the perfect insider attack — admin only");
+    assert.ok(db.findAccountByEmail("admin@test.local").totpEnabled,
+      "a refused reset must not disable anything");
+  });
+
   // ------------------------------------------------------------- headers
   section("Transport hardening");
   await check("security headers present; API responses are no-store", async () => {

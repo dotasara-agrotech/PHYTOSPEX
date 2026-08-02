@@ -9,6 +9,10 @@ const crypto = require("crypto");
 const db = require("./db");
 const { hashPassword, verifyPassword, newToken } = require("./auth");
 const loginGuard = require("./ratelimit");
+const totp = require("./totp");
+const policy = require("../shared/identity/session");
+
+const LIMITS = policy.limitsFromEnv("PORTAL");
 
 // 429 response for a locked-out email (shared by the login route).
 function lockedResponse(res, gate) {
@@ -61,10 +65,48 @@ function bearer(req) {
   return h.startsWith("Bearer ") ? h.slice(7) : null;
 }
 
+/**
+ * Full guard: valid session, not expired, AND second factor cleared (B02/B08).
+ * The decision lives in shared/identity/session.js, so this portal, HR and
+ * sales all answer "may this request proceed" the same way.
+ */
 function requireStaff(req, res, next) {
   const t = bearer(req);
-  const id = t ? db.staffIdForToken(t) : null;
-  const member = id ? db.findStaffById(id) : null;
+  const session = t ? db.getStaffSession(t) : null;
+  const member = session ? db.findStaffById(session.staffId) : null;
+
+  const verdict = policy.evaluate({
+    hasSession: !!session,
+    mfaOk: !!(session && session.mfaOk),
+    accountExists: !!member,
+    totpEnabled: !!(member && member.totpEnabled),
+    expired: session
+      ? policy.expiryState({ createdAt: session.createdAt, lastSeenAt: session.lastSeenAt, ...LIMITS })
+      : null,
+  });
+
+  if (!verdict.ok) {
+    if (verdict.revoke && t) db.clearStaffToken(t);
+    const { ok, status, error, message, ...extra } = verdict;
+    return res.status(status).json({
+      error,
+      message: error === "unauthorized" ? "Staff sign-in required." : message,
+      ...extra,
+    });
+  }
+
+  db.touchStaffSession(t, session);
+  req.staff = member;
+  req.staffToken = t;
+  req.staffSession = session;
+  next();
+}
+
+/** Half guard: password verified, MFA not yet — ONLY the enrolment routes. */
+function requirePartialStaff(req, res, next) {
+  const t = bearer(req);
+  const session = t ? db.getStaffSession(t) : null;
+  const member = session ? db.findStaffById(session.staffId) : null;
   if (!member) return res.status(401).json({ error: "unauthorized", message: "Staff sign-in required." });
   req.staff = member;
   req.staffToken = t;
@@ -109,9 +151,87 @@ function registerStaffRoutes(app) {
 
     loginGuard.reset(email); // clear the failure counter on success
     const token = newToken();
-    db.setStaffToken(token, member.id);
-    db.logEvent("staff.login", `${member.name} signed in`, member.orgId);
-    res.json({ token, staff: publicStaff(member) });
+    // NOT authenticated yet: mfaOk is false until a second factor is presented,
+    // so this token can only reach the enrol/verify routes below (B02).
+    db.createStaffSession(token, member.id, false, {
+      ip: loginGuard.clientIp(req),
+      userAgent: String(req.get("user-agent") || "").slice(0, 200) || null,
+    });
+    db.logEvent("staff.password_ok", `${member.name} passed the password step`, member.orgId);
+    res.json({
+      token,
+      mfaRequired: true,
+      totpEnabled: !!member.totpEnabled,
+      next: member.totpEnabled ? "verify" : "enrol",
+      staff: publicStaff(member),
+    });
+  });
+
+  // --- second factor (B02) ---
+  // Growers are deliberately NOT covered by this: they are customers, often on
+  // a shared or feature phone, and forcing an authenticator app on a farmer
+  // would lock them out of their own soil data. B02 is about STAFF, who hold
+  // other people's records.
+  app.post("/api/v1/staff/totp/enrol", requirePartialStaff, (req, res) => {
+    if (req.staff.totpEnabled)
+      return res.status(409).json({ error: "already_enrolled", message: "Two-factor is already set up." });
+    const secret = totp.generateSecret();
+    // Pending, not live — an abandoned enrolment must never authenticate.
+    db.updateStaff(req.staff.id, { totpPending: totp.encryptSecret(secret) });
+    res.json({
+      secret: totp.formatSecret(secret),
+      otpauth: totp.otpauthUri(secret, { account: req.staff.email, issuer: "Dotasara Portal" }),
+      message: "Scan this in your authenticator app, then confirm with a code.",
+    });
+  });
+
+  app.post("/api/v1/staff/totp/confirm", requirePartialStaff, (req, res) => {
+    const pending = req.staff.totpPending ? totp.decryptSecret(req.staff.totpPending) : null;
+    if (!pending) return res.status(400).json({ error: "no_pending", message: "Start enrolment first." });
+    const step = totp.verifyTotp(pending, (req.body || {}).code);
+    if (step == null) return res.status(401).json({ error: "bad_code", message: "That code is not valid." });
+
+    const codes = totp.generateRecoveryCodes();
+    db.updateStaff(req.staff.id, {
+      totpSecret: req.staff.totpPending, totpPending: null, totpEnabled: true,
+      totpLastStep: step, recoveryCodes: codes.map(totp.hashRecovery),
+    });
+    db.markStaffSessionMfa(req.staffToken);
+    db.logEvent("staff.totp_enrolled", `${req.staff.name} enrolled a second factor`, req.staff.orgId);
+    res.json({
+      ok: true,
+      recoveryCodes: codes, // shown once; only hashes are stored
+      message: "Save these recovery codes now — they will not be shown again.",
+    });
+  });
+
+  app.post("/api/v1/staff/totp/verify", requirePartialStaff, (req, res) => {
+    if (!req.staff.totpEnabled)
+      return res.status(400).json({ error: "not_enrolled", message: "Set up two-factor first." });
+    const secret = totp.decryptSecret(req.staff.totpSecret);
+    if (!secret)
+      return res.status(500).json({
+        error: "totp_key_missing",
+        message: `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.`,
+      });
+    // afterStep blocks replay of a code already used in this window.
+    const step = totp.verifyTotp(secret, (req.body || {}).code, { afterStep: req.staff.totpLastStep ?? null });
+    if (step == null)
+      return res.status(401).json({ error: "bad_code", message: "That code is not valid or was already used." });
+
+    db.updateStaff(req.staff.id, { totpLastStep: step });
+    db.markStaffSessionMfa(req.staffToken);
+    db.logEvent("staff.login", `${req.staff.name} signed in`, req.staff.orgId);
+    res.json({ ok: true, staff: publicStaff(req.staff) });
+  });
+
+  app.post("/api/v1/staff/totp/recovery", requirePartialStaff, (req, res) => {
+    const left = totp.consumeRecoveryCode(req.staff.recoveryCodes, (req.body || {}).code);
+    if (!left) return res.status(401).json({ error: "bad_code", message: "That recovery code is not valid." });
+    db.updateStaff(req.staff.id, { recoveryCodes: left });
+    db.markStaffSessionMfa(req.staffToken);
+    db.logEvent("staff.recovery_used", `${req.staff.name} used a recovery code`, req.staff.orgId);
+    res.json({ ok: true, remaining: left.length });
   });
 
   app.post("/api/v1/staff/logout", requireStaff, (req, res) => {
@@ -120,6 +240,60 @@ function registerStaffRoutes(app) {
   });
 
   app.get("/api/v1/staff/me", requireStaff, (req, res) => res.json({ staff: publicStaff(req.staff) }));
+
+  // --- sessions: device list & revocation (B08) ---
+  app.get("/api/v1/staff/sessions", requireStaff, (req, res) => {
+    const here = policy.hashToken(req.staffToken);
+    res.json({
+      sessions: db.listStaffSessions(req.staff.id).map((s) => ({
+        id: s.id, current: s.id === here, createdAt: s.createdAt,
+        lastSeenAt: s.lastSeenAt || null, mfaOk: !!s.mfaOk,
+        ip: s.ip || null, userAgent: s.userAgent || null,
+      })),
+      idleMinutes: Math.round(LIMITS.idleMs / 60000),
+      maxHours: Math.round(LIMITS.absoluteMs / 3600000),
+    });
+  });
+
+  app.delete("/api/v1/staff/sessions/:id", requireStaff, (req, res) => {
+    if (!db.revokeStaffSessionById(req.staff.id, req.params.id))
+      return res.status(404).json({ error: "not_found", message: "No such session for this account." });
+    res.json({ ok: true });
+  });
+
+  app.post("/api/v1/staff/sessions/revoke-others", requireStaff, (req, res) => {
+    const n = db.clearOtherStaffSessions(req.staff.id, req.staffToken);
+    db.logEvent("staff.sessions_revoked", `${req.staff.name} signed out ${n} other session(s)`, req.staff.orgId);
+    res.json({ ok: true, revoked: n, message: `${n} other session(s) signed out.` });
+  });
+
+  // --- admin MFA reset (B03) ---
+  // Last-resort recovery when the authenticator AND every recovery code are
+  // gone. Admin-only and org-scoped, because resetting a colleague's factor is
+  // the cleanest insider attack there is: reset, then enrol your own app at
+  // their next sign-in. It never sets a factor — enrolment is forced instead,
+  // so the admin never holds their secret — and it kills their sessions, so a
+  // stolen session cannot outlive the reset meant to recover from it.
+  app.post("/api/v1/staff/:id/mfa/reset", requireStaff, requireAdmin, (req, res) => {
+    const target = db.findStaffById(req.params.id);
+    if (!target) return res.status(404).json({ error: "not_found", message: "No such staff member." });
+    if (req.staff.role !== "superadmin" && target.orgId !== req.staff.orgId)
+      return res.status(403).json({ error: "forbidden", message: "That staff member is in another organisation." });
+    if (!target.totpEnabled)
+      return res.status(409).json({ error: "not_enrolled", message: "That account has no second factor to reset." });
+
+    db.updateStaff(target.id, {
+      totpSecret: null, totpPending: null, totpEnabled: false,
+      totpLastStep: null, recoveryCodes: [],
+    });
+    const killed = db.clearStaffSessionsFor(target.id);
+    db.logEvent("staff.mfa_reset",
+      `${req.staff.name} reset the second factor for ${target.email}; ${killed} session(s) revoked`, target.orgId);
+    res.json({
+      ok: true, sessionsRevoked: killed,
+      message: `${target.email} must enrol a new authenticator at their next sign-in.`,
+    });
+  });
 
   // Change own password (revokes other sessions, keeps this one).
   app.post("/api/v1/staff/password", requireStaff, (req, res) => {

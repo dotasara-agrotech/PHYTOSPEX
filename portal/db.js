@@ -13,7 +13,13 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const FILE = process.env.STORE_FILE || path.join(DATA_DIR, "store.json");
 const FLEET_FILE = path.join(path.dirname(FILE), "fleet-model.json");
 
-const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staff: [], staffTokens: {}, events: [], firmware: [], settings: {}, outcomes: [], audit: [], dsr: [] };
+// B02/B08 — session tokens are stored hashed, using the same policy as the HR
+// and sales portals.
+const { hashToken, shouldTouch } = require("../shared/identity/session");
+
+const nowIso = () => new Date().toISOString();
+
+const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staff: [], staffSessions: {}, events: [], firmware: [], settings: {}, outcomes: [], audit: [], dsr: [] };
 
 const AUDIT_CAP = 20000; // durable-ish compliance trail (bounded so the JSON store can't grow forever)
 
@@ -31,7 +37,13 @@ function ensure() {
 function read() {
   ensure();
   // Merge onto EMPTY so stores written by older versions gain new keys.
-  return { ...EMPTY, ...JSON.parse(fs.readFileSync(FILE, "utf8")) };
+  const d = { ...EMPTY, ...JSON.parse(fs.readFileSync(FILE, "utf8")) };
+  // B08 migration: `staffTokens` mapped a PLAINTEXT bearer token to a staff id.
+  // Every token it held must be treated as compromised, so it is dropped rather
+  // than converted — everyone signs in again once, which is the cheap half of
+  // that trade. Deleting it here means it disappears on the next write.
+  if (d.staffTokens) delete d.staffTokens;
+  return d;
 }
 
 function write(data) {
@@ -125,25 +137,88 @@ module.exports = {
     const before = d.staff.length;
     d.staff = d.staff.filter((s) => s.id !== id);
     // Revoke that member's tokens too.
-    Object.keys(d.staffTokens).forEach((t) => { if (d.staffTokens[t] === id) delete d.staffTokens[t]; });
+    Object.keys(d.staffSessions).forEach((t) => { if (d.staffSessions[t].staffId === id) delete d.staffSessions[t]; });
     write(d);
     return before !== d.staff.length;
   },
   allStaff() {
     return read().staff;
   },
-  setStaffToken(token, staffId) {
+  // --- staff sessions (B02/B08) ---
+  // Was a flat `token -> staffId` map holding LIVE BEARER TOKENS IN PLAIN TEXT
+  // in a JSON file on disk. Now keyed by SHA-256 of the token, with the state a
+  // session needs: mfaOk (a password-only session must reach nothing),
+  // createdAt/lastSeenAt for the absolute and idle timeouts, and device
+  // metadata so a person recognises their own sessions.
+  createStaffSession(token, staffId, mfaOk = false, meta = {}) {
     const d = read();
-    d.staffTokens[token] = staffId;
+    const at = nowIso();
+    d.staffSessions[hashToken(token)] = {
+      staffId, mfaOk, createdAt: at, lastSeenAt: at,
+      mfaAt: mfaOk ? at : null,
+      ip: meta.ip || null,
+      userAgent: meta.userAgent || null,
+    };
     write(d);
   },
-  staffIdForToken(token) {
-    return read().staffTokens[token] || null;
+  getStaffSession(token) {
+    return read().staffSessions[hashToken(token)] || null;
+  },
+  markStaffSessionMfa(token) {
+    const d = read();
+    const k = hashToken(token);
+    if (!d.staffSessions[k]) return null;
+    const at = nowIso();
+    d.staffSessions[k].mfaOk = true;
+    d.staffSessions[k].mfaAt = at;
+    d.staffSessions[k].lastSeenAt = at;
+    write(d);
+    return d.staffSessions[k];
+  },
+  touchStaffSession(token, session) {
+    if (!shouldTouch({ lastSeenAt: session.lastSeenAt })) return;
+    const d = read();
+    const k = hashToken(token);
+    if (!d.staffSessions[k]) return;
+    d.staffSessions[k].lastSeenAt = nowIso();
+    write(d);
   },
   clearStaffToken(token) {
     const d = read();
-    delete d.staffTokens[token];
+    delete d.staffSessions[hashToken(token)];
     write(d);
+  },
+  clearStaffSessionsFor(staffId) {
+    const d = read();
+    let n = 0;
+    for (const t of Object.keys(d.staffSessions))
+      if (d.staffSessions[t].staffId === staffId) { delete d.staffSessions[t]; n++; }
+    if (n) write(d);
+    return n;
+  },
+  clearOtherStaffSessions(staffId, keepToken) {
+    const d = read();
+    const keep = hashToken(keepToken);
+    let n = 0;
+    for (const t of Object.keys(d.staffSessions))
+      if (d.staffSessions[t].staffId === staffId && t !== keep) { delete d.staffSessions[t]; n++; }
+    if (n) write(d);
+    return n;
+  },
+  listStaffSessions(staffId) {
+    const d = read();
+    return Object.entries(d.staffSessions)
+      .filter(([, s]) => s.staffId === staffId)
+      .map(([id, s]) => ({ id, ...s }))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  },
+  revokeStaffSessionById(staffId, id) {
+    const d = read();
+    const s = d.staffSessions[id];
+    if (!s || s.staffId !== staffId) return false;
+    delete d.staffSessions[id];
+    write(d);
+    return true;
   },
   // --- scans ---
   addScan(scan) {

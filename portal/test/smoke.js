@@ -24,6 +24,10 @@ process.env.DATA_DIR = DIR;
 process.env.STORE_FILE = path.join(DIR, "store.json");
 process.env.STAFF_EMAIL = "smoke@test.local";
 process.env.STAFF_PASSWORD = "smoke-password-1234";
+// Set BEFORE anything requires totp.js, so the tests exercise the
+// encrypted-at-rest path. Testing the unencrypted fallback would prove nothing
+// about production.
+process.env.MFA_KEY = require("crypto").randomBytes(32).toString("hex");
 process.env.PORT = "0";
 
 let pass = 0;
@@ -93,6 +97,106 @@ const call = async (method, url, { token, body } = {}) => {
       if (r.status === 429) { locked = true; break; }
     }
     assert.ok(locked, "login should lock out after repeated failures (ratelimit.js)");
+  });
+
+  // ─────────────────────────── staff second factor (B02) + sessions (B08)
+  console.log("\nStaff MFA is mandatory (B02)");
+  const db = require("../db.js");
+  const totp = require("../totp.js");
+  const policy = require("../../shared/identity/session");
+
+  let staffTok = null, staffSecret = null, staffRecovery = null;
+
+  await check("a correct password alone does NOT grant access", async () => {
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "smoke@test.local", password: "smoke-password-1234" } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.mfaRequired, true, "login must demand a second factor");
+    assert.strictEqual(r.body.next, "enrol", "a staff member with no factor is forced into enrolment");
+    staffTok = r.body.token;
+
+    // The gate. Before this change the same token was fully privileged.
+    for (const [method, url] of [["GET", "/api/v1/staff"], ["GET", "/api/v1/scans"], ["GET", "/api/v1/staff/me"]]) {
+      const p = await call(method, url, { token: staffTok });
+      assert.strictEqual(p.status, 401, `${method} ${url} must refuse a password-only token`);
+      assert.strictEqual(p.body.error, "mfa_required");
+    }
+  });
+
+  await check("the shared fleet endpoint is not a side door for a half session", async () => {
+    // `anyAuth` accepts a grower OR a staff token; it must apply the same rule.
+    const r = await call("GET", "/api/v1/fleet/reference", { token: staffTok });
+    assert.notStrictEqual(r.status, 200, "a half-authenticated staff token must not reach fleet data");
+  });
+
+  await check("enrolment then a live code opens the session", async () => {
+    const e = await call("POST", "/api/v1/staff/totp/enrol", { token: staffTok });
+    assert.strictEqual(e.status, 200, JSON.stringify(e.body));
+    staffSecret = e.body.secret.replace(/\s/g, "");
+
+    const bad = await call("POST", "/api/v1/staff/totp/confirm", { token: staffTok, body: { code: "000000" } });
+    assert.strictEqual(bad.status, 401, "a wrong code must not complete enrolment");
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: staffTok })).status, 401,
+      "a pending secret must not authenticate anything");
+
+    const ok = await call("POST", "/api/v1/staff/totp/confirm",
+      { token: staffTok, body: { code: totp.totp(staffSecret) } });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    staffRecovery = ok.body.recoveryCodes;
+    assert.ok(Array.isArray(staffRecovery) && staffRecovery.length > 0, "recovery codes must be issued (B03)");
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: staffTok })).status, 200);
+  });
+
+  await check("the TOTP secret is not stored in the clear", () => {
+    const raw = fs.readFileSync(process.env.STORE_FILE, "utf8");
+    assert.ok(!raw.includes(staffSecret), "the base32 secret must not appear in the store");
+  });
+
+  await check("the bearer token is never written to the store (B08)", () => {
+    const raw = fs.readFileSync(process.env.STORE_FILE, "utf8");
+    assert.ok(!raw.includes(staffTok), "a live bearer token is sitting in the JSON store");
+    assert.ok(raw.includes(policy.hashToken(staffTok)), "the hash should be stored instead");
+    const parsed = JSON.parse(raw);
+    assert.ok(!parsed.staffTokens, "the old plaintext staffTokens map must be gone");
+  });
+
+  await check("an idle staff session is refused and deleted (B08)", async () => {
+    const raw = JSON.parse(fs.readFileSync(process.env.STORE_FILE, "utf8"));
+    const k = policy.hashToken(staffTok);
+    raw.staffSessions[k].createdAt = new Date(Date.now() - 60 * 60_000).toISOString();
+    raw.staffSessions[k].lastSeenAt = new Date(Date.now() - 45 * 60_000).toISOString();
+    fs.writeFileSync(process.env.STORE_FILE, JSON.stringify(raw, null, 2));
+
+    const r = await call("GET", "/api/v1/staff/me", { token: staffTok });
+    assert.strictEqual(r.status, 401);
+    assert.strictEqual(r.body.error, "session_expired");
+    const after = JSON.parse(fs.readFileSync(process.env.STORE_FILE, "utf8"));
+    assert.ok(!after.staffSessions[k], "an expired session must be deleted, not just refused");
+  });
+
+  await check("a recovery code signs a locked-out staff member back in (B03)", async () => {
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "smoke@test.local", password: "smoke-password-1234" } });
+    assert.strictEqual(r.body.next, "verify", "an enrolled member is sent to verify");
+    const tok = r.body.token;
+    const ok = await call("POST", "/api/v1/staff/totp/recovery", { token: tok, body: { code: staffRecovery[0] } });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: tok })).status, 200);
+
+    // Single use.
+    const r2 = await call("POST", "/api/v1/staff/login",
+      { body: { email: "smoke@test.local", password: "smoke-password-1234" } });
+    const again = await call("POST", "/api/v1/staff/totp/recovery",
+      { token: r2.body.token, body: { code: staffRecovery[0] } });
+    assert.strictEqual(again.status, 401, "a recovery code must work exactly once");
+    staffTok = tok;
+  });
+
+  await check("the session list marks the current device (B08)", async () => {
+    const r = await call("GET", "/api/v1/staff/sessions", { token: staffTok });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.sessions.filter((s) => s.current).length, 1);
+    assert.notStrictEqual(r.body.sessions[0].id, staffTok, "the id must be a hash, not the token");
   });
 
   console.log("\nAdvisory corpus (the moat)");

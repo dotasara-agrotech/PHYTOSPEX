@@ -17,10 +17,35 @@
           <div class="byline">Admin panel · staff sign-in</div>
         </div>
       </div>
-      <label>Email<input id="login-email" type="email" autocomplete="username" required /></label>
-      <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+      <div id="login-step-password">
+        <label>Email<input id="login-email" type="email" autocomplete="username" required /></label>
+        <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+      </div>
+
+      <!-- B02 step 2. The token from step 1 can do nothing but enrol or verify. -->
+      <div id="login-step-enrol" hidden>
+        <p class="small">Staff accounts require an authenticator app. Scan or type this key:</p>
+        <p class="small"><code id="login-secret"></code></p>
+        <p class="muted small" id="login-otpauth"></p>
+        <label>Code from the app<input id="login-enrol-code" type="text" inputmode="numeric"
+          autocomplete="one-time-code" maxlength="6" /></label>
+      </div>
+
+      <!-- Shown once, never again — only hashes are stored. -->
+      <div id="login-step-recovery" hidden>
+        <p class="small">Save these recovery codes. Each works once, and they are the only
+          way back in if you lose the authenticator.</p>
+        <pre id="login-recovery" class="small"></pre>
+      </div>
+
+      <div id="login-step-verify" hidden>
+        <label>Authenticator code<input id="login-verify-code" type="text" inputmode="numeric"
+          autocomplete="one-time-code" maxlength="9" /></label>
+        <p class="muted small">Lost the app? Enter a recovery code instead.</p>
+      </div>
+
       <p id="login-error" class="login-error" hidden></p>
-      <button type="submit" class="btn wide-btn">Sign in</button>
+      <button type="submit" class="btn wide-btn" id="login-submit">Sign in</button>
       <p class="muted center small">Dotasara Agrotech · authorised staff only</p>
     </form>
   </div>
