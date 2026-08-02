@@ -19,8 +19,19 @@ Postgres/SQLite when the fleet grows.
 ```bash
 cd portal
 npm install
-STAFF_PASSWORD=change-me npm start     # http://localhost:4000
+MFA_KEY=$(openssl rand -hex 32) STAFF_PASSWORD=change-me npm start   # http://localhost:4000
 ```
+
+**Staff sign-in requires a second factor (`B02`).** A password alone returns a
+token that can do nothing but enrol or verify TOTP; every other route refuses it
+with `mfa_required`. First sign-in is forced through enrolment and issues ten
+single-use recovery codes. `MFA_KEY` encrypts the TOTP secrets at rest — without
+it the portal still runs but stores them in **plain text** and warns on boot.
+It is its own key, never `HR_MFA_KEY` or `SALES_MFA_KEY`.
+
+Growers are deliberately *not* covered: they are customers, often on a shared or
+feature phone, and an authenticator requirement would lock them out of their own
+soil data.
 
 On first boot it seeds a **superadmin** (email `STAFF_EMAIL`, default
 `admin@dotasara.local`; password from `STAFF_PASSWORD`, or a random one printed
@@ -92,6 +103,8 @@ create-org + a top-bar org filter).
 
 ## Config (env)
 `PORT` · `STAFF_EMAIL` / `STAFF_PASSWORD` / `STAFF_NAME` (seed) · `ORG_HQ_NAME` ·
+`MFA_KEY` / `MFA_KEY_FILE` (encrypts staff TOTP secrets — set it) ·
+`PORTAL_SESSION_IDLE_MINUTES` / `PORTAL_SESSION_MAX_HOURS` (default 30 min / 12 h) ·
 `TLS_KEY` / `TLS_CERT` / `TRUST_PROXY` / `HTTP_REDIRECT_PORT` · `STORE_FILE` /
 `DATA_DIR` (store location) · `FLEET_GRID_DEG` / `FLEET_MIN_SAMPLES` /
 `FLEET_TRAIN_INTERVAL_MS`.

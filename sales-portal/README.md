@@ -4,9 +4,21 @@ The system that lets you **legally invoice and ship a unit**, and know years lat
 which serial went where. Product-agnostic from day one.
 
 ```bash
-npm start          # http://localhost:4300  (needs Node >= 22.5 for node:sqlite)
+SALES_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4300 (Node >= 22.5)
 npm run seed       # demo company, product, customer, 5 serials — empty DB only
-npm test           # 58 checks
+npm test           # 79 checks
+```
+
+`SALES_MFA_KEY` encrypts TOTP secrets at rest. Without it the portal still runs,
+but stores second factors in plain text and says so on boot and in
+`/api/v1/capabilities`. It is its **own** key — not `HR_MFA_KEY`, not the grower
+portal's `MFA_KEY` — so one compromised store cannot yield another's factors.
+
+The container image builds from the **repo root**, because the service shares
+`shared/identity` with the HR portal:
+
+```bash
+docker build -f sales-portal/Dockerfile -t phx-sales-portal .
 ```
 
 **Zero dependencies.** `node:http` + `node:sqlite`, nothing from npm. `npm install`
@@ -18,6 +30,9 @@ installs nothing, there is no build step, and the UI is vanilla JS under a stric
 |---|---|
 | **I01** | GST money engine — integer paise, per-line tax, CGST/SGST vs IGST |
 | **I02** | Auth, RBAC, audit trail |
+| **B02** ★★ | **Mandatory TOTP second factor** — no route is reachable with a password alone |
+| **B03** | Recovery codes, single-use and hashed at rest |
+| **B06** | Step-up re-auth: invoice void and staff creation need a *fresh* code |
 | **I03** | Product catalog — any device, as data |
 | **I04** | Customer master + GSTIN validation |
 | **I05** | Serial inventory with an enforced lifecycle state machine |
@@ -85,10 +100,17 @@ The portal refuses rather than doing the wrong thing quietly:
 
 ## Known gaps
 
-- **No MFA on this portal.** The HR portal enforces TOTP; this one does not yet.
-  That is wrong for a system that moves money, and it is blocked on `B04`
-  (central identity) rather than growing a third bespoke MFA implementation.
-  **Until then this service MUST sit behind IAP.**
+- **No single sign-on (`B04`).** This portal keeps its own accounts, its own
+  session namespace and its own MFA key. Onboarding and offboarding are still
+  three separate jobs across three portals, which is what `B04` fixes. MFA
+  itself is no longer waiting on it: the second factor was previously described
+  here as "blocked on B04", but the plan has B04 depending on **B02**, not the
+  reverse — that inverted dependency is why the portal holding money stayed
+  single-factor the longest.
+- **Sessions are per-service (`B04`).** Signing out everywhere here does nothing
+  to the HR or grower portals. Sessions themselves are hardened (`B08`): idle 30
+  min, absolute 12 h, a device list at `GET /api/v1/staff/sessions`, and
+  revoke-others. Tokens are stored as SHA-256, never raw.
 - **Credit notes (`I10`) are missing**, so a *paid* invoice cannot yet be
   corrected in-system. Void only works while unpaid.
 - **SQLite, single writer.** Correct for one machine; `D01` moves it to Postgres.
@@ -105,5 +127,5 @@ lib/    db.js  money.js  numbering.js  auth.js  rbac.js  audit.js  http.js  pdf.
 routes/ staff.js  catalog.js  customers.js  serials.js
         invoices.js  invoicePdf.js  payments.js  dispatch.js
 public/ index.html  app.js  style.css        ← vanilla, CSP-safe
-test/   run.js                               ← 58 checks
+test/   run.js                               ← 79 checks
 ```

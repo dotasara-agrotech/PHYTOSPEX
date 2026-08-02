@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm install          # or: ln -s ../portal/node_modules/express node_modules/express
 HR_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 52 checks
+npm test             # 61 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -23,6 +23,9 @@ There is no default password — that is the failure `B01` exists to kill.
 | **J04** | Leave: apply, approve, balances |
 | **J11** | Asset assignment, including demo device serials |
 | **B02** | Mandatory TOTP MFA with recovery codes and replay protection |
+| **B03** | Audited admin MFA reset — kills the target's sessions, forces re-enrolment |
+| **B06** *(subset)* | Step-up re-auth before resetting someone else's second factor |
+| **B08** | Idle + absolute session timeouts, device list, revoke-others; tokens hashed at rest |
 | **B07** *(subset)* | Server-enforced RBAC permission matrix |
 | **B09** *(subset)* | Hash-chained append-only audit log |
 | **D08** *(subset)* | PII classification + boundary rejection of restricted fields |
@@ -89,11 +92,15 @@ with a `501` naming its blockers rather than 404-ing:
 - **Auth is local to this service.** `B04` (central identity) will replace it.
   Until then a leaver must be revoked here *and* everywhere else — which is
   exactly what the offboarding checklist enumerates.
-- **`lib/auth.js`, `lib/ratelimit.js`, `lib/totp.js` are copied** from the grower
-  portal. Duplication is intentional for now: separate services, separate deploys,
-  and `B04` is the phase that unifies them. One deliberate difference — this
-  service reads `HR_MFA_KEY`, not `MFA_KEY`, so a tier-T2 compromise cannot
-  decrypt tier-T4 second factors.
+- **`lib/totp.js` is no longer a copy.** The RFC-6238 implementation moved to
+  `shared/identity/`, which the sales portal now shares — one implementation, so
+  a fix lands everywhere instead of drifting across three copies. `lib/totp.js`
+  is now only the binding that supplies this service's key: it reads
+  `HR_MFA_KEY`, never the grower portal's `MFA_KEY`, so a tier-T2 compromise
+  cannot decrypt tier-T4 second factors. `lib/auth.js` and `lib/ratelimit.js`
+  are still copies.
+  Because the image needs code from outside this directory, it builds from the
+  **repo root**: `docker build -f hr-portal/Dockerfile -t phx-hr-portal .`
 - **No IAP or IP allowlist** in front of the service yet (`B12`).
 - **JSON file store**, single writer, like the grower portal. `D01` migrates both
   to Postgres. The audit array is never trimmed — it is a compliance artefact,
@@ -107,5 +114,5 @@ with a `501` naming its blockers rather than 404-ing:
 lib/    db.js  pii.js  rbac.js  audit.js  auth.js  totp.js  ratelimit.js
 routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
-test/   run.js                             ← 52 checks, security-first
+test/   run.js                             ← 61 checks, security-first
 ```

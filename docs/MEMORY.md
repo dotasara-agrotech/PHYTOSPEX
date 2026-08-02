@@ -1133,6 +1133,211 @@ D04), O06/O08 (need D03). `metrics.json` records `gross_margin_per_unit` and
 
 **Portal test count is now 22** (10 smoke + 12 outcomes); `npm test` runs both.
 
+## B02/B03/B06 — the money portal finally has a second factor (2026-08-02)
+
+The sales portal held money, issued legal documents and had **no MFA**. Fixed,
+along with the reasoning that kept it that way.
+
+**The inverted dependency was the actual bug.** `sales-portal/routes/staff.js`
+said MFA was "blocked on `B04` (central identity)", and the README repeated it.
+But MASTER_PROGRAM has **B04 depending on B02**, not the reverse. That inversion
+is why the one service holding money stayed single-factor the longest, while the
+HR portal — which holds no money — had mandatory TOTP from its first commit.
+Building the `id.` SSO front door first (L effort, and a new internet-facing
+single point of failure for all three portals) would have left the money portal
+unprotected for the whole build.
+
+**What was built instead — `shared/identity/`.** One implementation of TOTP,
+scrypt passwords, AES-256-GCM secret encryption and the session state machine,
+consumed by both T4 portals. That single-implementation property is the
+*substance* of central identity; the HTTP front door is a later, smaller job
+that will have no auth logic of its own to get wrong.
+- Deliberately framework- and storage-agnostic: `session.evaluate()` takes plain
+  booleans, not an account row, so an Express service with a camelCase JSON
+  store and a zero-dependency `node:http` service with snake_case SQLite share
+  it unchanged. Sales portal is still zero-dependency — `shared/identity`
+  imports `node:crypto` and nothing else.
+- **Keys stay separate**: `HR_MFA_KEY`, `SALES_MFA_KEY`, `MFA_KEY`. Three
+  services, three keys — one compromised store must not yield another's factors.
+  `createSecretBox({ keyEnv })` refuses to be constructed without a key name, so
+  sharing a key by accident isn't possible.
+- HR migrated onto it; `hr-portal/lib/totp.js` is now a 20-line binding. Its 52
+  checks stayed green throughout, which is what made the migration safe to do.
+
+**Enforcement is at the session layer, not per route.** A password-only session
+is `mfa_ok = 0` and `requireAuth` refuses it, so a route added tomorrow is
+protected by default. Plus B03 recovery codes (single-use, SHA-256 at rest) and
+B06 step-up: invoice void and staff creation demand a factor presented in the
+last 5 minutes, which is the control that limits an unattended logged-in laptop.
+
+**Sales portal: 58 → 69 checks.** The ones that matter are refusals: a
+password-only token is refused by every endpoint tried; a used TOTP code cannot
+be replayed even in a fresh session; a failed enrolment leaves the factor
+disabled; a recovery code works exactly once; an hour-old session cannot void an
+invoice and a *wrong* step-up code does not restore it. Also added the published
+RFC 6238 vectors — the previous tests proved the implementation agreed with
+itself, which is compatible with every authenticator app rejecting it.
+
+**Both gates were mutation-tested.** Forcing `mfaOk: true` turned 3 checks red;
+forcing the step-up branch to `false` turned 1 red. A gate that cannot fail is
+decoration, and neither of these is.
+
+### Three things I got wrong or nearly shipped
+
+**1. I nearly shipped a container that crashes on deploy.** The relative
+`require("../../shared/identity/...")` works on this laptop, but all three
+Dockerfiles did `COPY . .` with the *service directory* as build context, so
+`shared/` would not exist in the image. Every test would have passed and the
+service would have died at require time on Cloud Run. Fixed by moving the build
+context to the repo root (`docker build -f sales-portal/Dockerfile .`) and
+mirroring the repo layout in the image — `/app` is the service, `/shared` is the
+repo's `shared/`, so `../../shared/...` resolves identically in both places.
+Verified by actually building all three images: uid 1000, `/shared` present in
+the two that need it and **not writable by the runtime user**, and the running
+container returns `401 mfa_required` for a correct password. Also added
+`shared/**` to the sales and HR CI path filters — otherwise the one place where
+a bug reaches every staff portal at once would have been the least tested.
+
+**2. The D08 classification gate was blind to migrated columns.** It parses
+`CREATE TABLE` blocks out of `db.js`, so the five columns B02 added to `staff`
+via `ALTER TABLE` — **including `totp_secret`, the shared secret of the second
+factor** — were invisible to it. It reported "staff — all 6 columns classified"
+and exited 0. The most sensitive new fields in the change sailed straight
+through the check whose entire purpose is catching new persisted fields. A gate
+that cannot see the thing it guards is worse than no gate, because it reads
+green. `check-classification.js` now parses `addColumns(...)` too; negative-
+tested by adding a fake `sneaky_pii` column and confirming exit 1. All 7 new
+columns are now classified, with `totp_secret`/`totp_pending`/`recovery_json`
+as `credential`.
+
+**3. A stale error message would have sent an operator down a dead end.**
+`hr-portal/routes/auth.js` told them to set `HR_TOTP_KEY` when the code reads
+`HR_MFA_KEY`. It now interpolates the variable the code actually reads.
+
+### Still missing — do not let these read as done
+- **B04 proper does not exist.** Staff still sign in separately to each portal;
+  onboarding and offboarding are still three jobs. Kept ⬜ for that reason.
+- **B02 is not ✅.** The *grower* portal's staff side is still single-factor.
+- **B03 has no admin reset path.** Lose the phone and all ten recovery codes and
+  there is no recovery route.
+- **Sessions never expire (B08).** No idle timeout, no absolute timeout, no
+  device list, no revoke-all. A token is valid until logout or password change.
+- **Session tokens are stored raw** in `staff_token`, not hashed. A read of the
+  database file yields usable sessions. Cheap to fix; belongs with B08.
+- **No IAP in front of either T4 portal (B12).**
+
+## B02 ✅ B03 ✅ B08 ✅ — all three staff portals, same spine (2026-08-02)
+
+Second chunk of the same day. Closed the four gaps the previous section listed
+as "do not let these read as done".
+
+**B02 ✅ — the grower portal was the embarrassing one.** It shipped a complete,
+correct 168-line RFC-6238 `totp.js` that **nothing imported**. Staff signed in
+with a password and got a fully privileged token; the file made the portal look
+like it already had a second factor. Dead code that reads as a control is worse
+than no code, because it stops anyone looking. It is now a 27-line binding to
+`shared/identity` and is actually wired into `staff.js`.
+- All three portals now enforce mandatory TOTP at the session layer.
+- Closed a **side door**: `server.js` had an `anyAuth` guard accepting a grower
+  *or* staff token for fleet reference data. It resolved the staff token
+  directly, bypassing the MFA check entirely. A half-authenticated staff token
+  would have reached fleet data through it. Now checks `mfaOk`, and there is a
+  test that would have caught it.
+- **Growers are deliberately excluded.** They are customers, often on a shared
+  or feature phone. Forcing an authenticator app on a farmer would lock them out
+  of their own soil data. B02 is about staff, who hold other people's records.
+
+**B03 ✅ — audited admin MFA reset on all three.** The recovery path of last
+resort, and also the cleanest insider attack there is: reset a colleague's
+factor, enrol your own app at their next sign-in, and you are them. So it is
+admin-only, org-scoped on the grower portal, **step-up protected** (a fresh
+code from the admin doing it), it **kills every session of the target** so a
+stolen session cannot outlive the reset meant to recover from it, and it never
+sets a factor — enrolment is forced instead, so the admin never holds their
+secret.
+
+**B08 ✅ — sessions expire, and tokens are no longer stored raw.**
+- Idle 30 min, absolute 12 h, both overridable per service. The absolute limit
+  is the one that matters: a continuously-active session was previously
+  immortal, and there is a test asserting that constant activity does **not**
+  extend one past 12 h.
+- `expiryState` **fails closed** — a session whose age cannot be determined is
+  expired, not trusted. The permissive reading turns one missing timestamp into
+  a credential that never dies.
+- Expiry is checked **before** the MFA state, so an expired session is told
+  "sign in again", never offered the "just re-verify your factor" shortcut.
+- Expired sessions are **deleted**, not merely refused, or the row lingers
+  forever.
+- Device list + revoke-others on all three. The session id is the token *hash*,
+  which is safe to expose and cannot be used to sign in.
+- **Token hashing:** SHA-256, not scrypt — a token is 192 bits from a CSPRNG, so
+  there is no guessable preimage and a KDF would only add a slow hash to every
+  request. The property bought is "reading the store yields no usable sessions",
+  and a fast hash gives that in full.
+- The pre-existing plaintext stores (`sales_portal.staff_token`, the grower
+  portal's `staffTokens` map) were **dropped, not migrated**. Every token they
+  held had been sitting readable on disk, so all of them are compromised by
+  definition. Everyone signs in again once; that is the cheap half of the trade.
+
+**Also fixed en route:** HR's password change re-created the session under the
+**same bearer token**. A password change is what someone does when they think
+they have been compromised — precisely the moment the old credential must stop
+working. The token is now rotated and returned.
+
+**Test counts: portal 22 → 30, sales 69 → 79, HR 52 → 61.** Every gate was
+mutation-tested: disabling expiry turned 1/4/2 checks red across the three
+services, making `hashToken` an identity function turned 4 red, and opening the
+grower portal's MFA gate turned 4 red.
+
+### What I got wrong this round
+
+**1. I would have shipped a broken grower-portal container — again.** In the
+previous chunk I left `portal/Dockerfile` without `COPY shared/`, with a comment
+saying to add it "when the grower portal adopts the spine". It adopted the spine
+an hour later and I nearly forgot. Caught it, fixed it, and verified by building
+all three images and booting the portal container: `/shared/identity` present,
+uid 1000, not writable by the runtime user, and a correct superadmin password
+returns `401 mfa_required` over HTTP.
+
+**2. I broke a second UI and only found it by looking.** Exactly the same defect
+as the sales portal: the admin panel called `startApp()` straight after the
+password step, so every staff member would have been locked out of a portal that
+was "working". Added the enrol/recovery/verify steps and drove both paths in a
+real browser — wrong code refused, right code admitted, returning user routed to
+verify rather than enrol.
+
+**3. I used the wrong permission name in HR.** Wrote `rbac.require("staff:manage")`
+— the sales portal's vocabulary — where HR uses `account:manage`. It failed
+*closed* (HR's `can()` denies unknown permissions by default) so no access was
+granted, but the route would have been unusable by everyone including admins.
+The deny-by-default is why this was a broken feature rather than a hole.
+
+**4. Two test-authoring bugs, both from the replay guard.** Fixed-offset TOTP
+codes are not reliable: two steps ahead falls outside the ±1 window, the same
+step is refused as a replay, and consuming a future step burns the window for
+the rest of the run. A failed step-up then left a session stale and cascaded
+into an unrelated void test. The helpers now roll `totpLastStep` back to
+simulate the 30 seconds a real user would have waited — the replay guard itself
+is still proven separately, against the live route.
+
+**5. The D08 gate was blind to migrated columns** — carried over from the
+previous chunk and fixed there; this round it earned its keep immediately,
+catching `staffSessions`, the renamed `staff_token`, and the five new
+`staff` TOTP fields in the grower portal.
+
+### Still missing — do not let these read as done
+- **B04 does not exist.** Staff sign in separately to three portals; onboarding
+  and offboarding are still three jobs.
+- **B06 🟡.** Invoice void, staff creation and MFA reset demand a fresh factor.
+  Payroll and bank-detail changes do not — because neither exists yet.
+- **The three MFA keys are not set in production.** `MFA_KEY`, `SALES_MFA_KEY`,
+  `HR_MFA_KEY`. Without them TOTP still works and the secrets are stored in
+  **plain text**; each service warns on boot and in `/capabilities`. Wiring them
+  into the deploy is **B10** and it is now the highest-value ops task.
+- **No IAP in front of either T4 portal (B12).**
+- **Sessions are per-service.** Revoking on one portal does nothing to the other
+  two — that is B04's job.
+
 ## Open questions / to confirm later
 - Exact hotspot password policy (default `phytospex` documented; may randomize
   per-device + show on WS2812B pattern or a label).

@@ -99,13 +99,13 @@ H07 Lab calibration ────────────────┴─► H0
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
 | **B01** ★ | Kill plaintext credential bootstrap | Secret Manager / hashed bootstrap; forced first-login change; no plain `STAFF_PASSWORD` | — | S | 🟡 |
-| **B02** ★ | TOTP MFA for all staff | RFC-6238 2FA, enrolment + verification, encrypted secrets at rest | B01 | M | 🟡 |
-| **B03** | Recovery codes & MFA reset | Single-use hashed codes; audited admin reset path | B02 | S | ⬜ |
+| **B02** ★ | TOTP MFA for all staff | RFC-6238 2FA, enrolment + verification, encrypted secrets at rest | B01 | M | ✅ |
+| **B03** | Recovery codes & MFA reset | Single-use hashed codes; audited admin reset path | B02 | S | ✅ |
 | **B04** ★ | Central identity service (`id.`) | One SSO front door for every staff portal | B02 | L | ⬜ |
 | **B05** | Passkeys / WebAuthn | Phishing-proof auth for HR + finance (tier T4) | B04 | M | ⬜ |
-| **B06** ★ | Step-up re-authentication | Re-auth before payroll, invoice void, bank-detail or role change | B02 | M | ⬜ |
+| **B06** ★ | Step-up re-authentication | Re-auth before payroll, invoice void, bank-detail or role change | B02 | M | 🟡 |
 | **B07** ★ | RBAC model & permission matrix | Server-enforced least privilege across all portals | B04 | M | 🟡 |
-| **B08** | Session hardening | Idle/absolute timeouts, device list, revoke-all-sessions | B04 | S | ⬜ |
+| **B08** | Session hardening | Idle/absolute timeouts, device list, revoke-all-sessions | — | S | ✅ |
 | **B09** ★ | Append-only audit log service | Tamper-evident who/what/before/after/when/where | B07 | M | 🟡 |
 | **B10** ★ | Secrets management & rotation | Secret Manager + KMS; documented rotation policy | — | S | ⬜ |
 | **B11** | Cloud Armor WAF | OWASP rules, rate limits, bot + L7 DDoS protection | C01 | S | ⬜ |
@@ -120,6 +120,41 @@ H07 Lab calibration ────────────────┴─► H0
 | **B20** | Quarterly access review | Documented recertification of every privileged account | B07 | S | ⬜ |
 | **B21** ★ | Penetration test (VAPT) round 1 | Third-party assurance before any significant rollout | B01–B14 | M | ⬜ |
 | **B22** | Bug bounty / disclosure policy | `security.txt`, responsible disclosure process | B21 | S | ⬜ |
+
+**Where B02–B08 actually stand (2026-08-02).** The RFC-6238 implementation, the
+password primitives and the session state machine live once, in
+`shared/identity/`, and **all three** staff portals consume it.
+
+- **B02 ✅** — mandatory TOTP on the grower, sales and HR portals. Enforced at
+  the session layer, so a route added tomorrow is protected by default. The
+  grower portal previously shipped a complete `totp.js` that **nothing
+  imported** — it looked done and was dead code.
+  *Deploy gate:* `MFA_KEY`, `SALES_MFA_KEY` and `HR_MFA_KEY` must be set in
+  Secret Manager or secrets are stored in plain text. Each service warns on boot
+  and in `/capabilities`; wiring them into the deploy is **B10**.
+- **B03 ✅** — recovery codes (single-use, SHA-256 at rest) plus an audited
+  admin reset on all three. The reset kills the target's sessions and forces
+  re-enrolment, so the admin never holds their secret.
+- **B06 🟡** — invoice void, staff creation and MFA reset demand a fresh factor.
+  Payroll and bank-detail changes do not, because neither exists yet (J05/J08).
+- **B08 ✅** — idle (30 min) and absolute (12 h) timeouts, device list and
+  revoke-others, on all three. Session tokens are stored as SHA-256, never raw;
+  the pre-existing plaintext token stores were **dropped, not migrated**,
+  because every token they held had been sitting readable on disk.
+
+**B04 stays ⬜ deliberately.** Its deliverable is an SSO front door, and none of
+it exists — the shared library is the *foundation* for it, not part of it.
+Marking it 🟡 would read as "SSO half-built" when a staff member still signs in
+separately to every portal. Note also that the dependency runs B02 → B04, not
+the reverse: the sales portal's code claimed MFA was "blocked on B04", and that
+inverted dependency is the reason the service holding money stayed
+single-factor the longest. B08's dependency on B04 was likewise wrong and has
+been corrected to "—": session hardening needed no central identity at all.
+
+**Growers are deliberately out of scope for B02.** They are customers, often on
+a shared or feature phone; forcing an authenticator app on a farmer would lock
+them out of their own soil data. B02 covers *staff*, who hold other people's
+records.
 
 <div style="page-break-before: always;"></div>
 
@@ -447,7 +482,7 @@ H07 Lab calibration ────────────────┴─► H0
 | Track | Domain | Phases | Done | Partial | Not started |
 |---|---|---|---|---|---|
 | A | Company, Legal & Governance | 14 | 0 | 0 | 14 |
-| B | Security & Identity ★ | 22 | 0 | 5 | 17 |
+| B | Security & Identity ★ | 22 | 3 | 5 | 14 |
 | C | Infrastructure & DevOps | 17 | 3 | 2 | 12 |
 | D | Data Platform | 11 | 2 | 2 | 7 |
 | E | Device & Firmware | 18 | 6 | 2 | 10 |
@@ -463,7 +498,7 @@ H07 Lab calibration ────────────────┴─► H0
 | O | Analytics & BI | 8 | 0 | 2 | 6 |
 | P | Compliance & Certification ★ | 17 | 0 | 2 | 15 |
 | Q | Scale & Future | 22 | 0 | 0 | 22 |
-| | **TOTAL** | **260** | **36** | **25** | **199** |
+| | **TOTAL** | **260** | **39** | **25** | **196** |
 
 ---
 
