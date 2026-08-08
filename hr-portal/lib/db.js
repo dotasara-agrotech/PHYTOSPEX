@@ -82,6 +82,8 @@ module.exports = {
   // Names and shapes unchanged on purpose: routes/ and the test suite call
   // these exactly as before. Only the storage moved.
   identityPath: () => identity.path(),
+  /** B07 — the accounts screen needs cross-portal reads; routes authorise. */
+  identityStore: identity,
   /** Does this person already have an account in ANOTHER portal? */
   findAnyAccountByEmail: (email) => identity.findAnyByEmail(email),
 

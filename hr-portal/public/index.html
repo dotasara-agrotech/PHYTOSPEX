@@ -52,6 +52,21 @@
         <button class="btn" id="doEnrol">Confirm</button>
       </div>
 
+      <!-- B01 — the issued password is a SHARED credential: somebody else chose
+           it and therefore knows it. The server refuses every route until it is
+           replaced, so the UI has to offer that here; without this step a first
+           sign-in lands in a panel where every tab 403s. -->
+      <div class="card hidden" id="stepNewPassword">
+        <h2>Choose your password</h2>
+        <p class="small muted">
+          The password you signed in with was issued to you, so it is not private.
+          Pick your own to finish setting up the account.
+        </p>
+        <label>New password <input type="password" id="newPassword" autocomplete="new-password" /></label>
+        <label>Confirm it <input type="password" id="newPassword2" autocomplete="new-password" /></label>
+        <button class="btn" id="doNewPassword">Save and continue</button>
+      </div>
+
       <div class="card hidden" id="stepCodes">
         <h2>Save your recovery codes</h2>
         <div class="notice">These are shown once. Store them somewhere safe — each works a single time.</div>

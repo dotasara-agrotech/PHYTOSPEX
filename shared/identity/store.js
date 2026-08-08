@@ -36,6 +36,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const { createSecretBox } = require("./secretbox");
+const levels = require("./levels");
 
 /** Services allowed to appear in `access`. Unknown keys are rejected. */
 const SERVICES = ["portal", "hr", "sales"];
@@ -144,9 +145,16 @@ function createIdentityStore({
   function view(acc) {
     if (!acc) return null;
     const grant = (acc.access && acc.access[service]) || {};
+    // B07 — `level` is the stored authority (superadmin/admin/manager/staff) and
+    // `role` is DERIVED from it, so each portal's existing permission matrix
+    // keeps working untouched. When a grant carries a level, that level wins:
+    // a stale `role` left over from before levels existed must not out-rank it.
+    const level = levels.levelFor(service, grant);
     return {
       ...acc,
-      ...grant,                       // role, orgId, employeeId — service-specific
+      ...grant,                       // orgId, employeeId — service-specific
+      level,
+      role: grant.level ? levels.roleFor(service, level) : (grant.role || levels.roleFor(service, level)),
       access: undefined,
       services: Object.keys(acc.access || {}),
       totpEnabled: !!acc.totpEnabled,
@@ -154,8 +162,30 @@ function createIdentityStore({
     };
   }
 
+  /**
+   * Every portal this person holds, with their level in each.
+   * The account-management screen needs the WHOLE picture — which is exactly
+   * what `view` refuses to show, since it deliberately scopes to one service.
+   */
+  function portfolio(acc) {
+    if (!acc) return null;
+    const access = acc.access || {};
+    return {
+      id: acc.id,
+      email: acc.email,
+      name: acc.name,
+      disabledAt: acc.disabledAt || null,
+      totpEnabled: !!acc.totpEnabled,
+      mustChangePassword: !!acc.mustChangePassword,
+      createdAt: acc.createdAt,
+      grants: Object.fromEntries(
+        Object.keys(access).map((svc) => [svc, levels.levelFor(svc, access[svc])]),
+      ),
+    };
+  }
+
   /** Split a patch into shared identity fields and this service's grant fields. */
-  const GRANT_FIELDS = new Set(["role", "orgId", "employeeId"]);
+  const GRANT_FIELDS = new Set(["level", "role", "orgId", "employeeId"]);
   function applyPatch(acc, patch) {
     for (const [k, v] of Object.entries(patch)) {
       if (GRANT_FIELDS.has(k)) {
@@ -275,6 +305,69 @@ function createIdentityStore({
         }
         return true;
       });
+    },
+
+    // --- cross-portal account administration (B07) -------------------------
+    // These deliberately IGNORE the service scoping the rest of this module
+    // enforces, because a superadmin managing accounts must see people who hold
+    // no grant here at all. THE CALLER MUST AUTHORISE THEM — the store answers
+    // "what is true", not "who may ask". Every caller is expected to gate on
+    // levels.canManageUsers / canManageLevel first; see hr-portal/routes/accounts.js.
+
+    /** Everyone, with the level they hold in each portal. */
+    allPortfolios: () => readRaw().accounts.map(portfolio),
+
+    /** One person's full cross-portal picture, whether or not they are in this service. */
+    portfolioOf(id) {
+      return portfolio(readRaw().accounts.find((a) => a.id === id) || null);
+    },
+
+    /** Grant or change someone's level in ANY portal. */
+    setGrant(id, targetService, grantPatch) {
+      if (!SERVICES.includes(targetService))
+        throw new Error(`setGrant: unknown service "${targetService}"`);
+      return mutate((data) => {
+        const acc = data.accounts.find((a) => a.id === id);
+        if (!acc) return null;
+        acc.access[targetService] = { ...(acc.access[targetService] || {}), ...grantPatch };
+        acc.updatedAt = nowIso();
+        return portfolio(acc);
+      });
+    },
+
+    /**
+     * Remove someone's access to a portal. Deletes the account outright once no
+     * portal grants it — otherwise a revoked person lingers as an orphan record
+     * that still holds a password hash and a working second factor.
+     */
+    revokeGrant(id, targetService) {
+      return mutate((data) => {
+        const acc = data.accounts.find((a) => a.id === id);
+        if (!acc || !acc.access[targetService]) return null;
+        delete acc.access[targetService];
+        const orphaned = Object.keys(acc.access).length === 0;
+        if (orphaned) data.accounts = data.accounts.filter((a) => a.id !== id);
+        else acc.updatedAt = nowIso();
+        return { revoked: true, accountDeleted: orphaned };
+      });
+    },
+
+    /** Update shared identity fields on any account (name, password, disabled). */
+    updateAny(id, patch) {
+      return mutate((data) => {
+        const acc = data.accounts.find((a) => a.id === id);
+        if (!acc) return null;
+        for (const [k, v] of Object.entries(patch)) acc[k] = v;
+        acc.updatedAt = nowIso();
+        return portfolio(acc);
+      });
+    },
+
+    /** How many accounts hold `level` in `targetService` — for last-superadmin guards. */
+    countAtLevel(targetService, level) {
+      return readRaw().accounts.filter(
+        (a) => a.access && a.access[targetService] && levels.levelFor(targetService, a.access[targetService]) === level,
+      ).length;
     },
 
     /** Raw record including every service's grant — for migration and ops only. */

@@ -133,6 +133,8 @@ module.exports = {
   // The function names and shapes are unchanged on purpose: staff.js and the
   // smoke tests call these exactly as before. Only the storage moved.
   identityPath: () => identity.path(),
+  /** B07 — cross-portal reads for the shared bootstrap; routes authorise. */
+  identityStore: identity,
   /** Does this account exist in ANOTHER portal? Used before creating one. */
   findAnyStaffByEmail: (email) => identity.findAnyByEmail(email),
 

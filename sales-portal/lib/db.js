@@ -202,6 +202,8 @@ function toPatch(row) {
 
 const staff = {
   path: () => identity.path(),
+  /** B07 — the shared bootstrap and cross-portal admin need the raw store. */
+  store: identity,
   byEmail: (email) => toRow(identity.byEmail(email)),
   byId: (id) => toRow(identity.byId(id)),
   all: () => identity.all().map(toRow),

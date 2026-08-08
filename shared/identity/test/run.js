@@ -293,6 +293,70 @@ group("Shared identity store (B04)", () => {
   });
 });
 
+group("Staff levels (B07)", () => {
+  const lv = require("../levels");
+
+  check("a level maps to each portal's own functional role", () => {
+    assert.equal(lv.roleFor("hr", "manager"), "hr_manager");
+    assert.equal(lv.roleFor("hr", "staff"), "employee");
+    assert.equal(lv.roleFor("portal", "admin"), "admin");
+    assert.equal(lv.roleFor("sales", "superadmin"), "owner");
+  });
+
+  check("only a superadmin reaches the sales `owner` role", () => {
+    // `invoice:void` and `staff:manage` are owner-only in the sales matrix. A
+    // portal Admin must not be able to void a tax invoice, so admin maps to
+    // `manager`, not `owner`. This is the segregation of duties the level
+    // model must not quietly dissolve.
+    assert.equal(lv.roleFor("sales", "admin"), "manager");
+    assert.equal(lv.roleFor("sales", "manager"), "manager");
+    assert.notEqual(lv.roleFor("sales", "admin"), "owner");
+  });
+
+  check("only superadmin and admin can manage accounts", () => {
+    assert.equal(lv.canManageUsers("superadmin"), true);
+    assert.equal(lv.canManageUsers("admin"), true);
+    assert.equal(lv.canManageUsers("manager"), false);
+    assert.equal(lv.canManageUsers("staff"), false);
+  });
+
+  check("an admin cannot hand out admin or superadmin", () => {
+    // Self-promotion by proxy is the escalation this exists to stop.
+    assert.deepEqual(lv.assignableLevels("admin").sort(), ["manager", "staff"]);
+    assert.deepEqual(lv.assignableLevels("superadmin").sort(), ["admin", "manager", "staff", "superadmin"]);
+    assert.deepEqual(lv.assignableLevels("manager"), []);
+    assert.deepEqual(lv.assignableLevels("staff"), []);
+  });
+
+  check("an admin cannot act on a peer or a superior", () => {
+    assert.equal(lv.canManageLevel("admin", "staff"), true);
+    assert.equal(lv.canManageLevel("admin", "manager"), true);
+    assert.equal(lv.canManageLevel("admin", "admin"), false, "two admins must not demote each other");
+    assert.equal(lv.canManageLevel("admin", "superadmin"), false);
+    // A superadmin may act on a peer, or the last one to leave strands the platform.
+    assert.equal(lv.canManageLevel("superadmin", "superadmin"), true);
+    assert.equal(lv.canManageLevel("manager", "staff"), false);
+  });
+
+  check("a grant written before levels existed still reports a level", () => {
+    assert.equal(lv.levelFor("hr", { role: "hr_admin" }), "admin");
+    assert.equal(lv.levelFor("sales", { role: "owner" }), "superadmin");
+    assert.equal(lv.levelFor("portal", { role: "staff" }), "staff");
+    assert.equal(lv.levelFor("hr", {}), "staff", "unknown defaults to the LEAST authority");
+  });
+
+  check("a stored level out-ranks a stale role on the same grant", () => {
+    const os = require("node:os"); const fsm = require("node:fs"); const pm = require("node:path");
+    const file = pm.join(fsm.mkdtempSync(pm.join(os.tmpdir(), "lvl-")), "identity.json");
+    const { createIdentityStore } = require("../store");
+    const hr = createIdentityStore({ file, service: "hr", env: { IDENTITY_MFA_KEY: "k" } });
+    hr.create({ email: "a@b.in", passwordHash: "h", level: "staff", role: "hr_admin" });
+    const acc = hr.byEmail("a@b.in");
+    assert.equal(acc.level, "staff");
+    assert.equal(acc.role, "employee", "the level decides the role, not the leftover role field");
+  });
+});
+
 console.log("\nShared identity spine\n");
 for (const [name, fn] of groups) {
   console.log(name);

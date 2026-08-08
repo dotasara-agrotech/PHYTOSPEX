@@ -12,6 +12,7 @@ const { loadBootstrapPassword } = require("../shared/identity/password");
 const loginGuard = require("./ratelimit");
 const totp = require("./totp");
 const policy = require("../shared/identity/session");
+const { seedSuperadmin } = require("../shared/identity/bootstrap");
 
 const LIMITS = policy.limitsFromEnv("PORTAL");
 
@@ -46,42 +47,26 @@ const publicStaff = (s) => {
   };
 };
 
-// Bootstrap: ensure a superadmin exists (in the HQ org) so the panel is reachable
-// on a fresh deploy. Password from STAFF_PASSWORD; if unset, a random one is
-// printed ONCE (never hard-code a known default credential).
+// B04/B07 — ONE superadmin for the whole platform. Whichever service boots
+// first on an empty identity store creates it and grants all three portals.
+// The HQ org still has to exist, and the superadmin still has to belong to it,
+// so that part stays here — org tenancy is this portal's concern alone.
 function seedStaff() {
-  if (db.allStaff().length > 0) return;
   const hq = db.hqOrg() || db.ensureTenancy().hq;
-  const email = (process.env.STAFF_EMAIL || "admin@dotasara.local").trim();
-  // B01 — prefers a pre-hashed secret, then a mounted secret file, and only
-  // then the legacy plaintext env var (which warns). See shared/identity.
-  const boot = loadBootstrapPassword({
-    hashEnv: "STAFF_PASSWORD_HASH",
-    fileEnv: "STAFF_PASSWORD_FILE",
-    plainEnv: "STAFF_PASSWORD",
+  const result = seedSuperadmin({
+    store: db.identityStore,
+    service: "grower",
+    legacy: {
+      emailEnv: "STAFF_EMAIL",
+      hashEnv: "STAFF_PASSWORD_HASH",
+      fileEnv: "STAFF_PASSWORD_FILE",
+      plainEnv: "STAFF_PASSWORD",
+    },
   });
-  db.addStaff({
-    id: crypto.randomUUID(),
-    name: process.env.STAFF_NAME || "Administrator",
-    email,
-    role: "superadmin",
-    orgId: hq.id,
-    passwordHash: boot.hash,
-    // Enforced in requireStaff: this credential reaches nothing until replaced.
-    mustChangePassword: true,
-    createdAt: new Date().toISOString(),
-  });
-  console.log("\n──────────────────────────────────────────────");
-  console.log(" PHYTOSPEX portal — seeded superadmin (HQ) account");
-  console.log(`   email:    ${email}`);
-  console.log(`   source:   ${boot.source}`);
-  if (boot.generated) {
-    console.log(`   password: ${boot.plain}`);
-    console.log("   ↑ shown once — set STAFF_PASSWORD_HASH to pin it.");
-  }
-  if (boot.warn) console.log(`   ⚠ ${boot.warn}`);
-  console.log("   It must be changed at first sign-in before the panel is usable.");
-  console.log("──────────────────────────────────────────────\n");
+  // Attach the superadmin to HQ whether we just made it or another portal did:
+  // without an orgId this portal cannot scope any of its data for them.
+  for (const s of db.allStaff()) if (!s.orgId) db.updateStaff(s.id, { orgId: hq.id });
+  return result;
 }
 
 function bearer(req) {

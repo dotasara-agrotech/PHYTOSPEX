@@ -12,6 +12,7 @@ const crypto = require("node:crypto");
 
 const { createRouter, createServerHandler, json, fail } = require("./lib/http");
 const dbmod = require("./lib/db");
+const { seedSuperadmin } = require("../shared/identity/bootstrap");
 const { get, run, getSetting, setSetting, FILE } = dbmod;
 const auth = require("./lib/auth");
 const { loadBootstrapPassword } = require("../shared/identity/password");
@@ -133,32 +134,20 @@ const handler = createServerHandler(router, {
 });
 
 // --- first-run seed: one owner account, password from env or generated once ---
+// B04/B07 — ONE superadmin for the whole platform. Whichever service boots
+// first on an empty identity store creates it and grants all three portals;
+// the other two find it already there and leave it alone.
 function seedOwner() {
-  // B04 — "is anyone already able to sign in HERE", not "is the identity file
-  // empty". Another portal's staff may already exist in the shared store; that
-  // must not count as this service being seeded, or the sales portal would come
-  // up with no owner at all.
-  if (dbmod.staff.count() > 0) return;
-  const email = process.env.SALES_OWNER_EMAIL || "sales-owner@dotasaraagrotech.in";
-  // B01 — prefers a pre-hashed secret, then a mounted secret file, and only
-  // then the legacy plaintext env var (which warns). See shared/identity.
-  const boot = loadBootstrapPassword({
-    hashEnv: "SALES_OWNER_PASSWORD_HASH",
-    fileEnv: "SALES_OWNER_PASSWORD_FILE",
-    plainEnv: "SALES_OWNER_PASSWORD",
+  return seedSuperadmin({
+    store: dbmod.staff.store,
+    service: "sales",
+    legacy: {
+      emailEnv: "SALES_OWNER_EMAIL",
+      hashEnv: "SALES_OWNER_PASSWORD_HASH",
+      fileEnv: "SALES_OWNER_PASSWORD_FILE",
+      plainEnv: "SALES_OWNER_PASSWORD",
+    },
   });
-  dbmod.staff.create({
-    id: auth.uid(), name: "Owner", email, role: "owner",
-    password_hash: boot.hash, created_at: auth.nowIso(), must_change_password: 1,
-  });
-  console.log("\n──────────── SALES PORTAL FIRST RUN ────────────");
-  console.log(`  owner: ${email}`);
-  console.log(`  credential source: ${boot.source}`);
-  if (boot.generated) console.log(`  password (shown once): ${boot.plain}`);
-  if (boot.warn) console.log(`  ⚠ ${boot.warn}`);
-  console.log("  It must be changed at first sign-in before the portal is usable.");
-  console.log("  Configure the company GSTIN before issuing any invoice.");
-  console.log("────────────────────────────────────────────────\n");
 }
 
 const PORT = Number(process.env.PORT || 4300);
