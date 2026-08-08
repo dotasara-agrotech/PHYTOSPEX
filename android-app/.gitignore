@@ -13,6 +13,14 @@ app/build/
 /captures
 .externalNativeBuild
 .cxx
+
+# Written by `gradlew updateDaemonJvm`, and it describes ONE machine. The
+# committed copy pinned the Gradle daemon to JetBrains Runtime 21 — which
+# Android Studio bundles, so it was invisible locally, while CI had temurin 17
+# and no way to fetch a JetBrains JDK. Every Android CI run this repo has ever
+# had died on it. Keep it out of the tree; the daemon should use whatever JDK
+# the machine provides.
+gradle/gradle-daemon-jvm.properties
 local.properties
 *.keystore
 !debug.keystore
