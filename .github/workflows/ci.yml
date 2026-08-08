@@ -18,8 +18,18 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# `pull-requests: read` is not decoration. On a pull_request event
+# dorny/paths-filter asks the API which files changed, and `contents: read`
+# alone is not enough for that call — it fails with "Resource not accessible by
+# integration", the `changes` job dies, and every job that needs it is SKIPPED.
+# A skipped job is green at the PR level, so this reads as a pass. It is how
+# PR #1 merged with the portal suites, the container checks and the classifier
+# gate never having run on the pull request at all. Push events were unaffected,
+# because there paths-filter diffs with git and never calls the API — which is
+# exactly why it went unnoticed.
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   changes:
