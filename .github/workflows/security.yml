@@ -1,0 +1,99 @@
+# B16 — security scanning.
+#
+# The checks live in scripts/ops/security-scan.sh, not in this YAML, so the
+# thing that runs here is the thing you can run on a laptop. That is not a
+# style preference: this workflow could not be executed until the branch was
+# pushed, so every check in it was validated locally first — including by
+# planting a key and watching the scan go red.
+#
+# It found a real leak on its first run: a live Gemini API key baked into a
+# committed Android BuildConfig.java, which reached the repository because
+# android-app/.gitignore said `/build` (anchored to android-app/build) and the
+# app module writes to app/build.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 2 * * 1'      # 07:30 IST Monday — catches newly-published advisories
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Secrets, dependencies, SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The history scan needs history. On a scheduled run take the whole
+          # thing; on a PR the default shallow clone is enough and much faster.
+          #
+          # The depths are QUOTED because this is the `x && a || b` idiom and 0
+          # is falsy: unquoted, `true && 0 || 1` evaluates to 1, so the very run
+          # that exists to scan all of history would have cloned one commit and
+          # passed on an empty search. A non-empty string is truthy, so '0'
+          # survives the `&&`. This is the failure this file warns about at the
+          # top — a green tick nobody watched earn itself.
+          fetch-depth: ${{ github.event_name == 'schedule' && '0' || '1' }}
+
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
+      # Dependencies must be present for `npm audit` and `npm sbom` to resolve
+      # a tree. `npm ci` (not `install`) so the lockfile is authoritative — if
+      # it has drifted from package.json this step fails, which is the point.
+      - name: Install dependencies from lockfiles
+        run: |
+          for svc in portal hr-portal website; do
+            echo "── $svc"
+            (cd "$svc" && npm ci --omit=dev)
+          done
+
+      - name: Security scan
+        run: bash scripts/ops/security-scan.sh --sbom ${{ github.event_name == 'schedule' && '--full' || '' }}
+
+      # Keep the SBOM: "which version of which package were we running on the
+      # day of the incident" is unanswerable after the fact without one.
+      - name: Upload SBOMs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: build/sbom/*.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # Static analysis is SEPARATE and non-blocking, deliberately.
+  #
+  # CodeQL is not an option here: this repository is private, and CodeQL on a
+  # private repository needs GitHub Advanced Security, which is paid. Semgrep's
+  # OSS rules are free and run anywhere, but unlike every other check in this
+  # file they could NOT be verified locally before being committed — semgrep is
+  # not installed on the dev machine. So this job reports and does not gate,
+  # until it has been seen to pass and its findings triaged. A blocking check
+  # nobody has watched run is how a pipeline gets `--no-verify`d.
+  sast:
+    name: SAST (semgrep, non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install --quiet semgrep
+      - name: Semgrep (OSS rules)
+        run: |
+          semgrep --config=p/javascript --config=p/nodejs --config=p/secrets \
+                  --error --skip-unknown-extensions \
+                  --exclude=node_modules --exclude='*/build/*' --exclude=dist \
+                  --exclude='**/test/**' \
+                  . || echo "::warning::semgrep reported findings — triage them, then make this job blocking"

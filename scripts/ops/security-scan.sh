@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# B16 — the security scan, as one runnable thing.
+#
+#   bash scripts/ops/security-scan.sh          # everything except the history scan
+#   bash scripts/ops/security-scan.sh --full   # + full git-history secret scan (slow)
+#   bash scripts/ops/security-scan.sh --sbom   # + write SBOMs to build/sbom/
+#
+# CI calls this script rather than reimplementing the checks in YAML, so what
+# runs on a laptop is what runs in the pipeline. That matters here more than
+# usual: CI cannot execute until the branch is pushed, so every check below was
+# validated by running it locally first.
+#
+# Exit 0 = all checks passed. Any failure is fatal and named.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+
+FULL=0; SBOM=0
+for a in "$@"; do
+  case "$a" in
+    --full) FULL=1 ;;
+    --sbom) SBOM=1 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    *) echo "unknown flag: $a" >&2; exit 2 ;;
+  esac
+done
+
+FAILED=()
+step() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
+ok()   { printf '   ok   %s\n' "$1"; }
+bad()  { printf '   FAIL %s\n' "$1"; FAILED+=("$1"); }
+
+# ── 1. the scanner must be able to fail ──────────────────────────────────────
+# Run FIRST and treat a broken self-test as fatal: a secret scan that cannot
+# detect a planted key is worse than no scan, because the green tick is taken
+# as evidence.
+step "Secret scanner self-test"
+if node scripts/ops/check-secrets.js --selftest >/tmp/b16-selftest.log 2>&1; then
+  ok "$(grep -c '✓' /tmp/b16-selftest.log) rule assertions hold"
+else
+  bad "the secret scanner's own self-test failed — do not trust its verdict"
+  grep '✗' /tmp/b16-selftest.log || true
+fi
+
+# ── 2. secrets in the working tree ───────────────────────────────────────────
+step "Secrets in tracked files"
+if node scripts/ops/check-secrets.js --ci; then ok "no secrets, no tracked build output"
+else bad "secret scan"; fi
+
+# ── 3. secrets anywhere in history (opt-in: slow) ────────────────────────────
+if [ "$FULL" = "1" ]; then
+  step "Secrets in git history (every blob, every commit)"
+  if node scripts/ops/check-secrets.js --history --ci; then ok "history clean"
+  else bad "secret scan (history) — rotate at the provider, then clean the repo"; fi
+fi
+
+# ── 4. dependency audit ──────────────────────────────────────────────────────
+# Only `high` and `critical` fail the build. Moderate advisories in a build-time
+# dependency are not worth blocking a deploy that fixes something real; they are
+# printed so they are still seen.
+step "Dependency audit (fails on high/critical)"
+for svc in portal hr-portal sales-portal website; do
+  [ -f "$svc/package.json" ] || continue
+  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length")
+  if [ "$ndeps" = "0" ]; then ok "$svc — no dependencies to audit"; continue; fi
+  if (cd "$svc" && npm audit --audit-level=high >/tmp/b16-audit-$svc.log 2>&1); then
+    ok "$svc — $(grep -oE '[0-9]+ vulnerabilities' /tmp/b16-audit-$svc.log | head -1 || echo 'no high/critical')"
+  elif grep -q ENOLOCK /tmp/b16-audit-$svc.log; then
+    # Distinguish "could not audit" from "audited and found something". Reporting
+    # a missing lockfile as a high-severity advisory sends you looking for a CVE
+    # that does not exist — the lockfile check below names the real problem.
+    bad "$svc — could not audit: no lockfile (see the lockfile check)"
+  else
+    bad "$svc — high or critical advisory"; tail -20 /tmp/b16-audit-$svc.log
+  fi
+done
+
+# ── 5. the zero-dependency commitment ────────────────────────────────────────
+# The sales portal handles money and was deliberately built with nothing from
+# npm, so there is no supply chain in its auth or invoicing path. That is only
+# true while it stays true.
+step "Sales portal must stay dependency-free"
+sdeps=$(node -pe "Object.keys(require('./sales-portal/package.json').dependencies||{}).length")
+if [ "$sdeps" = "0" ]; then ok "0 dependencies"; else bad "sales-portal gained $sdeps dependency(ies) — that was a design commitment"; fi
+
+# ── 6. reproducible installs ─────────────────────────────────────────────────
+# Without a lockfile, `npm install` resolves to whatever the registry serves
+# today. A compromised upstream release is then pulled silently, and no two
+# builds are alike.
+step "Lockfiles (reproducible installs)"
+for svc in portal hr-portal sales-portal website; do
+  [ -f "$svc/package.json" ] || continue
+  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length")
+  if [ "$ndeps" = "0" ]; then ok "$svc — no dependencies, no lockfile needed"; continue; fi
+  # Present on disk is NOT the question. CI builds from a checkout, so a
+  # lockfile git does not know about exists here and does not exist there —
+  # and this check ran stat() only, so it reported "present" while the
+  # hr-portal job died on a missing cache path. Ask git, not the filesystem.
+  if [ ! -f "$svc/package-lock.json" ]; then
+    bad "$svc has $ndeps dependency(ies) and NO package-lock.json"
+  elif ! git ls-files --error-unmatch "$svc/package-lock.json" >/dev/null 2>&1; then
+    bad "$svc — package-lock.json is UNTRACKED; a fresh checkout has no lockfile and \`npm ci\` cannot run"
+  else
+    ok "$svc — lockfile present and tracked"
+  fi
+done
+
+# ── 7. SBOM ──────────────────────────────────────────────────────────────────
+if [ "$SBOM" = "1" ]; then
+  step "SBOM (CycloneDX)"
+  mkdir -p build/sbom
+  for svc in portal hr-portal sales-portal website; do
+    [ -f "$svc/package.json" ] || continue
+    if (cd "$svc" && npm sbom --sbom-format cyclonedx >"../build/sbom/$svc.cdx.json" 2>/tmp/b16-sbom-$svc.log); then
+      n=$(node -pe "((require('./build/sbom/$svc.cdx.json').components)||[]).length")
+      ok "$svc — $n component(s) → build/sbom/$svc.cdx.json"
+    else
+      bad "$svc — SBOM generation failed"; tail -5 /tmp/b16-sbom-$svc.log
+    fi
+  done
+fi
+
+# ── verdict ──────────────────────────────────────────────────────────────────
+printf '\n────────────────────────────────────────────\n'
+if [ ${#FAILED[@]} -eq 0 ]; then
+  printf '\033[1mSecurity scan passed.\033[0m\n'
+  exit 0
+fi
+printf '\033[1m%d check(s) FAILED:\033[0m\n' "${#FAILED[@]}"
+for f in "${FAILED[@]}"; do printf '  · %s\n' "$f"; done
+exit 1

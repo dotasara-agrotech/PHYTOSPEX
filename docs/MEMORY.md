@@ -1419,6 +1419,139 @@ it in the same session; the script exists and its four paths are tested.
   still the highest-value ops task.
 - **No IAP in front of either T4 portal (B12).**
 
+## B16 🟡 — CI security scanning, and a real leaked key (2026-08-02)
+
+### ⚠ INCIDENT: a live Gemini API key was committed and pushed
+
+`android-app/app/build/generated/source/buildConfig/debug/com/dotasara/phytospex/BuildConfig.java`
+contained a real `GEMINI_API_KEY` (prefix `AQ.Ab8…`). It is in commit **9bc81d6
+"INITIAL"**, which is an ancestor of `origin/main` — so it was pushed. The same
+value is inside 10 tracked files including a built `app-debug.apk`.
+
+- The GitHub repo is **private** (`api.github.com` returns 404 unauthenticated),
+  which limits this a lot. It is not a public-internet exposure.
+- It is still readable by anyone with repo access, any future collaborator, any
+  integration with repo scope, and anyone holding a clone or backup.
+- **The key must be rotated.** Untracking the file does not remove it from
+  history, and history is already on the remote. Removing it from history would
+  need a force-push rewrite AND the key would still have to be rotated, so
+  rotation is the step that actually matters. Rewriting history is optional
+  hygiene, not the fix.
+- Action for Ronak (I cannot and should not do this): delete the key in Google
+  AI Studio / Cloud console, issue a new one, put it in `local.properties`
+  (gitignored) and in the `GEMINI_API_KEY` repository secret that
+  `.github/workflows/android.yml` already reads.
+
+**Root cause, and it is a one-character-class bug.** `android-app/.gitignore`
+said `/build`. The leading slash anchors to `android-app/build`, but the app
+module writes to `android-app/app/build` — which was therefore never ignored.
+Gradle generates `BuildConfig.java` from `local.properties`, so committing build
+output commits every key in it. **4557 build files were tracked.** Now
+untracked, with `build/` and `app/build/` added unanchored, plus a root
+`.gitignore` — there was none at all before, so anything at the top level was
+covered by nothing.
+
+### What was built
+
+Everything is in `scripts/ops/security-scan.sh`, which CI calls rather than
+reimplementing the checks in YAML. That is deliberate: **CI cannot run until
+this branch is pushed**, so every check had to be validated locally, and a check
+you can only run by pushing is a check you will not iterate on.
+
+- **`scripts/ops/check-secrets.js`** — 9 high-confidence rules plus one generic
+  one, `--staged` / `--history` / `--ci` modes, and a **`--selftest`** that
+  asserts every rule fires on a synthetic credential and stays silent on the
+  placeholders this repo legitimately contains (`change-me`, `$(openssl rand …)`,
+  `process.env.X`, the documented `phytospex` device passphrase). 20 assertions.
+- It also fails on **tracked build output**, which attacks the root cause rather
+  than the symptom: no key-format regex would have caught a secret embedded in a
+  `.dex`, but "build output must not be in git" does.
+- **Dependency audit** (`npm audit`, high/critical blocking), **SBOM**
+  (CycloneDX per service, retained 90 days), **zero-dependency gate** for the
+  sales portal, **lockfile presence check**.
+
+**The lockfile check earned itself immediately:** `hr-portal` had a dependency
+and **no `package-lock.json`**, and its `node_modules/express` was a *symlink
+into the grower portal's tree* (the README told you to do that). Nothing about
+that install was reproducible, and `npm audit` could not even run — it exits
+ENOLOCK. Fixed: real registry install, 69-package lockfile with integrity
+hashes, CI switched from `npm install` to `npm ci`, README corrected. HR tests
+still pass at 63.
+
+### What I got wrong this round
+
+**1. My first scan reported the repo clean while a live key sat in it.** I
+grepped for `AIza[0-9A-Za-z_-]{20,}` — the *old* Google API key format. Current
+Gemini keys start with `AQ.`, so the pattern missed it entirely. The key only
+surfaced because I went looking at the committed `BuildConfig.java` by hand.
+Both formats are now rules, and the near-miss is why the scanner has a
+self-test: I would otherwise have shipped a scanner whose green tick meant
+nothing.
+
+**2. My own self-test sample was malformed.** The AIza assertion failed on first
+run because I wrote a 37-character body where a real key has exactly 35 after
+the prefix. I briefly suspected the rule. The rule was right.
+
+**3. First real run produced 19 findings, 18 of them test fixtures.** A suite is
+*made* of fake passwords; that signal-to-noise ratio is exactly how a scanner
+gets switched off. The generic rule is now suppressed in test/fixture/doc paths
+while every high-confidence rule still applies there, so a genuine AWS key
+inside a test is still caught (asserted in the self-test).
+
+**4. I mislabelled a failure.** `npm audit` exiting ENOLOCK was reported as
+"high or critical advisory", which would send someone hunting a CVE that does
+not exist. It now says "could not audit: no lockfile".
+
+**5. My own negative test left the repo dirty.** I planted a key, ran
+`git add`, then reverted with `git checkout -- <file>` — which restores from the
+*index*, i.e. the planted version. The scan stayed red and I briefly thought the
+revert had failed. `git checkout HEAD -- <file>` after unstaging.
+
+### Not done — why B16 is 🟡, not ✅
+**SAST.** CodeQL needs GitHub Advanced Security on a private repo (paid).
+Semgrep OSS is wired into `.github/workflows/security.yml` but is
+`continue-on-error`, because it is the one check I could not run locally before
+committing it — semgrep is not installed on this machine. A blocking gate nobody
+has watched run is how a pipeline gets bypassed. Make it blocking after it has
+passed once and its findings are triaged.
+
+### Three defects found reviewing B16 before it was committed (2026-08-09)
+
+**The scanner reported itself.** Its own self-test fixtures are
+credential-shaped by construction, so scanning the tree produced 12 findings in
+`check-secrets.js` and the first CI run would have been red on nothing. Fixed
+with a line-scoped `// secret-scan: ignore` marker, plus a self-test asserting
+the marker silences only the line it sits on — the bypass is tested, not
+trusted. 20 → 21 assertions.
+
+**`fetch-depth: ${{ … && 0 || 1 }}` never took the 0 branch.** `0` is falsy in
+Actions expressions, so this evaluated to `1` on every event, including the
+scheduled run that exists solely to scan all of history. That run would have
+cloned one commit and passed on an empty search — the exact "green tick nobody
+watched earn itself" this file warns about. The depths are now quoted strings.
+
+**The lockfile guard asked the filesystem instead of git.** It ran `stat()`, so
+a lockfile that existed locally but was not tracked reported "present" while CI,
+building from a checkout, had no lockfile at all. This is not hypothetical: the
+`hr-portal` job on `security/identity-spine-b02-b08` failed at
+`actions/setup-node` with *"Some specified paths were not resolved"* because the
+workflow was pushed with `cache-dependency-path: hr-portal/package-lock.json`
+while the lockfile itself sat staged and uncommitted. The guard now requires
+`git ls-files --error-unmatch` to succeed.
+
+Also cleared 2 high advisories in `website` (js-yaml, nanoid via astro) — 
+`npm audit fix`, lockfile only.
+
+### Still open after B16
+The leaked key is **still in history** — verified, blob `8817ea1b`. With the
+fetch-depth bug fixed the Monday scheduled run will go red, correctly, until it
+is dealt with. `gcloud` as `admin@dotasaraagrotech.in` shows neither project
+with `generativelanguage` enabled and no API keys, but that is *not* an
+all-clear: `apikeys.googleapis.com` is disabled in both, so the empty listing
+answers nothing. `AQ.` is the AI Studio key format, so the key most likely lives
+under a personal Google account this CLI cannot see. **Rotate at
+aistudio.google.com first; clean history second.**
+
 ## Open questions / to confirm later
 - Exact hotspot password policy (default `phytospex` documented; may randomize
   per-device + show on WS2812B pattern or a label).

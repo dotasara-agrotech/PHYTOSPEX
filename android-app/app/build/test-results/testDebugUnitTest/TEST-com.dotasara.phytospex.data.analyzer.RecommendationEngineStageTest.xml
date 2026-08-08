@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.dotasara.phytospex.data.analyzer.RecommendationEngineStageTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-07-31T11:37:03.372Z" hostname="Ronaks-MacBook-Air.local" time="0.0">
-  <properties/>
-  <testcase name="each stage appends its own timing note, without changing the dose" classname="com.dotasara.phytospex.data.analyzer.RecommendationEngineStageTest" time="0.0"/>
-  <testcase name="no stage leaves the nitrogen reason free of any stage timing note" classname="com.dotasara.phytospex.data.analyzer.RecommendationEngineStageTest" time="0.0"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>
