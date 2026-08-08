@@ -17,6 +17,7 @@ const auditLog = require("./lib/audit");
 const rbac = require("./lib/rbac");
 const totp = require("./lib/totp");
 const { hashPassword } = require("./lib/auth");
+const { loadBootstrapPassword } = require("../shared/identity/password");
 
 const authRoutes = require("./routes/auth");
 const employeeRoutes = require("./routes/employees");
@@ -24,6 +25,8 @@ const leaveRoutes = require("./routes/leave");
 const attendanceRoutes = require("./routes/attendance");
 const assetRoutes = require("./routes/assets");
 const lifecycleRoutes = require("./routes/lifecycle");
+const accountRoutes = require("./routes/accounts");
+const { seedSuperadmin } = require("../shared/identity/bootstrap");
 
 const app = express();
 const PORT = Number(process.env.PORT || 4200);
@@ -115,6 +118,8 @@ leaveRoutes.register(app, audit, requireAuth);
 attendanceRoutes.register(app, audit, requireAuth);
 assetRoutes.register(app, audit, requireAuth);
 lifecycleRoutes.register(app, audit, requireAuth);
+// B07 — account administration. Superadmin/admin only; the routes re-check.
+accountRoutes.register(app, audit, requireAuth, db);
 
 // --- audit trail (B09) ---
 app.get("/api/v1/audit", requireAuth, rbac.require("audit:read"), (req, res) => {
@@ -147,44 +152,32 @@ app.use(express.static(path.join(__dirname, "public"), { maxAge: 0 }));
 // environment or is generated and printed once — never a hard-coded default,
 // which is the exact failure B01 exists to kill.
 // ---------------------------------------------------------------------------
+// B04/B07 — ONE superadmin for the whole platform, not one admin per portal.
+// Whichever service boots first on an empty store creates it and grants all
+// three portals; the other two find it and do nothing. Kept named `seedAdmin`
+// because server.js exports it and the test suite calls it.
 function seedAdmin() {
-  if (db.allAccounts().length) return;
-  const email = process.env.HR_ADMIN_EMAIL || "hr-admin@dotasaraagrotech.in";
-  const generated = !process.env.HR_ADMIN_PASSWORD;
-  const password = process.env.HR_ADMIN_PASSWORD || crypto.randomBytes(12).toString("base64url");
-
-  db.addAccount({
-    id: db.uid(),
-    email,
-    name: "HR Administrator",
-    role: "hr_admin",
-    employeeId: null,
-    passwordHash: hashPassword(password),
-    totpEnabled: false,
-    totpSecret: null,
-    recoveryCodes: [],
-    mustChangePassword: true,
-    createdAt: db.nowIso(),
-    disabledAt: null,
+  const result = seedSuperadmin({
+    store: db.identityStore,
+    service: "HR",
+    // Honoured so an existing deployment's configuration keeps working.
+    legacy: {
+      emailEnv: "HR_ADMIN_EMAIL",
+      hashEnv: "HR_ADMIN_PASSWORD_HASH",
+      fileEnv: "HR_ADMIN_PASSWORD_FILE",
+      plainEnv: "HR_ADMIN_PASSWORD",
+    },
   });
-
-  console.log("\n──────────────── HR PORTAL FIRST RUN ────────────────");
-  console.log(`  admin: ${email}`);
-  if (generated) {
-    console.log(`  password (shown once): ${password}`);
-    console.log("  Set HR_ADMIN_PASSWORD to choose your own.");
-  }
-  console.log("  You must enrol TOTP on first sign-in — MFA is mandatory.");
-  if (!totp.hasKey())
-    console.log("  ⚠ HR_MFA_KEY is not set: TOTP secrets will be stored UNENCRYPTED. Set it before real use.");
-  console.log("─────────────────────────────────────────────────────\n");
+  if (result.seeded && !totp.hasKey())
+    console.log("  ⚠ IDENTITY_MFA_KEY is not set: TOTP secrets will be stored UNENCRYPTED. Set it before real use.\n");
+  return result;
 }
 
 if (require.main === module) {
   seedAdmin();
   app.listen(PORT, () => {
     console.log(`HR portal on http://localhost:${PORT}  (store: ${db.storePath()})`);
-    if (!totp.hasKey()) console.log("⚠ HR_MFA_KEY unset — TOTP secrets unencrypted at rest.");
+    if (!totp.hasKey()) console.log("⚠ IDENTITY_MFA_KEY unset — TOTP secrets unencrypted at rest.");
   });
 }
 

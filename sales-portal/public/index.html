@@ -19,13 +19,82 @@
     <main class="wrap login" id="loginView">
       <h1>Sign in</h1>
       <p class="muted small">This portal issues tax invoices and records payments.</p>
-      <div class="card">
+      <div class="card" id="passwordStep">
         <label>Email <input type="email" id="email" autocomplete="username" /></label>
         <label>Password <input type="password" id="password" autocomplete="current-password" /></label>
         <button class="btn" id="doLogin">Sign in</button>
       </div>
+
+      <!-- B02 step 2. Hidden until the password is accepted; the token issued by
+           step 1 can do nothing but enrol or verify a second factor. -->
+      <div class="card hidden" id="enrolStep">
+        <h2>Set up two-factor</h2>
+        <p class="muted small">
+          This portal issues tax invoices and moves money, so a password alone is
+          not enough. This is a one-time setup.
+        </p>
+        <ol class="enrol-steps">
+          <li>Install an authenticator app — Google Authenticator, Microsoft Authenticator
+            or Aegis all work.</li>
+          <li>Scan this QR code with it.</li>
+          <li>Enter the 6-digit code the app shows.</li>
+        </ol>
+        <!-- Rendered by the server from shared/identity/qr.js. The secret is never
+             sent to an external QR service — that would publish a working second
+             factor in a third party's URL logs. -->
+        <div class="qr" id="enrolQr"></div>
+        <details class="small">
+          <summary>Can't scan the code?</summary>
+          <p class="muted small">Enter this key in your authenticator app by hand:</p>
+          <code id="enrolSecret"></code>
+        </details>
+        <label>Code from the app <input type="text" id="enrolCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></label>
+        <button class="btn" id="doEnrol">Confirm</button>
+      </div>
+
+      <!-- Shown once, never again — the server stores only hashes. -->
+      <div class="card hidden" id="recoveryStep">
+        <h2>Save your recovery codes</h2>
+        <p class="muted small">
+          Each works once, and they are the only way back in if you lose the
+          authenticator. They will not be shown again.
+        </p>
+        <pre id="recoveryCodes" class="small"></pre>
+        <button class="btn" id="doRecoveryDone">I have saved them</button>
+      </div>
+
+      <div class="card hidden" id="verifyStep">
+        <h2>Two-factor</h2>
+        <label>Code from your authenticator <input type="text" id="verifyCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></label>
+        <button class="btn" id="doVerify">Verify</button>
+        <p class="muted small">
+          Lost the app? <a href="#" id="useRecovery">Use a recovery code</a>.
+        </p>
+      </div>
+
+      <!-- B01. The password you were given is a shared credential: whoever
+           issued it knows it. Nothing else in the portal is reachable until
+           this is done — the server enforces that, not just this form. -->
+      <div class="card hidden" id="pwStep">
+        <h2>Choose your own password</h2>
+        <p class="muted small">
+          The password you signed in with was issued to you, so someone else
+          knows it. Pick your own before using the portal.
+        </p>
+        <label>Current password <input type="password" id="pwCurrent" autocomplete="current-password" /></label>
+        <label>New password <input type="password" id="pwNext" autocomplete="new-password" /></label>
+        <p class="muted small">At least 12 characters — this portal issues invoices.</p>
+        <button class="btn" id="doPwChange">Set password</button>
+      </div>
+
       <div id="loginMsg"></div>
     </main>
+
+    <!-- No step-up (B06) prompt here on purpose: this UI exposes no invoice
+         void and no staff creation, so there is nothing that can trigger one.
+         The guard is enforced server-side regardless — see lib/auth.js — and a
+         modal for an action the UI cannot perform would be dead markup. Add it
+         with the action, not before. -->
 
     <main class="wrap hidden" id="appView">
       <nav class="tabs" id="tabs"></nav>

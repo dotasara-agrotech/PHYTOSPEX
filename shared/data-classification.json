@@ -16,7 +16,7 @@
     "appear in a DPDP export, but masking it would make the org chart useless."
   ],
   "version": 1,
-  "updated": "2026-08-01",
+  "updated": "2026-08-08",
   "classes": {
     "restricted": {
       "meaning": "Regulated identifiers and financial/health data about a person.",
@@ -129,23 +129,7 @@
             "rating": "internal"
           }
         },
-        "staff": {
-          "fields": {
-            "id": "internal",
-            "email": "sensitive",
-            "name": "sensitive",
-            "role": "internal",
-            "passwordHash": "credential",
-            "orgId": "internal",
-            "createdAt": "internal"
-          }
-        },
         "tokens": {
-          "fields": {
-            "*": "credential"
-          }
-        },
-        "staffTokens": {
           "fields": {
             "*": "credential"
           }
@@ -188,6 +172,12 @@
           "fields": {
             "*": "internal"
           }
+        },
+        "staffSessions": {
+          "note": "B02/B08. Keyed by SHA-256 of the bearer token, never the token itself — this is a JSON file on disk, and the previous staffTokens map held live tokens in plain text. Each value carries mfaOk (a password-only session must reach nothing), createdAt/lastSeenAt for the absolute and idle timeouts, mfaAt, and ip/userAgent so a person recognises their own devices. ip comes from a client-controlled header and is display data only, never an authorisation input.",
+          "fields": {
+            "*": "credential"
+          }
         }
       }
     },
@@ -223,23 +213,6 @@
             "phone",
             "pan"
           ]
-        },
-        "staff": {
-          "fields": {
-            "id": "internal",
-            "name": "sensitive",
-            "email": "sensitive",
-            "role": "internal",
-            "password_hash": "credential",
-            "created_at": "internal"
-          }
-        },
-        "staff_token": {
-          "fields": {
-            "token": "credential",
-            "staff_id": "internal",
-            "created_at": "internal"
-          }
         },
         "invoice": {
           "note": "buyer_json is a SNAPSHOT of customer identity at issue time. It is personal data and it is deliberately immutable — a DPDP erasure cannot rewrite an issued tax invoice, because GST law requires it kept for 6 years. Erasure must be handled by suppressing the customer record, not the invoice.",
@@ -337,6 +310,19 @@
             "ip": "sensitive",
             "meta_json": "internal"
           }
+        },
+        "staff_session": {
+          "note": "B08. The PRIMARY KEY is a SHA-256 of the bearer token, never the token itself — reading this table yields no usable sessions. mfa_ok is the authorisation state of the session (0 = password-only, must not reach any route); mfa_at drives step-up re-auth (B06); created_at and last_seen_at drive the absolute and idle timeouts. ip and user_agent exist ONLY so a person recognises their own devices in the session list — ip comes from X-Forwarded-For, which is client-controlled, and is never an authorisation input.",
+          "fields": {
+            "token_hash": "credential",
+            "staff_id": "internal",
+            "created_at": "internal",
+            "last_seen_at": "internal",
+            "mfa_ok": "internal",
+            "mfa_at": "internal",
+            "ip": "sensitive",
+            "user_agent": "sensitive"
+          }
         }
       }
     },
@@ -379,25 +365,6 @@
             "emergencyContact"
           ],
           "note": "name and workEmail are personal data (listed in personalFields) but are classified internal because masking them would break the org chart and every approval screen. pii.js enforces the same split at runtime."
-        },
-        "accounts": {
-          "fields": {
-            "id": "internal",
-            "email": "sensitive",
-            "name": "sensitive",
-            "role": "internal",
-            "employeeId": "internal",
-            "passwordHash": "credential",
-            "totpSecret": "credential",
-            "totpPending": "credential",
-            "recoveryCodes": "credential",
-            "totpEnabled": "internal",
-            "totpLastStep": "internal",
-            "mustChangePassword": "internal",
-            "createdAt": "internal",
-            "disabledAt": "internal",
-            "updatedAt": "internal"
-          }
         },
         "sessions": {
           "fields": {
@@ -470,6 +437,34 @@
         "settings": {
           "fields": {
             "*": "internal"
+          }
+        }
+      }
+    },
+    "identity": {
+      "name": "Shared staff identity (B04)",
+      "tier": "T4",
+      "store": "JSON file (shared/identity/store.js; D01 migrates to Postgres)",
+      "residency": "asia-south1",
+      "note": "ONE record per staff member, read by the grower, HR and sales portals, so a person has one password and ONE authenticator entry everywhere. This replaced portal.staff, hr-portal.accounts and sales-portal.staff, which are gone. It is the highest-value store in the system: it holds every staff credential, and the single IDENTITY_MFA_KEY that encrypts totpSecret now opens factors for ALL THREE portals — the three-key blast-radius separation described in SECURITY_ARCHITECTURE §3 was deliberately traded away for one-enrolment identity. What still limits damage is `access`: a service can only see accounts that grant it, so most grower-portal operators remain unable to reach HR or sales at all. Sessions are NOT here — each service keeps its own, so this is shared identity, not SSO.",
+      "entities": {
+        "accounts": {
+          "note": "totpSecret/totpPending hold the SHARED SECRET of the second factor: anyone who reads them can mint valid codes indefinitely, so they are credentials in the same sense as a password hash — but worse, because a hash cannot be reversed and a TOTP secret needs no reversing. Encrypted at rest with IDENTITY_MFA_KEY (AES-256-GCM); without it they are stored in plain text and every service says so on boot. recoveryCodes holds SHA-256 hashes only.",
+          "fields": {
+            "id": "internal",
+            "email": "sensitive",
+            "name": "sensitive",
+            "passwordHash": "credential",
+            "totpSecret": "credential",
+            "totpPending": "credential",
+            "recoveryCodes": "credential",
+            "totpEnabled": "internal",
+            "totpLastStep": "internal",
+            "mustChangePassword": "internal",
+            "disabledAt": "internal",
+            "createdAt": "internal",
+            "updatedAt": "internal",
+            "access": "internal"
           }
         }
       }

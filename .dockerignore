@@ -1,0 +1,34 @@
+# Repo-root .dockerignore.
+#
+# The service images build from the REPO ROOT as context, not from their own
+# directory, because they now share code (shared/identity — B02/B04) and Docker
+# cannot COPY from outside its context. Docker reads the .dockerignore at the
+# context root, so this file is the one that counts; the per-service ones no
+# longer apply to an image build.
+
+# Rebuilt inside the image.
+**/node_modules
+**/npm-debug.log
+*.log
+
+# Local dev stores — must NOT be baked into an image. Cloud Run uses a mounted
+# volume or a fresh store, and real accounts, scans and invoices have no
+# business inside a distributed artifact.
+portal/data
+hr-portal/data
+sales-portal/data
+
+# Nothing outside the Node services belongs in a service image.
+.git
+.github
+android-app
+firmware
+website
+docs
+scripts
+**/test
+
+# Cruft
+.DS_Store
+**/.DS_Store
+**/.claude-flow

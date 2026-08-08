@@ -18,6 +18,10 @@ const esc = (s) => String(s ?? "");
 let TOKEN = sessionStorage.getItem("hr_token") || null;
 let ME = null;
 let PERMS = [];
+// B07 — account-administration scope, answered by the server at sign-in.
+let ACCOUNTS = { canManage: false, services: [], levels: [] };
+// Held only between sign-in and the forced password change, never stored.
+let ISSUED_PASSWORD = null;
 const can = (p) => PERMS.includes(p);
 
 async function api(method, url, body) {
@@ -39,17 +43,22 @@ const note = (target, msg, kind = "bad") => {
 };
 
 // ─────────────────────────────── sign-in ───────────────────────────────
-const show = (id) => ["stepPassword", "stepEnrol", "stepCodes", "stepVerify"].forEach((s) => $(s).classList.toggle("hidden", s !== id));
+const show = (id) => ["stepPassword", "stepEnrol", "stepCodes", "stepVerify", "stepNewPassword"].forEach((s) => $(s).classList.toggle("hidden", s !== id));
 
 $("doLogin").onclick = async () => {
   try {
     const r = await api("POST", "/api/v1/auth/login", { email: $("email").value.trim(), password: $("password").value });
     TOKEN = r.token;
+    ISSUED_PASSWORD = $("password").value;
     $("loginMsg").innerHTML = "";
     if (r.next === "enrol") {
       const e = await api("POST", "/api/v1/auth/totp/enrol");
+      // innerHTML because the payload IS markup — an inline SVG built by
+      // shared/identity/qr.js on the server, with its label escaped there.
+      $("qr").innerHTML = e.qrSvg;
       $("secret").textContent = e.secret;
       show("stepEnrol");
+      $("enrolCode").focus();
     } else show("stepVerify");
   } catch (e) { note("loginMsg", e.message); }
 };
@@ -64,6 +73,21 @@ $("doEnrol").onclick = async () => {
 };
 
 $("doCodesDone").onclick = () => start();
+
+// B01 — set your own password. The server ROTATES the bearer token here (B08),
+// so the new one must replace the old or every later request is unauthenticated.
+$("doNewPassword").onclick = async () => {
+  const next = $("newPassword").value;
+  if (next !== $("newPassword2").value) return note("loginMsg", "Those two passwords do not match.");
+  if (next.length < 12) return note("loginMsg", "Use at least 12 characters.");
+  try {
+    const r = await api("POST", "/api/v1/auth/password", { current: ISSUED_PASSWORD, next });
+    if (r.token) TOKEN = r.token;
+    ISSUED_PASSWORD = null;
+    $("newPassword").value = $("newPassword2").value = "";
+    start();
+  } catch (e) { note("loginMsg", e.message); }
+};
 
 let recoveryMode = false;
 $("useRecovery").onclick = (ev) => {
@@ -83,6 +107,8 @@ $("doVerify").onclick = async () => {
 
 function signOut() {
   TOKEN = null; ME = null; PERMS = [];
+  ACCOUNTS = { canManage: false, services: [], levels: [] };
+  ISSUED_PASSWORD = null;
   sessionStorage.removeItem("hr_token");
   $("appView").classList.add("hidden");
   $("loginView").classList.remove("hidden");
@@ -98,11 +124,24 @@ $("signout").onclick = async () => {
 async function start() {
   const me = await api("GET", "/api/v1/auth/me");
   ME = me.account; PERMS = me.permissions;
+  // Straight to the password step — the panel behind it is unusable until then.
+  if (ME.mustChangePassword) {
+    $("loginView").classList.remove("hidden");
+    $("appView").classList.add("hidden");
+    show("stepNewPassword");
+    $("newPassword").focus();
+    return;
+  }
+  // B07 — what account administration (if any) this person may do. The server
+  // answers { canManage:false } for a manager or staff member, which is what
+  // hides the Accounts tab. The hiding is convenience; every route re-checks.
+  try { ACCOUNTS = await api("GET", "/api/v1/accounts/meta"); }
+  catch { ACCOUNTS = { canManage: false, services: [], levels: [] }; }
   sessionStorage.setItem("hr_token", TOKEN);
   $("loginView").classList.add("hidden");
   $("appView").classList.remove("hidden");
   $("signout").classList.remove("hidden");
-  $("who").textContent = `${ME.email} · ${ME.role.replace("_", " ")}`;
+  $("who").textContent = `${ME.email} · ${(ACCOUNTS.yourLevel || ME.role || "").replace("_", " ")}`;
   buildTabs();
 }
 
@@ -114,6 +153,8 @@ const TABS = [
   { id: "assets", label: "Assets", show: () => can("asset:read.self"), render: renderAssets },
   { id: "lifecycle", label: "Joiners & leavers", show: () => can("lifecycle:read"), render: renderLifecycle },
   { id: "audit", label: "Audit", show: () => can("audit:read"), render: renderAudit },
+  // B07 — only a superadmin or an admin ever sees this.
+  { id: "accounts", label: "Accounts", show: () => ACCOUNTS.canManage, render: renderAccounts },
 ];
 
 function buildTabs() {
@@ -465,3 +506,89 @@ async function renderAudit() {
 
 // Resume an existing session if the tab was reloaded.
 if (TOKEN) start().catch(() => signOut());
+
+
+// ────────────────────────────── accounts (B07) ──────────────────────────
+// Create staff and decide what they can reach. Superadmins see every portal
+// and every level; an admin sees only the HR portal and can only hand out
+// Manager or Staff. A manager or staff member never reaches this tab at all —
+// and if they call the endpoints directly, the server refuses them too.
+async function renderAccounts() {
+  const { accounts } = await api("GET", "/api/v1/accounts");
+  const p = $("panel"); p.innerHTML = "";
+
+  p.append(el("div", { className: "spread" }, [
+    el("h1", { textContent: "Accounts" }),
+    el("span", { className: "muted small", textContent: `${accounts.length} account(s) you can manage` }),
+  ]));
+
+  p.append(el("div", { className: "notice", textContent:
+    ACCOUNTS.yourLevel === "superadmin"
+      ? "You can create accounts for any portal at any level. One person gets ONE login and ONE authenticator entry across everything you grant them."
+      : "You can add Manager and Staff accounts to the HR portal. Only a superadmin can grant the grower or sales portals, or create another admin." }));
+
+  // --- create ---
+  const msg = el("div");
+  const f = { name: el("input", { type: "text", placeholder: "Full name" }),
+              email: el("input", { type: "email", placeholder: "name@dotasaraagrotech.in" }),
+              password: el("input", { type: "text", placeholder: "at least 12 characters" }) };
+
+  // One level picker per portal this actor may grant. "No access" is the
+  // default for every portal — access should be chosen, never inherited.
+  const pickers = ACCOUNTS.services.map((svc) => {
+    const sel = el("select");
+    sel.append(el("option", { value: "", textContent: "No access" }));
+    ACCOUNTS.levels.forEach((l) => sel.append(el("option", { value: l.key, textContent: l.label })));
+    return { svc, sel, row: el("label", { textContent: svc.label || svc.key }, [sel]) };
+  });
+
+  const create = el("button", { className: "btn", type: "button", textContent: "Create account" });
+  create.onclick = async () => {
+    const grants = {};
+    pickers.forEach(({ svc, sel }) => { if (sel.value) grants[svc.key] = sel.value; });
+    try {
+      const r = await api("POST", "/api/v1/accounts", {
+        name: f.name.value.trim(), email: f.email.value.trim(),
+        password: f.password.value, grants,
+      });
+      note(msg.id || "panel", "");
+      msg.innerHTML = "";
+      msg.append(el("div", { className: "notice good", textContent: r.message }));
+      renderAccounts();
+    } catch (e) {
+      msg.innerHTML = "";
+      msg.append(el("div", { className: "notice bad", textContent: e.message }));
+    }
+  };
+
+  const form = el("div", { className: "card" }, [
+    el("h2", { textContent: "Add someone" }),
+    el("p", { className: "muted small", textContent:
+      "You choose the password and give it to them. They must change it and enrol an authenticator at their first sign-in." }),
+    el("label", { textContent: "Name" }, [f.name]),
+    el("label", { textContent: "Work email" }, [f.email]),
+    el("label", { textContent: "Temporary password" }, [f.password]),
+    ...pickers.map((x) => x.row),
+    create, msg,
+  ]);
+  p.append(form);
+
+  // --- existing ---
+  const levelNames = Object.fromEntries(ACCOUNTS.levels.map((l) => [l.key, l.label]));
+  const describe = (grants) => Object.entries(grants)
+    .map(([svc, lvl]) => `${svc}: ${levelNames[lvl] || lvl}`).join(" · ") || "no access";
+
+  p.append(el("h2", { textContent: "Existing accounts" }));
+  p.append(table(
+    ["Name", "Email", "Access", "2FA", "Status"],
+    accounts.map((a) => [
+      esc(a.name),
+      el("span", { className: "mono", textContent: esc(a.email) }),
+      el("span", { className: "small", textContent: describe(a.grants) }),
+      el("span", { className: `tag ${a.totpEnabled ? "good" : "warn"}`,
+                   textContent: a.totpEnabled ? "enrolled" : "not yet" }),
+      el("span", { className: `tag ${a.disabledAt ? "bad" : "good"}`,
+                   textContent: a.disabledAt ? "disabled" : "active" }),
+    ]),
+  ));
+}

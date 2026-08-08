@@ -17,10 +17,58 @@
           <div class="byline">Admin panel · staff sign-in</div>
         </div>
       </div>
-      <label>Email<input id="login-email" type="email" autocomplete="username" required /></label>
-      <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+      <div id="login-step-password">
+        <label>Email<input id="login-email" type="email" autocomplete="username" required /></label>
+        <label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label>
+      </div>
+
+      <!-- B02 step 2. The token from step 1 can do nothing but enrol or verify. -->
+      <div id="login-step-enrol" hidden>
+        <p class="small">Staff accounts require an authenticator app. This is a one-time setup.</p>
+        <ol class="small enrol-steps">
+          <li>Install an authenticator app — Google Authenticator, Microsoft Authenticator
+            or Aegis all work.</li>
+          <li>Scan this QR code with it.</li>
+          <li>Enter the 6-digit code the app shows.</li>
+        </ol>
+        <!-- Rendered by the server from shared/identity/qr.js. The secret is never
+             sent to an external QR service — that would publish a working second
+             factor in a third party's URL logs. -->
+        <div class="qr" id="login-qr"></div>
+        <details class="small">
+          <summary>Can't scan the code?</summary>
+          <p class="muted">Enter this key in your authenticator app by hand:</p>
+          <p><code id="login-secret"></code></p>
+        </details>
+        <label>Code from the app<input id="login-enrol-code" type="text" inputmode="numeric"
+          autocomplete="one-time-code" maxlength="6" /></label>
+      </div>
+
+      <!-- Shown once, never again — only hashes are stored. -->
+      <div id="login-step-recovery" hidden>
+        <p class="small">Save these recovery codes. Each works once, and they are the only
+          way back in if you lose the authenticator.</p>
+        <pre id="login-recovery" class="small"></pre>
+      </div>
+
+      <!-- B01. The password you were given is a shared credential: whoever
+           issued it knows it. The server refuses everything else until this is
+           done; this form just makes that visible instead of looking broken. -->
+      <div id="login-step-changepw" hidden>
+        <p class="small">The password you signed in with was issued to you, so
+          someone else knows it. Choose your own before using the panel.</p>
+        <label>Current password<input id="login-pw-current" type="password" autocomplete="current-password" /></label>
+        <label>New password<input id="login-pw-next" type="password" autocomplete="new-password" /></label>
+      </div>
+
+      <div id="login-step-verify" hidden>
+        <label>Authenticator code<input id="login-verify-code" type="text" inputmode="numeric"
+          autocomplete="one-time-code" maxlength="9" /></label>
+        <p class="muted small">Lost the app? Enter a recovery code instead.</p>
+      </div>
+
       <p id="login-error" class="login-error" hidden></p>
-      <button type="submit" class="btn wide-btn">Sign in</button>
+      <button type="submit" class="btn wide-btn" id="login-submit">Sign in</button>
       <p class="muted center small">Dotasara Agrotech · authorised staff only</p>
     </form>
   </div>

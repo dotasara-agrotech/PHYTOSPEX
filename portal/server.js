@@ -66,8 +66,10 @@ function anyAuth(req, res, next) {
   const t = bearer(req);
   const uid = t && db.userIdForToken(t);
   if (uid) { req.userId = uid; return next(); }
-  const sid = t && db.staffIdForToken(t);
-  if (sid) { req.staff = db.findStaffById(sid); return next(); }
+  // A staff session only counts once its second factor is cleared (B02) — a
+  // password-only session must not reach fleet data through the side door.
+  const s = t && db.getStaffSession(t);
+  if (s && s.mfaOk) { req.staff = db.findStaffById(s.staffId); return next(); }
   return res.status(401).json({ error: "unauthorized", message: "Sign-in required." });
 }
 const requireStaff = staff.requireStaff;
@@ -456,6 +458,10 @@ app.use(express.static(path.join(__dirname, "public")));
 // --- listen (HTTP or HTTPS) ---
 function onListen(scheme) {
   console.log(`PHYTOSPEX portal on ${scheme}://localhost:${PORT}`);
+  // Loud, because the failure is otherwise silent: staff MFA works perfectly
+  // and the second-factor secrets sit in the JSON store in plain text.
+  if (!require("./totp").hasKey())
+    console.log("⚠ IDENTITY_MFA_KEY unset — staff TOTP secrets stored UNENCRYPTED. Set it before real use.");
   fleet.scheduleTraining(); // train once now (+ optional interval), then on every ingest
 }
 

@@ -31,19 +31,105 @@ const err = (target, e) => {
   target.innerHTML = ""; target.append(box);
 };
 
-// ───────────────────────── sign in
+// ───────────────────────── sign in (B02 — two steps, always)
+//
+// Step 1 returns a token that can do NOTHING but enrol or verify a factor, so
+// the UI must not call start() until step 2 succeeds. Getting this wrong is not
+// a security hole — the server refuses either way — but it looks like a broken
+// login, which is how a mandatory second factor gets switched off again.
+const show = (id) => $(id).classList.remove("hidden");
+const hide = (id) => $(id).classList.add("hidden");
+const LOGIN_STEPS = ["passwordStep", "enrolStep", "recoveryStep", "verifyStep", "pwStep"];
+const loginStep = (id) => { LOGIN_STEPS.forEach(hide); if (id) show(id); $("loginMsg").innerHTML = ""; };
+
 $("doLogin").onclick = async () => {
   try {
     const r = await api("POST", "/api/v1/staff/login", { email: $("email").value.trim(), password: $("password").value });
     TOKEN = r.token; sessionStorage.setItem("sales_token", TOKEN);
+    if (r.next === "enrol") {
+      const e = await api("POST", "/api/v1/staff/totp/enrol");
+      // innerHTML because the payload IS markup — an inline SVG built by
+      // shared/identity/qr.js on the server, with its label escaped there.
+      $("enrolQr").innerHTML = e.qrSvg;
+      $("enrolSecret").textContent = e.secret;
+      loginStep("enrolStep");
+      $("enrolCode").focus();
+    } else {
+      loginStep("verifyStep");
+      $("verifyCode").focus();
+    }
+  } catch (e) { err($("loginMsg"), e); }
+};
+
+$("doEnrol").onclick = async () => {
+  try {
+    const r = await api("POST", "/api/v1/staff/totp/confirm", { code: $("enrolCode").value.trim() });
+    $("recoveryCodes").textContent = r.recoveryCodes.join("\n");
+    loginStep("recoveryStep");
+  } catch (e) { err($("loginMsg"), e); }
+};
+
+$("doRecoveryDone").onclick = async () => {
+  try { await afterMfa(); } catch (e) { err($("loginMsg"), e); }
+};
+
+/**
+ * B01 — between clearing MFA and entering the app there is one more gate: an
+ * issued password must be replaced. Checking it here (rather than letting
+ * start() run and 403 on every panel) is what makes the rule visible instead
+ * of looking like a broken portal.
+ */
+async function afterMfa() {
+  const me = await api("GET", "/api/v1/staff/me");
+  if (me.staff && me.staff.mustChangePassword) {
+    loginStep("pwStep");
+    $("pwCurrent").focus();
+    return;
+  }
+  loginStep(null);
+  await start();
+}
+
+$("doPwChange").onclick = async () => {
+  try {
+    const r = await api("POST", "/api/v1/staff/password",
+      { current: $("pwCurrent").value, next: $("pwNext").value });
+    // The server rotates the token and kills every other session, so the one
+    // we hold is dead unless we take the new one.
+    if (r.token) { TOKEN = r.token; sessionStorage.setItem("sales_token", TOKEN); }
+    $("pwCurrent").value = ""; $("pwNext").value = "";
+    loginStep(null);
     await start();
   } catch (e) { err($("loginMsg"), e); }
 };
+
+$("doVerify").onclick = async () => {
+  try {
+    const usingRecovery = $("doVerify").dataset.mode === "recovery";
+    await api("POST", usingRecovery ? "/api/v1/staff/totp/recovery" : "/api/v1/staff/totp/verify",
+      { code: $("verifyCode").value.trim() });
+    await afterMfa();
+  } catch (e) { err($("loginMsg"), e); }
+};
+
+$("useRecovery").onclick = (ev) => {
+  ev.preventDefault();
+  $("doVerify").dataset.mode = "recovery";
+  $("verifyCode").value = "";
+  $("verifyCode").maxLength = 9;      // xxxx-xxxx
+  $("verifyCode").focus();
+  err($("loginMsg"), new Error("Enter one of your recovery codes. Each works once."));
+};
+
 function signOut() {
   TOKEN = null; ME = null; PERMS = [];
   sessionStorage.removeItem("sales_token");
   $("appView").classList.add("hidden"); $("loginView").classList.remove("hidden");
   $("signout").classList.add("hidden"); $("who").textContent = "";
+  delete $("doVerify").dataset.mode;
+  $("verifyCode").maxLength = 6;
+  ["email", "password", "enrolCode", "verifyCode"].forEach((f) => { $(f).value = ""; });
+  loginStep("passwordStep");
 }
 $("signout").onclick = async () => { try { await api("POST", "/api/v1/staff/logout"); } catch {} signOut(); };
 

@@ -1,0 +1,40 @@
+{
+  "$comment": [
+    "Local dev servers. IDENTITY_MFA_KEY is a FIXED DEV VALUE on purpose: the three",
+    "portals share one identity store, so they must share one key or a factor enrolled",
+    "in HR will not decrypt in sales. It is not a secret and must never be used outside",
+    "a laptop — production reads it from Secret Manager via IDENTITY_MFA_KEY_FILE.",
+    "IDENTITY_DATA_DIR points all three at ONE identity.json, which is what makes",
+    "'enrol once, sign in everywhere' actually work locally."
+  ],
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "grower-portal",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd portal && IDENTITY_MFA_KEY=dev-only-not-a-secret IDENTITY_DATA_DIR=../.devdata node server.js"
+      ],
+      "port": 4000
+    },
+    {
+      "name": "hr-portal",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd hr-portal && IDENTITY_MFA_KEY=dev-only-not-a-secret IDENTITY_DATA_DIR=../.devdata node server.js"
+      ],
+      "port": 4200
+    },
+    {
+      "name": "sales-portal",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd sales-portal && IDENTITY_MFA_KEY=dev-only-not-a-secret IDENTITY_DATA_DIR=../.devdata node --disable-warning=ExperimentalWarning server.js"
+      ],
+      "port": 4300
+    }
+  ]
+}

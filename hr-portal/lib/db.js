@@ -13,8 +13,10 @@ const crypto = require("crypto");
 const DATA_DIR = process.env.HR_DATA_DIR || path.join(__dirname, "..", "data");
 const FILE = process.env.HR_STORE_FILE || path.join(DATA_DIR, "hr-store.json");
 
+// `accounts` is deliberately absent: portal LOGINS moved to the shared identity
+// store (B04). `sessions` stays — sessions are this service's own, so an HR
+// sign-in mints nothing elsewhere. Employee data below is untouched.
 const EMPTY = {
-  accounts: [],
   sessions: {},
   employees: [],
   leaveTypes: [],
@@ -48,57 +50,113 @@ function write(data) {
 const nowIso = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
 
+// B08 — session tokens are stored hashed. Shared with the other staff portals
+// so all three answer "is this session still valid" the same way.
+const { hashToken, shouldTouch } = require("../../shared/identity/session");
+
+// B04 — portal LOGINS are no longer kept in this file. Identity (email,
+// password, second factor, recovery codes) lives in the shared identity store,
+// so one person has one account and ONE authenticator entry across the HR,
+// sales and grower portals.
+//
+// This does NOT weaken the separation the header above describes: EMPLOYEE data
+// — Aadhaar, PAN, bank, salary — stays in this file, in this service, under
+// this service's access rules. What moved is only the credential used to sign
+// in. Sessions also stay here, so an HR sign-in mints no session elsewhere.
+//
+// `role` and `employeeId` are HR's grant rather than shared identity: the store
+// hoists them onto the record it returns, so `account.role` reads as before.
+const { createIdentityStore } = require("../../shared/identity/store");
+
+const IDENTITY_FILE = process.env.IDENTITY_STORE_FILE
+  || path.join(process.env.IDENTITY_DATA_DIR || path.dirname(FILE), "identity.json");
+
+const identity = createIdentityStore({ file: IDENTITY_FILE, service: "hr" });
+
 module.exports = {
   storePath: () => FILE,
   _read: read,
   _write: write,
 
-  // ---------- accounts (portal logins) ----------
-  allAccounts: () => read().accounts,
+  // ---------- accounts (portal logins) — B04, SHARED identity store ----------
+  // Names and shapes unchanged on purpose: routes/ and the test suite call
+  // these exactly as before. Only the storage moved.
+  identityPath: () => identity.path(),
+  /** B07 — the accounts screen needs cross-portal reads; routes authorise. */
+  identityStore: identity,
+  /** Does this person already have an account in ANOTHER portal? */
+  findAnyAccountByEmail: (email) => identity.findAnyByEmail(email),
+
+  allAccounts: () => identity.all(),
   findAccountByEmail(email) {
-    const e = String(email || "").toLowerCase();
-    return read().accounts.find((a) => a.email.toLowerCase() === e) || null;
+    return identity.byEmail(email);
   },
   findAccountById(id) {
-    return read().accounts.find((a) => a.id === id) || null;
+    return identity.byId(id);
   },
   addAccount(acc) {
-    const d = read();
-    d.accounts.push(acc);
-    write(d);
-    return acc;
+    // If this person already works in the sales or grower portal, this GRANTS
+    // them HR access instead of minting a second identity — and their existing
+    // password and authenticator keep working. An HR admin therefore cannot use
+    // "create account" to quietly reset a colleague's credentials.
+    const { account } = identity.create(acc);
+    return account;
   },
   updateAccount(id, patch) {
-    const d = read();
-    const a = d.accounts.find((x) => x.id === id);
-    if (!a) return null;
-    Object.assign(a, patch, { updatedAt: nowIso() });
-    write(d);
-    return a;
+    return identity.update(id, patch);
+  },
+  removeAccount(id) {
+    return identity.remove(id);
   },
 
   // ---------- sessions ----------
   // A session is only usable once `mfaOk` is true — see routes/auth.js. Storing
   // the half-authenticated session lets us audit "password ok, MFA pending".
-  createSession(token, accountId, mfaOk = false) {
+  //
+  // Sessions are keyed by the SHA-256 of the bearer token, never the token
+  // itself (B08). This store is a plain JSON file on disk: anyone who can read
+  // it — a backup, a stray volume mount, a container-escape — could previously
+  // have lifted live tokens straight out of it and been signed in as anyone.
+  // createdAt and lastSeenAt drive the absolute and idle timeouts; ip and
+  // userAgent exist only so a person recognises their own devices.
+  createSession(token, accountId, mfaOk = false, meta = {}) {
     const d = read();
-    d.sessions[token] = { accountId, mfaOk, createdAt: nowIso() };
+    const at = nowIso();
+    d.sessions[hashToken(token)] = {
+      accountId, mfaOk, createdAt: at, lastSeenAt: at,
+      mfaAt: mfaOk ? at : null,
+      ip: meta.ip || null,
+      userAgent: meta.userAgent || null,
+    };
     write(d);
-    return d.sessions[token];
+    return d.sessions[hashToken(token)];
   },
   getSession(token) {
-    return read().sessions[token] || null;
+    return read().sessions[hashToken(token)] || null;
   },
   markSessionMfa(token) {
     const d = read();
-    if (!d.sessions[token]) return null;
-    d.sessions[token].mfaOk = true;
+    const k = hashToken(token);
+    if (!d.sessions[k]) return null;
+    const at = nowIso();
+    d.sessions[k].mfaOk = true;
+    d.sessions[k].mfaAt = at;
+    d.sessions[k].lastSeenAt = at;
     write(d);
-    return d.sessions[token];
+    return d.sessions[k];
+  },
+  /** Keep the idle clock current, but only about once a minute. */
+  touchSession(token, session) {
+    if (!shouldTouch({ lastSeenAt: session.lastSeenAt })) return;
+    const d = read();
+    const k = hashToken(token);
+    if (!d.sessions[k]) return;
+    d.sessions[k].lastSeenAt = nowIso();
+    write(d);
   },
   clearSession(token) {
     const d = read();
-    delete d.sessions[token];
+    delete d.sessions[hashToken(token)];
     write(d);
   },
   /** Revoke every session for an account — used on offboarding (B19). */
@@ -113,6 +171,32 @@ module.exports = {
     }
     if (n) write(d);
     return n;
+  },
+  /** Revoke every OTHER session, keeping the caller signed in (B08). */
+  clearOtherSessions(accountId, keepToken) {
+    const d = read();
+    const keep = hashToken(keepToken);
+    let n = 0;
+    for (const t of Object.keys(d.sessions)) {
+      if (d.sessions[t].accountId === accountId && t !== keep) { delete d.sessions[t]; n++; }
+    }
+    if (n) write(d);
+    return n;
+  },
+  listSessions(accountId) {
+    const d = read();
+    return Object.entries(d.sessions)
+      .filter(([, s]) => s.accountId === accountId)
+      .map(([id, s]) => ({ id, ...s }))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  },
+  revokeSessionById(accountId, id) {
+    const d = read();
+    const s = d.sessions[id];
+    if (!s || s.accountId !== accountId) return false;
+    delete d.sessions[id];
+    write(d);
+    return true;
   },
 
   // ---------- employees ----------

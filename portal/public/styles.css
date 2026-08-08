@@ -156,3 +156,17 @@ tbody tr.click:hover { background: var(--cream-muted); }
   .brow { grid-template-columns: 1.2fr 1fr auto; }
   .brow .brange, .brow .bn { display: none; }
 }
+
+/* --- authenticator enrolment (B02) ---------------------------------------
+   The QR sits on white, never on the beige page background: quiet-zone
+   contrast is what scanners key on, and a tinted background is the usual
+   reason a technically-correct symbol will not read. */
+.enrol-steps { margin: 8px 0 14px; padding-left: 18px; color: var(--muted); }
+.enrol-steps li { margin-bottom: 4px; }
+.qr { width: fit-content; margin: 0 auto 14px; padding: 10px; background: #fff;
+      border: 1px solid var(--hair); border-radius: 12px; line-height: 0; }
+.qr svg { display: block; width: 200px; height: 200px; }
+details > summary { cursor: pointer; color: var(--sage-dark); padding: 6px 0; }
+details code { display: block; margin-top: 6px; padding: 8px 10px; background: var(--cream-muted);
+               border: 1px solid var(--hair); border-radius: 8px;
+               font-family: ui-monospace, Menlo, monospace; letter-spacing: .08em; word-break: break-all; }

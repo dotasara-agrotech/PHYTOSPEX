@@ -69,6 +69,17 @@ for staff, too heavy for farmers) is the most common failure.
 
 - ✅ **TOTP (authenticator app) is mandatory for every staff account. No exceptions, no
   "we'll add it later."** It's free, offline, and phishing-resistant enough.
+- ✅ **Enrolment is a QR code, scanned.** Built and shipped: every portal renders the
+  `otpauth://` URI as a QR (`shared/identity/qr.js`, zero dependencies) with the manual key
+  behind a "can't scan?" fallback. Enrolment used to print 32 base32 characters and ask
+  people to type them into Google Authenticator on a phone; they mistyped it, blamed the
+  app, and asked an admin to reset a factor that was never broken. **The QR is rendered
+  in-process and never by an external service** — handing an `otpauth://` URI to
+  `chart.googleapis.com` publishes a working second factor in a third party's URL logs.
+- ⚠️ **ONE authenticator entry per person, across all three portals** (B04,
+  `shared/identity/store.js`). This replaced three separate accounts and three separate
+  enrolments. **It cost the three-key separation described in §3.6 below** — that trade is
+  stated there in full, and it is the one decision on this page most worth revisiting.
 - ❌ **SMS OTP must NOT be the only factor for staff.** SIM-swap and SS7 interception are
   real and common in India; SMS is fine as a *convenience* factor for farmers, not as the
   guard on payroll or invoicing.
@@ -99,6 +110,54 @@ absolute cap 8–12 h; `HttpOnly` + `Secure` + `SameSite=Strict` cookies (or Aut
 header, as today); **server-side revocation** (already have `staffTokens`); rotate token on
 privilege change; show + allow "sign out all devices"; **invalidate every session on
 offboarding**.
+
+### 3.5 Shared staff identity (B04) — what it is, and what it is not
+
+One account record per person, in `shared/identity/store.js`, read by the grower, HR and
+sales portals. One email, one password, **one authenticator entry**. Before this, someone
+working across HR and sales held two accounts and enrolled two separate factors.
+
+What is **not** shared, deliberately:
+
+- **Sessions.** Each service keeps its own session table and its own bearer-token space, so
+  signing in to the grower portal grants no HR session. This is shared *identity*, not SSO;
+  the `id.` front door is still a separate, later job.
+- **Authority.** `access` maps a service key to that service's role. A service can only see
+  accounts that carry its key, so an operator with no `hr` grant cannot sign in to HR at
+  all — the shared record is invisible to it.
+- **Business data.** HR employee records (Aadhaar/PAN/bank/salary) stay in the HR service,
+  under the HR service's rules. Only the sign-in credential moved.
+
+**One consequence to expect at the help desk:** the replay guard (`totpLastStep`) is shared
+along with the factor, so a code used to sign in to one portal **cannot** be reused on
+another within the same 30-second window. Someone opening HR and sales back to back waits
+for the next code. That is the replay guard working as designed — a code observed over a
+shoulder must not be usable a second time — not a bug, and it should not be "fixed" by
+tracking the last step per service, which would reopen exactly the hole it closes.
+
+### 3.6 The cost: three MFA keys became one
+
+Second-factor secrets used to be encrypted per service — `MFA_KEY`, `HR_MFA_KEY`,
+`SALES_MFA_KEY` — precisely so that compromising the tier-T2 grower portal could not yield
+working factors for payroll or invoicing.
+
+**One authenticator entry means one secret, and one secret cannot be sealed under three
+keys and still be readable by all three services.** There is now a single
+`IDENTITY_MFA_KEY`, and that separation is gone: whatever can read the identity file and
+that key can mint codes for every portal a person holds.
+
+This was an explicit trade — one enrolment instead of three — not an oversight. What still
+limits the blast radius:
+
+- `access` grants: most grower-portal operators have no HR or sales entry at all.
+- Per-service sessions: a compromise of one service issues no session for another.
+- The key is still separate from the data stores; a leaked JSON file alone yields ciphertext.
+- The admin MFA-reset route now clears a person's factor **everywhere**, so it stays behind
+  `staff:manage` plus a fresh step-up code in every portal that exposes it.
+
+If that separation matters more than one-enrolment convenience, `shared/identity/mfa.js` is
+the single file to split back apart. **Revisit this when passkeys (B05) land** — per-service
+WebAuthn credentials would restore the separation without costing the person a second app.
 
 ---
 

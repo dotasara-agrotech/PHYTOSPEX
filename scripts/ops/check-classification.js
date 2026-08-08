@@ -51,6 +51,24 @@ console.log("\nsales-portal (SQL schema parsed — exact)");
       .map((c) => c.trim().split(/\s+/)[0])
       .filter((c) => c && !/^(PRIMARY|FOREIGN|UNIQUE|CHECK|CONSTRAINT)$/i.test(c) && /^\w+$/.test(c));
   }
+
+  // Columns added by MIGRATION, not by CREATE TABLE. Parsing only the DDL
+  // above missed these entirely — B02 added five columns to `staff`,
+  // including the TOTP secret itself, and this check reported "all columns
+  // classified". A gate that cannot see the most sensitive new fields in a
+  // change is worse than no gate, because it reads green.
+  for (const m of src.matchAll(/addColumns\(\s*"(\w+)"\s*,\s*\{([\s\S]*?)\}\s*\)/g)) {
+    const [, name, body] = m;
+    // Strip comments FIRST. `(\w+)\s*:` is naive enough to match inside one —
+    // a comment mentioning "lib/auth.js: the account..." produced a phantom
+    // column named `js`, which would have had to be classified to go green.
+    // A gate that invents fields is only marginally better than one that
+    // misses them; both train people to stop reading it.
+    const code = body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+    const cols = [...code.matchAll(/(\w+)\s*:/g)].map((x) => x[1]);
+    if (!tables[name]) tables[name] = [];
+    for (const c of cols) if (!tables[name].includes(c)) tables[name].push(c);
+  }
   const declared = reg.services["sales-portal"].entities;
   for (const [t, cols] of Object.entries(tables)) {
     const entry = declared[t];

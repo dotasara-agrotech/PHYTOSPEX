@@ -73,3 +73,17 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .kpi { font-size: 1.5rem; font-weight: 200; letter-spacing: .01em; }
 .kpi small { display: block; font-size: .7rem; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); font-weight: 400; }
 .linewrap { display: grid; grid-template-columns: 2fr .6fr .8fr 1.2fr auto; gap: .4rem; align-items: end; margin-bottom: .5rem; }
+
+/* --- authenticator enrolment (B02) ---------------------------------------
+   The QR sits on white, never on the beige page background: quiet-zone
+   contrast is what scanners key on, and a tinted background is the usual
+   reason a technically-correct symbol will not read. */
+.enrol-steps { margin: .5rem 0 .9rem; padding-left: 1.1rem; color: var(--ink-muted); font-size: .85rem; }
+.enrol-steps li { margin-bottom: .25rem; }
+.qr { width: fit-content; margin: 0 auto .9rem; padding: .6rem; background: #fff;
+      border: 1px solid var(--hairline); border-radius: var(--radius); line-height: 0; }
+.qr svg { display: block; width: 200px; height: 200px; }
+details > summary { cursor: pointer; color: var(--link); padding: .35rem 0; font-size: .85rem; }
+details code { display: block; margin-top: .4rem; padding: .5rem .6rem; background: var(--cream-muted);
+               border: 1px solid var(--hairline); border-radius: 8px;
+               font-family: var(--mono); letter-spacing: .08em; word-break: break-all; }

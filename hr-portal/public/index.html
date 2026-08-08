@@ -32,10 +32,39 @@
 
       <div class="card hidden" id="stepEnrol">
         <h2>Set up two-factor</h2>
-        <p class="small muted">Add this secret to your authenticator app, then enter the 6-digit code.</p>
-        <div class="secret" id="secret"></div>
+        <p class="small muted">Every HR account needs an authenticator app. This is a one-time setup.</p>
+        <ol class="enrol-steps">
+          <li>Install an authenticator app — Google Authenticator, Microsoft Authenticator
+            or Aegis all work.</li>
+          <li>Scan this QR code with it.</li>
+          <li>Enter the 6-digit code the app shows.</li>
+        </ol>
+        <!-- Rendered by the server from shared/identity/qr.js. The secret is never
+             sent to an external QR service — that would publish a working second
+             factor in a third party's URL logs. -->
+        <div class="qr" id="qr"></div>
+        <details class="small">
+          <summary>Can't scan the code?</summary>
+          <p class="muted small">Enter this key in your authenticator app by hand:</p>
+          <div class="secret" id="secret"></div>
+        </details>
         <label>6-digit code <input inputmode="numeric" autocomplete="one-time-code" id="enrolCode" /></label>
         <button class="btn" id="doEnrol">Confirm</button>
+      </div>
+
+      <!-- B01 — the issued password is a SHARED credential: somebody else chose
+           it and therefore knows it. The server refuses every route until it is
+           replaced, so the UI has to offer that here; without this step a first
+           sign-in lands in a panel where every tab 403s. -->
+      <div class="card hidden" id="stepNewPassword">
+        <h2>Choose your password</h2>
+        <p class="small muted">
+          The password you signed in with was issued to you, so it is not private.
+          Pick your own to finish setting up the account.
+        </p>
+        <label>New password <input type="password" id="newPassword" autocomplete="new-password" /></label>
+        <label>Confirm it <input type="password" id="newPassword2" autocomplete="new-password" /></label>
+        <button class="btn" id="doNewPassword">Save and continue</button>
       </div>
 
       <div class="card hidden" id="stepCodes">

@@ -1,0 +1,60 @@
+# Repository-wide ignores.
+#
+# There was no root .gitignore at all until B16: every service carried its own,
+# so anything at the top level — or in a directory added later — was covered by
+# nothing. The per-service files remain; this is the backstop.
+
+# --- secrets. Never commit these; see scripts/ops/check-secrets.js ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!**/public*.key
+*.p12
+*.jks
+*.keystore
+!**/debug.keystore
+local.properties
+**/serviceaccount*.json
+**/service-account*.json
+*credentials*.json
+gha-creds-*.json
+
+# --- build output ---
+# Generated files carry whatever was in the environment at build time. An
+# Android BuildConfig.java embeds local.properties verbatim, which is exactly
+# how a live API key reached commit 9bc81d6.
+node_modules/
+dist/
+build/
+app/build/
+.gradle/
+.pio/
+*.apk
+*.aab
+*.dex
+*.class
+
+# --- runtime data (stores hold real PII and money records) ---
+portal/data/
+hr-portal/data/
+sales-portal/data/
+firmware/mock/data/
+# The SHARED staff identity store (B04). It holds every staff password hash and
+# every second-factor secret — the single highest-value file in the repo tree.
+# .devdata/ is where .claude/launch.json puts it for local development.
+.devdata/
+**/identity.json
+**/identity.json.lock/
+
+# --- editor / OS ---
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+*.iml
+.vscode/
+
+# --- agent scratch ---
+.claude-flow/

@@ -15,6 +15,19 @@ const { hashPassword, verifyPassword, newToken } = require("../lib/auth");
 const guard = require("../lib/ratelimit");
 const totp = require("../lib/totp");
 const rbac = require("../lib/rbac");
+const policy = require("../../shared/identity/session");
+
+// HR is tier T4, so it takes the shorter end of the defaults unless the
+// operator says otherwise (HR_SESSION_IDLE_MINUTES / HR_SESSION_MAX_HOURS).
+const LIMITS = policy.limitsFromEnv("HR");
+
+// The only routes reachable while a password change is outstanding: comply,
+// check who you are, or leave. Everything else is refused by requireAuth.
+const PASSWORD_EXEMPT = new Set([
+  "/api/v1/auth/password",
+  "/api/v1/auth/me",
+  "/api/v1/auth/logout",
+]);
 
 const publicAccount = (a) => ({
   id: a.id,
@@ -31,26 +44,58 @@ const bearer = (req) => {
   return h.startsWith("Bearer ") ? h.slice(7) : null;
 };
 
-/** Full guard: valid session AND second factor cleared. */
+/**
+ * Full guard: valid session, not expired, AND second factor cleared.
+ * The decision lives in shared/identity/session.js so the HR, sales and grower
+ * portals answer "may this request proceed" the same way.
+ */
 function requireAuth(req, res, next) {
   const token = bearer(req);
   const session = token ? db.getSession(token) : null;
-  if (!session) return res.status(401).json({ error: "unauthorized", message: "Sign-in required." });
+  const account = session ? db.findAccountById(session.accountId) : null;
 
-  const account = db.findAccountById(session.accountId);
-  if (!account || account.disabledAt) {
-    db.clearSession(token);
-    return res.status(401).json({ error: "unauthorized", message: "This account is no longer active." });
+  const verdict = policy.evaluate({
+    hasSession: !!session,
+    mfaOk: !!(session && session.mfaOk),
+    accountExists: !!account,
+    accountDisabled: !!(account && account.disabledAt),
+    totpEnabled: !!(account && account.totpEnabled),
+    expired: session
+      ? policy.expiryState({ createdAt: session.createdAt, lastSeenAt: session.lastSeenAt, ...LIMITS })
+      : null,
+    // B01 — a first-run or admin-issued password must be replaced before the
+    // portal is usable. Exempt only what is needed to comply or to leave.
+    mustChangePassword: !!(account && account.mustChangePassword),
+    exempt: PASSWORD_EXEMPT.has(req.path),
+  });
+
+  if (!verdict.ok) {
+    // Expired or orphaned sessions are DELETED, not merely refused — leaving
+    // the row behind means re-running the same check forever.
+    if (verdict.revoke && token) db.clearSession(token);
+    const { ok, status, ...body } = verdict;
+    return res.status(status).json(body);
   }
-  if (!session.mfaOk)
-    return res.status(401).json({
-      error: "mfa_required",
-      message: "Two-factor verification is required before this portal can be used.",
-      totpEnabled: !!account.totpEnabled,
-    });
 
+  db.touchSession(token, session);
   req.actor = account;
   req.token = token;
+  req.session = session;
+  next();
+}
+
+/**
+ * B06 — step-up re-authentication. Chain AFTER requireAuth.
+ * A valid session is not enough to reset someone else's second factor: that
+ * needs a code presented in the last few minutes, which is what limits the
+ * damage from an unattended, still-signed-in laptop.
+ */
+function requireStepUp(req, res, next) {
+  const state = policy.stepUpState({ mfaAt: req.session && req.session.mfaAt });
+  if (!state.fresh) {
+    const { ok, status, ...body } = policy.stepUpRequired(state);
+    return res.status(status).json(body);
+  }
   next();
 }
 
@@ -94,7 +139,12 @@ function register(app, audit) {
 
     guard.reset(email);
     const token = newToken();
-    db.createSession(token, account.id, false); // NOT authenticated yet
+    // NOT authenticated yet. Device metadata is recorded so the session list
+    // (B08) shows something a person can recognise.
+    db.createSession(token, account.id, false, {
+      ip: req.ip || null,
+      userAgent: String(req.get("user-agent") || "").slice(0, 200) || null,
+    });
     audit.record({ ...req, actor: account }, {
       action: "auth.password_ok",
       subjectType: "account",
@@ -120,11 +170,9 @@ function register(app, audit) {
     db.updateAccount(req.actor.id, { totpPending: totp.encryptSecret(secret) });
     audit.record(req, { action: "auth.totp_enrol_started", subjectType: "account", subjectId: req.actor.id });
 
-    res.json({
-      secret: totp.formatSecret(secret),
-      otpauth: totp.otpauthUri(secret, { account: req.actor.email }),
-      message: "Scan this in your authenticator app, then confirm with a code.",
-    });
+    // Includes a locally-rendered QR code: the secret never leaves this process
+    // for a third-party QR service, and nobody has to retype 32 characters.
+    res.json(totp.enrolmentPayload(secret, { account: req.actor.email, issuer: "Dotasara HR" }));
   });
 
   // Confirm enrolment with a live code; issues recovery codes ONCE.
@@ -166,7 +214,10 @@ function register(app, audit) {
     if (!secret)
       return res.status(500).json({
         error: "totp_key_missing",
-        message: "The TOTP encryption key is unavailable — set HR_TOTP_KEY.",
+        // Names the variable the code ACTUALLY reads. It said HR_TOTP_KEY,
+        // which is read nowhere — an operator following this message would
+        // have set the wrong variable and stayed broken.
+        message: `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.`,
       });
 
     // afterStep blocks replay of a code already used in this time window.
@@ -215,6 +266,94 @@ function register(app, audit) {
     res.json({ ok: true });
   });
 
+  // ── sessions: device list & revocation (B08) ───────────────────────────
+  // Scoped to the caller's own sessions. The id is the token HASH, which is
+  // safe to expose — it is not the bearer token and cannot be used to sign in.
+  app.get("/api/v1/auth/sessions", requireAuth, (req, res) => {
+    const here = policy.hashToken(req.token);
+    res.json({
+      sessions: db.listSessions(req.actor.id).map((s) => ({
+        id: s.id,
+        current: s.id === here,
+        createdAt: s.createdAt,
+        lastSeenAt: s.lastSeenAt || null,
+        mfaOk: !!s.mfaOk,
+        ip: s.ip || null,
+        userAgent: s.userAgent || null,
+      })),
+      idleMinutes: Math.round(LIMITS.idleMs / 60000),
+      maxHours: Math.round(LIMITS.absoluteMs / 3600000),
+    });
+  });
+
+  app.delete("/api/v1/auth/sessions/:id", requireAuth, (req, res) => {
+    if (!db.revokeSessionById(req.actor.id, req.params.id))
+      return res.status(404).json({ error: "not_found", message: "No such session for this account." });
+    audit.record(req, { action: "auth.session_revoked", subjectType: "account", subjectId: req.actor.id });
+    res.json({ ok: true });
+  });
+
+  // "Sign out everywhere else" — what you reach for when a laptop goes missing.
+  app.post("/api/v1/auth/sessions/revoke-others", requireAuth, (req, res) => {
+    const n = db.clearOtherSessions(req.actor.id, req.token);
+    audit.record(req, {
+      action: "auth.sessions_revoked_all", subjectType: "account", subjectId: req.actor.id,
+      detail: `${n} other session(s) revoked`,
+    });
+    res.json({ ok: true, revoked: n, message: `${n} other session(s) signed out.` });
+  });
+
+  // ── admin MFA reset (B03) ──────────────────────────────────────────────
+  // The recovery path of last resort: authenticator lost AND all recovery codes
+  // gone. Deliberately the most guarded route here, because it is also the
+  // perfect insider attack — reset a colleague's factor, enrol your own
+  // authenticator at their next sign-in, and you are them inside the system
+  // holding everyone's Aadhaar, PAN and salary.
+  //   • admin only (staff:manage), and
+  //   • every session of the target killed, so a stolen session cannot survive
+  //     the reset meant to recover from it, and
+  //   • audited with both identities named.
+  // It never sets a new factor — enrolment is forced at the target's next
+  // sign-in, so the admin never holds their secret.
+  // Refresh the factor timestamp on an already-authenticated session, so a
+  // guarded action can demand a code without a full re-login.
+  app.post("/api/v1/auth/step-up", requireAuth, (req, res) => {
+    const secret = totp.decryptSecret(req.actor.totpSecret);
+    if (!secret)
+      return res.status(500).json({ error: "totp_key_missing", message: `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.` });
+    const step = totp.verifyTotp(secret, (req.body || {}).code, { afterStep: req.actor.totpLastStep ?? null });
+    if (step == null) {
+      audit.record(req, { action: "auth.step_up_failed", outcome: "denied", subjectId: req.actor.id });
+      return res.status(401).json({ error: "bad_code", message: "That code is not valid or was already used." });
+    }
+    db.updateAccount(req.actor.id, { totpLastStep: step });
+    db.markSessionMfa(req.token);
+    audit.record(req, { action: "auth.step_up", subjectType: "account", subjectId: req.actor.id });
+    res.json({ ok: true, freshForSec: policy.STEP_UP_MAX_AGE_SEC });
+  });
+
+  app.post("/api/v1/auth/accounts/:id/mfa/reset", requireAuth, rbac.require("account:manage"), requireStepUp, (req, res) => {
+    const target = db.findAccountById(req.params.id);
+    if (!target) return res.status(404).json({ error: "not_found", message: "No such account." });
+    if (!target.totpEnabled)
+      return res.status(409).json({ error: "not_enrolled", message: "That account has no second factor to reset." });
+
+    db.updateAccount(target.id, {
+      totpSecret: null, totpPending: null, totpEnabled: false,
+      totpLastStep: null, recoveryCodes: [],
+    });
+    const killed = db.clearSessionsFor(target.id);
+    audit.record(req, {
+      action: "auth.mfa_reset", subjectType: "account", subjectId: target.id,
+      detail: `${req.actor.email} reset the second factor for ${target.email}; ${killed} session(s) revoked`,
+    });
+    res.json({
+      ok: true,
+      sessionsRevoked: killed,
+      message: `${target.email} must enrol a new authenticator at their next sign-in.`,
+    });
+  });
+
   app.post("/api/v1/auth/password", requireAuth, (req, res) => {
     const { current, next: nextPw } = req.body || {};
     if (!verifyPassword(current || "", req.actor.passwordHash))
@@ -226,9 +365,21 @@ function register(app, audit) {
       });
     db.updateAccount(req.actor.id, { passwordHash: hashPassword(nextPw), mustChangePassword: false });
     db.clearSessionsFor(req.actor.id);
-    db.createSession(req.token, req.actor.id, true); // keep the current session alive
+    // The token is ROTATED, not reused. Re-creating the session under the same
+    // bearer token kept a credential alive across a password change — exactly
+    // the moment you most want the old one to stop working, since a password
+    // change is what someone does when they think they have been compromised.
+    const rotated = newToken();
+    db.createSession(rotated, req.actor.id, true, {
+      ip: req.ip || null,
+      userAgent: String(req.get("user-agent") || "").slice(0, 200) || null,
+    });
     audit.record(req, { action: "auth.password_changed", subjectType: "account", subjectId: req.actor.id });
-    res.json({ ok: true, message: "Password changed. Other sessions were signed out." });
+    res.json({
+      ok: true,
+      token: rotated,
+      message: "Password changed. All other sessions were signed out; use the new token.",
+    });
   });
 }
 

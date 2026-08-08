@@ -11,8 +11,12 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const { createRouter, createServerHandler, json, fail } = require("./lib/http");
-const { get, run, getSetting, setSetting, FILE } = require("./lib/db");
+const dbmod = require("./lib/db");
+const { seedSuperadmin } = require("../shared/identity/bootstrap");
+const { get, run, getSetting, setSetting, FILE } = dbmod;
 const auth = require("./lib/auth");
+const { loadBootstrapPassword } = require("../shared/identity/password");
+const totp = require("./lib/totp");
 const rbac = require("./lib/rbac");
 const audit = require("./lib/audit");
 const money = require("./lib/money");
@@ -66,6 +70,11 @@ router.get("/api/v1/capabilities", (req, res) =>
     built: {
       I01: "DB + GST money engine (integer paise, CGST/SGST vs IGST)",
       I02: "Auth, RBAC & audit trail",
+      B01: "No permanent bootstrap password — an issued password reaches nothing until it is changed",
+      B02: "Mandatory TOTP second factor (shared/identity), recovery codes",
+      B03: "Recovery codes and an audited admin MFA reset",
+      B06: "Step-up re-auth on invoice void, staff creation and MFA reset",
+      B08: "Idle + absolute session timeouts, device list, revoke-others; tokens hashed at rest",
       I03: "Product catalog — any device, as data",
       I04: "Customer master + GSTIN validation",
       I05: "Serial inventory & lifecycle state machine",
@@ -86,7 +95,10 @@ router.get("/api/v1/capabilities", (req, res) =>
       I21: { name: "Purchase orders" }, I22: { name: "Sales CRM" },
     },
     caveats: [
-      "No MFA on this portal yet (B02/B04). It MUST sit behind IAP until central identity exists.",
+      totp.hasKey()
+        ? "TOTP secrets are encrypted at rest."
+        : "IDENTITY_MFA_KEY is NOT set — TOTP secrets are stored unencrypted. Set it before real use.",
+      "Single sign-on (B04) does not exist yet: this portal keeps its own accounts and its own session namespace, so signing out here does not sign you out of the HR or grower portals.",
       "GST registration (A02) must be real before issuing to customers — the portal will not invoice without a configured GSTIN.",
       "Credit notes (I10) are not built, so a paid invoice cannot yet be corrected in-system.",
     ],
@@ -122,19 +134,20 @@ const handler = createServerHandler(router, {
 });
 
 // --- first-run seed: one owner account, password from env or generated once ---
+// B04/B07 — ONE superadmin for the whole platform. Whichever service boots
+// first on an empty identity store creates it and grants all three portals;
+// the other two find it already there and leave it alone.
 function seedOwner() {
-  const existing = get("SELECT COUNT(*) AS n FROM staff").n;
-  if (existing > 0) return;
-  const email = process.env.SALES_OWNER_EMAIL || "sales-owner@dotasaraagrotech.in";
-  const generated = !process.env.SALES_OWNER_PASSWORD;
-  const password = process.env.SALES_OWNER_PASSWORD || crypto.randomBytes(12).toString("base64url");
-  run("INSERT INTO staff(id, name, email, role, password_hash, created_at) VALUES(?,?,?,?,?,?)",
-    auth.uid(), "Owner", email, "owner", auth.hashPassword(password), auth.nowIso());
-  console.log("\n──────────── SALES PORTAL FIRST RUN ────────────");
-  console.log(`  owner: ${email}`);
-  if (generated) console.log(`  password (shown once): ${password}`);
-  console.log("  Configure the company GSTIN before issuing any invoice.");
-  console.log("────────────────────────────────────────────────\n");
+  return seedSuperadmin({
+    store: dbmod.staff.store,
+    service: "sales",
+    legacy: {
+      emailEnv: "SALES_OWNER_EMAIL",
+      hashEnv: "SALES_OWNER_PASSWORD_HASH",
+      fileEnv: "SALES_OWNER_PASSWORD_FILE",
+      plainEnv: "SALES_OWNER_PASSWORD",
+    },
+  });
 }
 
 const PORT = Number(process.env.PORT || 4300);
@@ -144,6 +157,10 @@ if (require.main === module) {
     console.log(`Sales portal on http://localhost:${PORT}  (db: ${FILE})`);
     if (!getSetting("company", null))
       console.log("⚠ Company GSTIN not configured — invoicing is blocked until PUT /api/v1/company.");
+    // Loud, because the failure is silent otherwise: everything works, and the
+    // second factors sit in the database in plain text.
+    if (!totp.hasKey())
+      console.log("⚠ IDENTITY_MFA_KEY unset — TOTP secrets stored UNENCRYPTED. Set it before real use.");
   });
 }
 

@@ -98,14 +98,14 @@ H07 Lab calibration ────────────────┴─► H0
 
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
-| **B01** ★ | Kill plaintext credential bootstrap | Secret Manager / hashed bootstrap; forced first-login change; no plain `STAFF_PASSWORD` | — | S | 🟡 |
-| **B02** ★ | TOTP MFA for all staff | RFC-6238 2FA, enrolment + verification, encrypted secrets at rest | B01 | M | 🟡 |
-| **B03** | Recovery codes & MFA reset | Single-use hashed codes; audited admin reset path | B02 | S | ⬜ |
-| **B04** ★ | Central identity service (`id.`) | One SSO front door for every staff portal | B02 | L | ⬜ |
+| **B01** ★ | Kill plaintext credential bootstrap | Secret Manager / hashed bootstrap; forced first-login change; no plain `STAFF_PASSWORD` | — | S | ✅ |
+| **B02** ★ | TOTP MFA for all staff | RFC-6238 2FA, enrolment + verification, encrypted secrets at rest | B01 | M | ✅ |
+| **B03** | Recovery codes & MFA reset | Single-use hashed codes; audited admin reset path | B02 | S | ✅ |
+| **B04** ★ | Central identity service (`id.`) | One SSO front door for every staff portal | B02 | L | 🟡 |
 | **B05** | Passkeys / WebAuthn | Phishing-proof auth for HR + finance (tier T4) | B04 | M | ⬜ |
-| **B06** ★ | Step-up re-authentication | Re-auth before payroll, invoice void, bank-detail or role change | B02 | M | ⬜ |
+| **B06** ★ | Step-up re-authentication | Re-auth before payroll, invoice void, bank-detail or role change | B02 | M | 🟡 |
 | **B07** ★ | RBAC model & permission matrix | Server-enforced least privilege across all portals | B04 | M | 🟡 |
-| **B08** | Session hardening | Idle/absolute timeouts, device list, revoke-all-sessions | B04 | S | ⬜ |
+| **B08** | Session hardening | Idle/absolute timeouts, device list, revoke-all-sessions | — | S | ✅ |
 | **B09** ★ | Append-only audit log service | Tamper-evident who/what/before/after/when/where | B07 | M | 🟡 |
 | **B10** ★ | Secrets management & rotation | Secret Manager + KMS; documented rotation policy | — | S | ⬜ |
 | **B11** | Cloud Armor WAF | OWASP rules, rate limits, bot + L7 DDoS protection | C01 | S | ⬜ |
@@ -113,13 +113,112 @@ H07 Lab calibration ────────────────┴─► H0
 | **B13** | Security headers & strict CSP | Nonce-based CSP, HSTS, full header set on all properties | — | S | 🟡 |
 | **B14** ★ | Email authentication (anti-BEC) | SPF, DKIM, **DMARC p=reject**, CAA, MTA-STS | — | S | ⬜ |
 | **B15** | Turnstile CAPTCHA | Bot protection on public forms and OTP endpoints | K02 | S | ⬜ |
-| **B16** | CI security scanning | Secret scanning, SAST, dependency audit, SBOM | C03 | M | ⬜ |
+| **B16** | CI security scanning | Secret scanning, SAST, dependency audit, SBOM | C03 | M | 🟡 |
 | **B17** | Security monitoring & alerting | Impossible travel, anomalous access, privilege-change alerts | B09 | M | ⬜ |
 | **B18** | Incident response plan | Named owners, severity model, DPDP breach-notification path | B17 | M | ⬜ |
 | **B19** | Joiner–Mover–Leaver automation | Offboarding revokes every account/session/key same-day | J02 | M | ⬜ |
 | **B20** | Quarterly access review | Documented recertification of every privileged account | B07 | S | ⬜ |
 | **B21** ★ | Penetration test (VAPT) round 1 | Third-party assurance before any significant rollout | B01–B14 | M | ⬜ |
 | **B22** | Bug bounty / disclosure policy | `security.txt`, responsible disclosure process | B21 | S | ⬜ |
+
+**B16 🟡 (2026-08-02) — and it found a real leak on its first run.** A live
+Gemini API key was committed in `android-app/app/build/.../BuildConfig.java`,
+in the repository's INITIAL commit, and pushed. Root cause:
+`android-app/.gitignore` said `/build`, which is anchored to `android-app/build`
+and therefore never covered the app module's `app/build/` — where Gradle writes
+a BuildConfig containing every value from `local.properties`. 4557 build files
+were tracked. The key **must be rotated**; untracking does not remove it from
+history, and history was already pushed.
+
+Built and verified locally (CI cannot run until the branch is pushed, so every
+check was validated by hand first, including by planting a key and watching the
+scan go red):
+- **Secret scanning** — `scripts/ops/check-secrets.js`, with a `--selftest` that
+  asserts each rule fires on a synthetic credential and stays quiet on the
+  placeholders this repo legitimately contains. Also fails on *tracked build
+  output*, which is the root cause rather than the symptom.
+- **Dependency audit** — `npm audit`, high/critical blocking.
+- **SBOM** — CycloneDX per service, retained 90 days as a build artifact.
+- **Lockfile check** — which caught that `hr-portal` had a dependency and **no
+  lockfile**, with `node_modules/express` symlinked into the grower portal's
+  tree. Nothing about that install was reproducible. Fixed: real lockfile, and
+  CI now uses `npm ci`.
+
+**Not done, which is why this is 🟡: SAST.** CodeQL needs GitHub Advanced
+Security on a private repository (paid). Semgrep OSS is wired in but is
+`continue-on-error`, because it is the one check that could not be run locally
+before being committed — a blocking gate nobody has watched run is how a
+pipeline gets bypassed. It becomes blocking once it has passed once and its
+findings are triaged.
+
+**B01 ✅ (2026-08-02).** Bootstrap credentials can be supplied as a scrypt hash
+(`*_PASSWORD_HASH`, generated by `scripts/ops/hash-password.js`) or a mounted
+secret file (`*_PASSWORD_FILE`), so a plaintext password never has to appear in
+`--set-env-vars`, `gcloud describe`, a deploy log, or a process listing. The
+plaintext env var is **refused outright when `NODE_ENV=production`** — verified
+against the built container — and merely warns in dev, where the convenience is
+worth more than the exposure. This costs nothing in running systems: the
+bootstrap path only executes when the account store is empty.
+
+Every issued password — first-run *and* admin-created — is flagged
+`mustChangePassword`, and that flag is now **enforced at the session layer**:
+the account reaches nothing but "change my password", "who am I" and "sign out"
+until it is replaced. The flag already existed on the HR portal, was returned by
+its API, and was checked nowhere, so the first-run password worked forever.
+
+**Where B02–B08 actually stand (2026-08-02).** The RFC-6238 implementation, the
+password primitives and the session state machine live once, in
+`shared/identity/`, and **all three** staff portals consume it.
+
+- **B02 ✅** — mandatory TOTP on the grower, sales and HR portals. Enforced at
+  the session layer, so a route added tomorrow is protected by default. The
+  grower portal previously shipped a complete `totp.js` that **nothing
+  imported** — it looked done and was dead code.
+  *Deploy gate:* `IDENTITY_MFA_KEY` (one shared key since B04 — see
+  SECURITY_ARCHITECTURE §3.6) must be set in
+  Secret Manager or secrets are stored in plain text. Each service warns on boot
+  and in `/capabilities`; wiring them into the deploy is **B10**.
+- **B03 ✅** — recovery codes (single-use, SHA-256 at rest) plus an audited
+  admin reset on all three. The reset kills the target's sessions and forces
+  re-enrolment, so the admin never holds their secret.
+- **B06 🟡** — invoice void, staff creation and MFA reset demand a fresh factor.
+  Payroll and bank-detail changes do not, because neither exists yet (J05/J08).
+- **B08 ✅** — idle (30 min) and absolute (12 h) timeouts, device list and
+  revoke-others, on all three. Session tokens are stored as SHA-256, never raw;
+  the pre-existing plaintext token stores were **dropped, not migrated**,
+  because every token they held had been sitting readable on disk.
+
+**B04 is 🟡 — shared IDENTITY is built, SSO is not.** There is now one account
+record per person (`shared/identity/store.js`), read by all three portals: one
+email, one password, and **one authenticator entry**, with per-portal roles held
+as grants so a service only sees accounts that grant it access. What is still
+missing — and why this is not ✅ — is the `id.` front door: a staff member still
+signs in **separately to each portal**, because sessions remain per-service on
+purpose. Signing in to the grower portal must not mint an HR session.
+
+Two consequences worth reading before extending this:
+
+- **The three MFA keys became one.** One authenticator entry means one secret,
+  so `MFA_KEY`/`HR_MFA_KEY`/`SALES_MFA_KEY` collapsed into `IDENTITY_MFA_KEY`.
+  That gave up the tier-T2-vs-T4 blast-radius separation on second factors.
+  SECURITY_ARCHITECTURE §3.6 states the trade and what still contains it;
+  passkeys (B05) are the way to buy it back.
+- **Existing deployments must run `scripts/ops/migrate-identity.js` once**, with
+  the three old keys available, before the first boot on this code. It merges on
+  email, re-seals each surviving factor under the new key, and reports every
+  ambiguous merge rather than guessing quietly. Until it runs, staff cannot sign
+  in: their accounts are in stores nothing reads any more.
+
+Note also that the dependency runs B02 → B04, not
+the reverse: the sales portal's code claimed MFA was "blocked on B04", and that
+inverted dependency is the reason the service holding money stayed
+single-factor the longest. B08's dependency on B04 was likewise wrong and has
+been corrected to "—": session hardening needed no central identity at all.
+
+**Growers are deliberately out of scope for B02.** They are customers, often on
+a shared or feature phone; forcing an authenticator app on a farmer would lock
+them out of their own soil data. B02 covers *staff*, who hold other people's
+records.
 
 <div style="page-break-before: always;"></div>
 
@@ -447,7 +546,7 @@ H07 Lab calibration ────────────────┴─► H0
 | Track | Domain | Phases | Done | Partial | Not started |
 |---|---|---|---|---|---|
 | A | Company, Legal & Governance | 14 | 0 | 0 | 14 |
-| B | Security & Identity ★ | 22 | 0 | 5 | 17 |
+| B | Security & Identity ★ | 22 | 4 | 5 | 13 |
 | C | Infrastructure & DevOps | 17 | 3 | 2 | 12 |
 | D | Data Platform | 11 | 2 | 2 | 7 |
 | E | Device & Firmware | 18 | 6 | 2 | 10 |
@@ -463,7 +562,7 @@ H07 Lab calibration ────────────────┴─► H0
 | O | Analytics & BI | 8 | 0 | 2 | 6 |
 | P | Compliance & Certification ★ | 17 | 0 | 2 | 15 |
 | Q | Scale & Future | 22 | 0 | 0 | 22 |
-| | **TOTAL** | **260** | **36** | **25** | **199** |
+| | **TOTAL** | **260** | **40** | **25** | **195** |
 
 ---
 

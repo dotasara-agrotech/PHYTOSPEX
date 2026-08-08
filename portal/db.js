@@ -13,7 +13,31 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const FILE = process.env.STORE_FILE || path.join(DATA_DIR, "store.json");
 const FLEET_FILE = path.join(path.dirname(FILE), "fleet-model.json");
 
-const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staff: [], staffTokens: {}, events: [], firmware: [], settings: {}, outcomes: [], audit: [], dsr: [] };
+// B02/B08 — session tokens are stored hashed, using the same policy as the HR
+// and sales portals.
+const { hashToken, shouldTouch } = require("../shared/identity/session");
+
+// B04 — staff IDENTITY (email, password, second factor) is no longer kept in
+// this file. It lives in the shared store below, so one person has one account
+// and ONE authenticator entry across the grower, HR and sales portals. What
+// stays here is everything this portal alone owns: growers, scans, orgs, and
+// this portal's own SESSIONS — signing in here must not mint an HR session.
+//
+// `role` and `orgId` are this service's grant, not shared identity: the store
+// hoists them onto the record it returns, so `member.role` still reads the
+// same way it did when staff lived in this file.
+const { createIdentityStore } = require("../shared/identity/store");
+
+const IDENTITY_FILE = process.env.IDENTITY_STORE_FILE
+  || path.join(process.env.IDENTITY_DATA_DIR || path.dirname(FILE), "identity.json");
+
+const identity = createIdentityStore({ file: IDENTITY_FILE, service: "portal" });
+
+const nowIso = () => new Date().toISOString();
+
+// `staff` is deliberately absent: staff IDENTITY moved to the shared identity
+// store (B04). `staffSessions` stays — sessions are this portal's own.
+const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staffSessions: {}, events: [], firmware: [], settings: {}, outcomes: [], audit: [], dsr: [] };
 
 const AUDIT_CAP = 20000; // durable-ish compliance trail (bounded so the JSON store can't grow forever)
 
@@ -31,7 +55,13 @@ function ensure() {
 function read() {
   ensure();
   // Merge onto EMPTY so stores written by older versions gain new keys.
-  return { ...EMPTY, ...JSON.parse(fs.readFileSync(FILE, "utf8")) };
+  const d = { ...EMPTY, ...JSON.parse(fs.readFileSync(FILE, "utf8")) };
+  // B08 migration: `staffTokens` mapped a PLAINTEXT bearer token to a staff id.
+  // Every token it held must be treated as compromised, so it is dropped rather
+  // than converted — everyone signs in again once, which is the cheap half of
+  // that trade. Deleting it here means it disappears on the next write.
+  if (d.staffTokens) delete d.staffTokens;
+  return d;
 }
 
 function write(data) {
@@ -99,51 +129,119 @@ module.exports = {
     delete d.tokens[token];
     write(d);
   },
-  // --- staff (portal operators) ---
+  // --- staff (portal operators) — B04, backed by the SHARED identity store ---
+  // The function names and shapes are unchanged on purpose: staff.js and the
+  // smoke tests call these exactly as before. Only the storage moved.
+  identityPath: () => identity.path(),
+  /** B07 — cross-portal reads for the shared bootstrap; routes authorise. */
+  identityStore: identity,
+  /** Does this account exist in ANOTHER portal? Used before creating one. */
+  findAnyStaffByEmail: (email) => identity.findAnyByEmail(email),
+
   findStaffByEmail(email) {
-    return read().staff.find((s) => s.email.toLowerCase() === String(email).toLowerCase());
+    return identity.byEmail(email) || undefined;
   },
   findStaffById(id) {
-    return read().staff.find((s) => s.id === id);
+    return identity.byId(id) || undefined;
   },
   addStaff(member) {
-    const d = read();
-    d.staff.push(member);
-    write(d);
-    return member;
+    // `role`/`orgId` land in this portal's grant; the rest is shared identity.
+    // If the person already has an HR or sales account, this GRANTS them access
+    // rather than creating a second identity — and their existing password and
+    // authenticator keep working, which is the whole point of the shared store.
+    const { account } = identity.create(member);
+    return account;
   },
   updateStaff(id, patch) {
-    const d = read();
-    const m = d.staff.find((s) => s.id === id);
-    if (!m) return null;
-    Object.assign(m, patch);
-    write(d);
-    return m;
+    return identity.update(id, patch);
   },
   removeStaff(id) {
+    // Drops this portal's grant (and the account itself if no other portal
+    // grants it). Sessions are this portal's own, so they are revoked here.
+    if (!identity.remove(id)) return false;
     const d = read();
-    const before = d.staff.length;
-    d.staff = d.staff.filter((s) => s.id !== id);
-    // Revoke that member's tokens too.
-    Object.keys(d.staffTokens).forEach((t) => { if (d.staffTokens[t] === id) delete d.staffTokens[t]; });
+    Object.keys(d.staffSessions).forEach((t) => { if (d.staffSessions[t].staffId === id) delete d.staffSessions[t]; });
     write(d);
-    return before !== d.staff.length;
+    return true;
   },
   allStaff() {
-    return read().staff;
+    return identity.all();
   },
-  setStaffToken(token, staffId) {
+  // --- staff sessions (B02/B08) ---
+  // Was a flat `token -> staffId` map holding LIVE BEARER TOKENS IN PLAIN TEXT
+  // in a JSON file on disk. Now keyed by SHA-256 of the token, with the state a
+  // session needs: mfaOk (a password-only session must reach nothing),
+  // createdAt/lastSeenAt for the absolute and idle timeouts, and device
+  // metadata so a person recognises their own sessions.
+  createStaffSession(token, staffId, mfaOk = false, meta = {}) {
     const d = read();
-    d.staffTokens[token] = staffId;
+    const at = nowIso();
+    d.staffSessions[hashToken(token)] = {
+      staffId, mfaOk, createdAt: at, lastSeenAt: at,
+      mfaAt: mfaOk ? at : null,
+      ip: meta.ip || null,
+      userAgent: meta.userAgent || null,
+    };
     write(d);
   },
-  staffIdForToken(token) {
-    return read().staffTokens[token] || null;
+  getStaffSession(token) {
+    return read().staffSessions[hashToken(token)] || null;
+  },
+  markStaffSessionMfa(token) {
+    const d = read();
+    const k = hashToken(token);
+    if (!d.staffSessions[k]) return null;
+    const at = nowIso();
+    d.staffSessions[k].mfaOk = true;
+    d.staffSessions[k].mfaAt = at;
+    d.staffSessions[k].lastSeenAt = at;
+    write(d);
+    return d.staffSessions[k];
+  },
+  touchStaffSession(token, session) {
+    if (!shouldTouch({ lastSeenAt: session.lastSeenAt })) return;
+    const d = read();
+    const k = hashToken(token);
+    if (!d.staffSessions[k]) return;
+    d.staffSessions[k].lastSeenAt = nowIso();
+    write(d);
   },
   clearStaffToken(token) {
     const d = read();
-    delete d.staffTokens[token];
+    delete d.staffSessions[hashToken(token)];
     write(d);
+  },
+  clearStaffSessionsFor(staffId) {
+    const d = read();
+    let n = 0;
+    for (const t of Object.keys(d.staffSessions))
+      if (d.staffSessions[t].staffId === staffId) { delete d.staffSessions[t]; n++; }
+    if (n) write(d);
+    return n;
+  },
+  clearOtherStaffSessions(staffId, keepToken) {
+    const d = read();
+    const keep = hashToken(keepToken);
+    let n = 0;
+    for (const t of Object.keys(d.staffSessions))
+      if (d.staffSessions[t].staffId === staffId && t !== keep) { delete d.staffSessions[t]; n++; }
+    if (n) write(d);
+    return n;
+  },
+  listStaffSessions(staffId) {
+    const d = read();
+    return Object.entries(d.staffSessions)
+      .filter(([, s]) => s.staffId === staffId)
+      .map(([id, s]) => ({ id, ...s }))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  },
+  revokeStaffSessionById(staffId, id) {
+    const d = read();
+    const s = d.staffSessions[id];
+    if (!s || s.staffId !== staffId) return false;
+    delete d.staffSessions[id];
+    write(d);
+    return true;
   },
   // --- scans ---
   addScan(scan) {
@@ -273,12 +371,16 @@ module.exports = {
       def = { id: crypto.randomUUID(), name: "Unassigned", slug: "default", kind: "tenant", createdAt: new Date().toISOString() };
       d.orgs.push(def); changed = true;
     }
-    // Backfill: staff → HQ, growers → default, scans → their grower's org (else default).
-    d.staff.forEach((s) => { if (!s.orgId) { s.orgId = hq.id; changed = true; } });
+    // Backfill: growers → default, scans → their grower's org (else default).
     d.users.forEach((u) => { if (!u.orgId) { u.orgId = def.id; changed = true; } });
     const userOrg = Object.fromEntries(d.users.map((u) => [u.id, u.orgId]));
     d.scans.forEach((s) => { if (!s.orgId) { s.orgId = (s.userId && userOrg[s.userId]) || def.id; changed = true; } });
     if (changed) write(d);
+    // Staff → HQ. Their orgId is this portal's GRANT in the shared identity
+    // store (B04), not a field in this file, so the backfill goes through the
+    // store — which also means it only ever touches accounts granted access
+    // here, never an HR-only or sales-only colleague.
+    for (const s of identity.all()) if (!s.orgId) identity.update(s.id, { orgId: hq.id });
     return { hq, def };
   },
   slugify,
