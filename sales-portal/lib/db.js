@@ -23,10 +23,10 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS setting (
   key TEXT PRIMARY KEY, value TEXT
 );
-CREATE TABLE IF NOT EXISTS staff (
-  id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT,
-  password_hash TEXT, created_at TEXT
-);
+-- NOTE: there is no staff table. Staff IDENTITY lives in the shared identity
+-- store (B04, shared/identity/store.js) so one person has one account and ONE
+-- authenticator entry across all three portals. staff_session below stays
+-- local: sessions are per-service, so an HR sign-in mints nothing here.
 -- A session is only usable once mfa_ok is 1 — see lib/auth.js. Storing the
 -- half-authenticated session is what lets us audit "password ok, MFA pending"
 -- and lets the enrolment routes work without granting access to anything else.
@@ -104,22 +104,12 @@ function addColumns(table, columns) {
 // B02 — second factor. Secrets are stored encrypted (see lib/totp.js); the
 // pending secret is separate from the live one so an abandoned enrolment can
 // never authenticate. totp_last_step is the replay guard.
-addColumns("staff", {
-  totp_secret: "TEXT",
-  totp_pending: "TEXT",
-  totp_enabled: "INTEGER DEFAULT 0",
-  totp_last_step: "INTEGER",
-  recovery_json: "TEXT",
-  // B01 — set on the first-run owner and on any account whose password was
-  // chosen by somebody else. Enforced in lib/auth.js: the account reaches
-  // nothing until the holder picks their own.
-  must_change_password: "INTEGER DEFAULT 0",
-});
-// B08 — `staff_token` kept the bearer token in plain text as its primary key.
-// It is DROPPED rather than migrated: every token it held was stored
-// unhashed, so all of them must be treated as compromised. The cost is that
-// everyone signs in again once; the alternative is carrying a known-exposed
-// credential forward for the sake of not retyping a password.
+// B04 — the second-factor columns that used to live on `staff` moved with the
+// rest of identity into the shared store. The table itself is dropped by
+// scripts/ops/migrate-identity.js --purge-old; it is not recreated here,
+// because a stale table full of password hashes and TOTP secrets that nothing
+// reads is still a set of working credentials sitting in a backup.
+
 db.exec("DROP TABLE IF EXISTS staff_token");
 
 // --- helpers ---
@@ -145,4 +135,85 @@ function setSetting(key, value) {
   return value;
 }
 
-module.exports = { db, run, get, all, tx, getSetting, setSetting, FILE };
+// --- staff identity (B04) — SHARED with the HR and grower portals ----------
+//
+// There is no `staff` table any more. Identity — email, password hash, second
+// factor, recovery codes — lives in the shared identity store, so one person
+// has one account and ONE authenticator entry across all three portals.
+// Everything this portal owns (invoices, customers, serials, and its own
+// `staff_session` table) stays in SQLite.
+//
+// The adapter below hands back snake_case ROWS, the same shape the old
+// `SELECT * FROM staff` produced, because routes/ and lib/auth.js read
+// `actor.totp_enabled`, `actor.password_hash` and friends. Keeping that shape
+// is what let this change stay inside the data layer instead of rippling
+// through every route.
+const { createIdentityStore } = require("../../shared/identity/store");
+
+const IDENTITY_FILE = process.env.IDENTITY_STORE_FILE
+  || path.join(process.env.IDENTITY_DATA_DIR || path.dirname(FILE), "identity.json");
+
+const identity = createIdentityStore({ file: IDENTITY_FILE, service: "sales" });
+
+/** Shared identity record → the snake_case row this service's code expects. */
+const toRow = (a) => (a ? {
+  id: a.id,
+  name: a.name,
+  email: a.email,
+  role: a.role,
+  password_hash: a.passwordHash,
+  created_at: a.createdAt,
+  // Stored as objects; routes JSON.parse these before decrypting, as they did
+  // when SQLite held them as TEXT.
+  totp_secret: a.totpSecret ? JSON.stringify(a.totpSecret) : null,
+  totp_pending: a.totpPending ? JSON.stringify(a.totpPending) : null,
+  totp_enabled: a.totpEnabled ? 1 : 0,
+  totp_last_step: a.totpLastStep ?? null,
+  recovery_json: JSON.stringify(a.recoveryCodes || []),
+  must_change_password: a.mustChangePassword ? 1 : 0,
+} : null);
+
+/** snake_case patch → shared identity fields. */
+const FROM_ROW = {
+  name: "name", email: "email", role: "role",
+  password_hash: "passwordHash",
+  totp_enabled: "totpEnabled",
+  totp_last_step: "totpLastStep",
+  must_change_password: "mustChangePassword",
+};
+function toPatch(row) {
+  const patch = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (k === "totp_secret" || k === "totp_pending") {
+      const field = k === "totp_secret" ? "totpSecret" : "totpPending";
+      patch[field] = typeof v === "string" ? JSON.parse(v) : v;
+    } else if (k === "recovery_json") {
+      patch.recoveryCodes = typeof v === "string" ? JSON.parse(v) : v;
+    } else if (k === "totp_enabled" || k === "must_change_password") {
+      patch[FROM_ROW[k]] = !!v;
+    } else if (FROM_ROW[k]) {
+      patch[FROM_ROW[k]] = v;
+    } else {
+      patch[k] = v;
+    }
+  }
+  return patch;
+}
+
+const staff = {
+  path: () => identity.path(),
+  byEmail: (email) => toRow(identity.byEmail(email)),
+  byId: (id) => toRow(identity.byId(id)),
+  all: () => identity.all().map(toRow),
+  count: () => identity.all().length,
+  /** Already has an account in another portal? Then grant, do not duplicate. */
+  findAny: (email) => identity.findAnyByEmail(email),
+  create(row) {
+    const { account } = identity.create(toPatch(row));
+    return toRow(account);
+  },
+  update: (id, row) => toRow(identity.update(id, toPatch(row))),
+  remove: (id) => identity.remove(id),
+};
+
+module.exports = { db, run, get, all, tx, getSetting, setSetting, FILE, staff, IDENTITY_FILE };

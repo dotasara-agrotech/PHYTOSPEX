@@ -461,7 +461,7 @@ function onListen(scheme) {
   // Loud, because the failure is otherwise silent: staff MFA works perfectly
   // and the second-factor secrets sit in the JSON store in plain text.
   if (!require("./totp").hasKey())
-    console.log("⚠ MFA_KEY unset — staff TOTP secrets stored UNENCRYPTED. Set it before real use.");
+    console.log("⚠ IDENTITY_MFA_KEY unset — staff TOTP secrets stored UNENCRYPTED. Set it before real use.");
   fleet.scheduleTraining(); // train once now (+ optional interval), then on every ingest
 }
 

@@ -48,8 +48,10 @@ $("doLogin").onclick = async () => {
     TOKEN = r.token; sessionStorage.setItem("sales_token", TOKEN);
     if (r.next === "enrol") {
       const e = await api("POST", "/api/v1/staff/totp/enrol");
+      // innerHTML because the payload IS markup — an inline SVG built by
+      // shared/identity/qr.js on the server, with its label escaped there.
+      $("enrolQr").innerHTML = e.qrSvg;
       $("enrolSecret").textContent = e.secret;
-      $("enrolUri").textContent = e.otpauth;
       loginStep("enrolStep");
       $("enrolCode").focus();
     } else {

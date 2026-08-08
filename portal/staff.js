@@ -205,11 +205,9 @@ function registerStaffRoutes(app) {
     const secret = totp.generateSecret();
     // Pending, not live — an abandoned enrolment must never authenticate.
     db.updateStaff(req.staff.id, { totpPending: totp.encryptSecret(secret) });
-    res.json({
-      secret: totp.formatSecret(secret),
-      otpauth: totp.otpauthUri(secret, { account: req.staff.email, issuer: "Dotasara Portal" }),
-      message: "Scan this in your authenticator app, then confirm with a code.",
-    });
+    // Includes a locally-rendered QR code: the secret never leaves this process
+    // for a third-party QR service, and nobody has to retype 32 characters.
+    res.json(totp.enrolmentPayload(secret, { account: req.staff.email, issuer: "Dotasara Portal" }));
   });
 
   app.post("/api/v1/staff/totp/confirm", requirePartialStaff, (req, res) => {

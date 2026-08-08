@@ -20,7 +20,7 @@ const OWNER_PASSWORD = "owner-chosen-password-4567";
 // Set BEFORE requiring the server so the encrypted-at-rest path is what the
 // tests actually exercise — testing the unencrypted fallback would prove nothing
 // about production.
-process.env.SALES_MFA_KEY = require("node:crypto").randomBytes(32).toString("hex");
+process.env.IDENTITY_MFA_KEY = require("node:crypto").randomBytes(32).toString("hex");
 
 const { handler, seedOwner } = require("../server.js");
 const dbmod = require("../lib/db");
@@ -102,7 +102,8 @@ const login = async (email, password) => {
  */
 const stepUp = async (token, email) => {
   const nowStep = Math.floor(Date.now() / 1000 / 30);
-  dbmod.run("UPDATE staff SET totp_last_step = ? WHERE lower(email) = lower(?)", nowStep - 1, email);
+  const who = dbmod.staff.byEmail(email);
+  dbmod.staff.update(who.id, { totp_last_step: nowStep - 1 });
   const r = await call("POST", "/api/v1/staff/step-up",
     { token, body: { code: totpLib.totp(secrets.get(email), { time: nowStep * 30 }) } });
   assert.strictEqual(r.status, 200, `step-up failed: ${JSON.stringify(r.body)}`);
@@ -122,8 +123,12 @@ const ageSession = (token, { createdMsAgo = 0, lastSeenMsAgo = 0 } = {}) =>
     sessionPolicy.hashToken(token));
 
 function makeStaff(email, role, password = "staff-password-1234") {
-  dbmod.run("INSERT INTO staff(id,name,email,role,password_hash,created_at) VALUES(?,?,?,?,?,?)",
-    uid(), email, email, role, hashPassword(password), nowIso());
+  // B04 — staff identity lives in the SHARED store now, not this service's
+  // SQLite. Creating one here goes through the same path the routes use.
+  dbmod.staff.create({
+    id: uid(), name: email, email, role,
+    password_hash: hashPassword(password), created_at: nowIso(),
+  });
 }
 
 (async () => {
@@ -186,7 +191,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   // until it is replaced. This portal issues tax invoices; a permanent
   // first-run password on it is not a small thing.
   await check("a first-run password reaches nothing until it is changed", async () => {
-    assert.ok(dbmod.get("SELECT must_change_password FROM staff WHERE email = ?", "owner@test.local").must_change_password,
+    assert.ok(dbmod.staff.byEmail("owner@test.local").must_change_password,
       "the seeded owner must be flagged");
     for (const [method, url] of [["GET", "/api/v1/products"], ["GET", "/api/v1/invoices"], ["GET", "/api/v1/audit"]]) {
       const r = await call(method, url, { token: owner });
@@ -207,7 +212,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual((await call("GET", "/api/v1/products", { token: dead })).status, 401,
       "the pre-change token must stop working");
     assert.strictEqual((await call("GET", "/api/v1/products", { token: owner })).status, 200);
-    assert.ok(!dbmod.get("SELECT must_change_password FROM staff WHERE email = ?", "owner@test.local").must_change_password);
+    assert.ok(!dbmod.staff.byEmail("owner@test.local").must_change_password);
   });
 
   await check("a plaintext bootstrap password is REFUSED in production", () => {
@@ -243,7 +248,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
       body: { name: "New Hire", email: "hire@test.local", role: "viewer", password: "issued-by-the-owner-1" },
     });
     assert.strictEqual(r.status, 201, JSON.stringify(r.body));
-    assert.ok(dbmod.get("SELECT must_change_password FROM staff WHERE email = ?", "hire@test.local").must_change_password,
+    assert.ok(dbmod.staff.byEmail("hire@test.local").must_change_password,
       "a password chosen by someone else is a shared credential");
 
     // They enrol a factor, and are still held at the password gate.
@@ -353,7 +358,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(c.status, 401);
     // A pending secret must not authenticate anything.
     assert.strictEqual((await call("GET", "/api/v1/products", { token: tok })).status, 401);
-    const row = dbmod.get("SELECT totp_enabled FROM staff WHERE email = ?", "enrol@test.local");
+    const row = dbmod.staff.byEmail("enrol@test.local");
     assert.ok(!row.totp_enabled, "a failed confirmation must leave the factor disabled");
   });
 
@@ -373,7 +378,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   });
 
   await check("TOTP secrets are encrypted at rest, and a wrong key cannot read them", () => {
-    const row = dbmod.get("SELECT totp_secret FROM staff WHERE email = ?", "mfa@test.local");
+    const row = dbmod.staff.byEmail("mfa@test.local");
     assert.ok(row.totp_secret, "a secret must be stored");
     const bare = mfaSecret.replace(/\s/g, "");
     assert.ok(!row.totp_secret.includes(bare), "the base32 secret must not appear in the database");
@@ -507,7 +512,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     makeStaff("lost@test.local", "viewer");
     const before = await login("lost@test.local", "staff-password-1234");
     assert.strictEqual((await call("GET", "/api/v1/products", { token: before })).status, 200);
-    const targetId = dbmod.get("SELECT id FROM staff WHERE email = ?", "lost@test.local").id;
+    const targetId = dbmod.staff.byEmail("lost@test.local").id;
 
     const r = await call("POST", `/api/v1/staff/${targetId}/mfa/reset`, { token: owner });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
@@ -524,7 +529,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   await check("MFA reset refuses without the permission, and without a fresh factor", async () => {
     makeStaff("victim@test.local", "viewer");
     await login("victim@test.local", "staff-password-1234");
-    const victimId = dbmod.get("SELECT id FROM staff WHERE email = ?", "victim@test.local").id;
+    const victimId = dbmod.staff.byEmail("victim@test.local").id;
 
     // A manager has no staff:manage — resetting a colleague's factor is the
     // perfect insider attack, so it is owner-only.
@@ -537,7 +542,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(stale.body.error, "step_up_required");
 
     // The victim's factor must be untouched by the refused attempts.
-    assert.ok(dbmod.get("SELECT totp_enabled FROM staff WHERE id = ?", victimId).totp_enabled,
+    assert.ok(dbmod.staff.byId(victimId).totp_enabled,
       "a refused reset must not disable anything");
 
     await stepUp(owner, "owner@test.local");

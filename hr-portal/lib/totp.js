@@ -1,28 +1,16 @@
-// HR portal's binding to the shared identity spine (shared/identity).
+// B02/B04 — the HR portal's second-factor binding.
 //
-// The RFC-6238 implementation that used to live here now lives in
-// `shared/identity/totp.js` and is shared with the sales and grower portals —
-// one implementation, so a fix lands everywhere instead of drifting across
-// three copies. This file is only the HR-specific binding, and the export
-// surface is unchanged so routes/ and server.js did not have to move.
+// The RFC-6238 implementation lives in `shared/identity/totp.js`. This file
+// used to supply the one thing that was deliberately NOT shared: HR_MFA_KEY,
+// kept distinct because HR is tier T4 (Aadhaar/PAN/bank/salary) and a
+// compromise of the tier-T2 grower portal must not yield working HR factors.
 //
-// The HR-specific part is the KEY, and it is the part that must not be shared:
-// this service reads HR_MFA_KEY, never the grower portal's MFA_KEY. HR is tier
-// T4 (Aadhaar/PAN/bank/salary) and a compromise of the tier-T2 grower portal
-// must not yield working HR second factors.
+// That separation is gone. Staff now hold one identity and ONE authenticator
+// entry across all three portals (shared/identity/store.js), so the secret is
+// sealed with the single IDENTITY_MFA_KEY. shared/identity/mfa.js states the
+// trade and what still limits the damage — read it before assuming this file
+// was merely tidied up.
+//
+// The re-export stays so `require("../lib/totp")` keeps working across routes/.
 
-const totp = require("../../shared/identity/totp");
-const { createSecretBox } = require("../../shared/identity/secretbox");
-
-const box = createSecretBox({
-  keyEnv: "HR_MFA_KEY",
-  keyFileEnv: "HR_MFA_KEY_FILE", // Secret Manager mounted as a file (B10)
-});
-
-module.exports = {
-  ...totp,
-  encryptSecret: box.encrypt,
-  decryptSecret: box.decrypt,
-  hasKey: box.hasKey,
-  KEY_ENV: box.keyEnv,
-};
+module.exports = require("../../shared/identity/mfa");

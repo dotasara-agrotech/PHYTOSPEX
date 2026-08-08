@@ -31,11 +31,23 @@
         <h2>Set up two-factor</h2>
         <p class="muted small">
           This portal issues tax invoices and moves money, so a password alone is
-          not enough. Scan this in an authenticator app (Aegis, Google
-          Authenticator, 1Password), or type the key in by hand.
+          not enough. This is a one-time setup.
         </p>
-        <p class="small">Key: <code id="enrolSecret"></code></p>
-        <p class="muted small" id="enrolUri"></p>
+        <ol class="enrol-steps">
+          <li>Install an authenticator app — Google Authenticator, Microsoft Authenticator
+            or Aegis all work.</li>
+          <li>Scan this QR code with it.</li>
+          <li>Enter the 6-digit code the app shows.</li>
+        </ol>
+        <!-- Rendered by the server from shared/identity/qr.js. The secret is never
+             sent to an external QR service — that would publish a working second
+             factor in a third party's URL logs. -->
+        <div class="qr" id="enrolQr"></div>
+        <details class="small">
+          <summary>Can't scan the code?</summary>
+          <p class="muted small">Enter this key in your authenticator app by hand:</p>
+          <code id="enrolSecret"></code>
+        </details>
         <label>Code from the app <input type="text" id="enrolCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></label>
         <button class="btn" id="doEnrol">Confirm</button>
       </div>

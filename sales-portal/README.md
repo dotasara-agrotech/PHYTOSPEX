@@ -4,16 +4,17 @@ The system that lets you **legally invoice and ship a unit**, and know years lat
 which serial went where. Product-agnostic from day one.
 
 ```bash
-SALES_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4300 (Node >= 22.5)
+IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4300 (Node >= 22.5)
 node ../scripts/ops/hash-password.js               # -> SALES_OWNER_PASSWORD_HASH
 npm run seed       # demo company, product, customer, 5 serials — empty DB only
 npm test           # 83 checks
 ```
 
-`SALES_MFA_KEY` encrypts TOTP secrets at rest. Without it the portal still runs,
+`IDENTITY_MFA_KEY` encrypts TOTP secrets at rest. Without it the portal still runs,
 but stores second factors in plain text and says so on boot and in
-`/api/v1/capabilities`. It is its **own** key — not `HR_MFA_KEY`, not the grower
-portal's `MFA_KEY` — so one compromised store cannot yield another's factors.
+`/api/v1/capabilities`. Since B04 it is **shared** with the HR and grower portals so
+one person enrols ONE authenticator entry; that gave up the per-service key
+separation this portal used to have — see SECURITY_ARCHITECTURE §3.6.
 
 The container image builds from the **repo root**, because the service shares
 `shared/identity` with the HR portal:

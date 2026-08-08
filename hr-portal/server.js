@@ -187,7 +187,7 @@ function seedAdmin() {
   console.log("  It must be changed at first sign-in before the portal is usable.");
   console.log("  You must enrol TOTP on first sign-in — MFA is mandatory.");
   if (!totp.hasKey())
-    console.log("  ⚠ HR_MFA_KEY is not set: TOTP secrets will be stored UNENCRYPTED. Set it before real use.");
+    console.log("  ⚠ IDENTITY_MFA_KEY is not set: TOTP secrets will be stored UNENCRYPTED. Set it before real use.");
   console.log("─────────────────────────────────────────────────────\n");
 }
 
@@ -195,7 +195,7 @@ if (require.main === module) {
   seedAdmin();
   app.listen(PORT, () => {
     console.log(`HR portal on http://localhost:${PORT}  (store: ${db.storePath()})`);
-    if (!totp.hasKey()) console.log("⚠ HR_MFA_KEY unset — TOTP secrets unencrypted at rest.");
+    if (!totp.hasKey()) console.log("⚠ IDENTITY_MFA_KEY unset — TOTP secrets unencrypted at rest.");
   });
 }
 

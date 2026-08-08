@@ -163,9 +163,12 @@ $("login-form").addEventListener("submit", async (e) => {
       if (r.body.next === "enrol") {
         const e2 = await postJson("/api/v1/staff/totp/enrol", {}, token);
         if (!e2.ok) return fail(e2.body.message);
+        // innerHTML because the payload IS markup — an inline SVG built by
+        // shared/identity/qr.js on the server, with its label escaped there.
+        $("login-qr").innerHTML = e2.body.qrSvg;
         $("login-secret").textContent = e2.body.secret;
-        $("login-otpauth").textContent = e2.body.otpauth;
         setStage("enrol");
+        $("login-enrol-code").focus();
       } else {
         setStage("verify");
       }

@@ -13,8 +13,10 @@ const crypto = require("crypto");
 const DATA_DIR = process.env.HR_DATA_DIR || path.join(__dirname, "..", "data");
 const FILE = process.env.HR_STORE_FILE || path.join(DATA_DIR, "hr-store.json");
 
+// `accounts` is deliberately absent: portal LOGINS moved to the shared identity
+// store (B04). `sessions` stays — sessions are this service's own, so an HR
+// sign-in mints nothing elsewhere. Employee data below is untouched.
 const EMPTY = {
-  accounts: [],
   sessions: {},
   employees: [],
   leaveTypes: [],
@@ -52,33 +54,57 @@ const uid = () => crypto.randomUUID();
 // so all three answer "is this session still valid" the same way.
 const { hashToken, shouldTouch } = require("../../shared/identity/session");
 
+// B04 — portal LOGINS are no longer kept in this file. Identity (email,
+// password, second factor, recovery codes) lives in the shared identity store,
+// so one person has one account and ONE authenticator entry across the HR,
+// sales and grower portals.
+//
+// This does NOT weaken the separation the header above describes: EMPLOYEE data
+// — Aadhaar, PAN, bank, salary — stays in this file, in this service, under
+// this service's access rules. What moved is only the credential used to sign
+// in. Sessions also stay here, so an HR sign-in mints no session elsewhere.
+//
+// `role` and `employeeId` are HR's grant rather than shared identity: the store
+// hoists them onto the record it returns, so `account.role` reads as before.
+const { createIdentityStore } = require("../../shared/identity/store");
+
+const IDENTITY_FILE = process.env.IDENTITY_STORE_FILE
+  || path.join(process.env.IDENTITY_DATA_DIR || path.dirname(FILE), "identity.json");
+
+const identity = createIdentityStore({ file: IDENTITY_FILE, service: "hr" });
+
 module.exports = {
   storePath: () => FILE,
   _read: read,
   _write: write,
 
-  // ---------- accounts (portal logins) ----------
-  allAccounts: () => read().accounts,
+  // ---------- accounts (portal logins) — B04, SHARED identity store ----------
+  // Names and shapes unchanged on purpose: routes/ and the test suite call
+  // these exactly as before. Only the storage moved.
+  identityPath: () => identity.path(),
+  /** Does this person already have an account in ANOTHER portal? */
+  findAnyAccountByEmail: (email) => identity.findAnyByEmail(email),
+
+  allAccounts: () => identity.all(),
   findAccountByEmail(email) {
-    const e = String(email || "").toLowerCase();
-    return read().accounts.find((a) => a.email.toLowerCase() === e) || null;
+    return identity.byEmail(email);
   },
   findAccountById(id) {
-    return read().accounts.find((a) => a.id === id) || null;
+    return identity.byId(id);
   },
   addAccount(acc) {
-    const d = read();
-    d.accounts.push(acc);
-    write(d);
-    return acc;
+    // If this person already works in the sales or grower portal, this GRANTS
+    // them HR access instead of minting a second identity — and their existing
+    // password and authenticator keep working. An HR admin therefore cannot use
+    // "create account" to quietly reset a colleague's credentials.
+    const { account } = identity.create(acc);
+    return account;
   },
   updateAccount(id, patch) {
-    const d = read();
-    const a = d.accounts.find((x) => x.id === id);
-    if (!a) return null;
-    Object.assign(a, patch, { updatedAt: nowIso() });
-    write(d);
-    return a;
+    return identity.update(id, patch);
+  },
+  removeAccount(id) {
+    return identity.remove(id);
   },
 
   // ---------- sessions ----------

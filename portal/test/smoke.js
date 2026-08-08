@@ -27,7 +27,7 @@ process.env.STAFF_PASSWORD = "smoke-password-1234";
 // Set BEFORE anything requires totp.js, so the tests exercise the
 // encrypted-at-rest path. Testing the unencrypted fallback would prove nothing
 // about production.
-process.env.MFA_KEY = require("crypto").randomBytes(32).toString("hex");
+process.env.IDENTITY_MFA_KEY = require("crypto").randomBytes(32).toString("hex");
 process.env.PORT = "0";
 
 let pass = 0;

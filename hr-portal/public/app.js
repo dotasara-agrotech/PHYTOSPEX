@@ -48,8 +48,12 @@ $("doLogin").onclick = async () => {
     $("loginMsg").innerHTML = "";
     if (r.next === "enrol") {
       const e = await api("POST", "/api/v1/auth/totp/enrol");
+      // innerHTML because the payload IS markup — an inline SVG built by
+      // shared/identity/qr.js on the server, with its label escaped there.
+      $("qr").innerHTML = e.qrSvg;
       $("secret").textContent = e.secret;
       show("stepEnrol");
+      $("enrolCode").focus();
     } else show("stepVerify");
   } catch (e) { note("loginMsg", e.message); }
 };

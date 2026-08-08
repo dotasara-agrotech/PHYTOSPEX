@@ -16,7 +16,7 @@
     "appear in a DPDP export, but masking it would make the org chart useless."
   ],
   "version": 1,
-  "updated": "2026-08-01",
+  "updated": "2026-08-08",
   "classes": {
     "restricted": {
       "meaning": "Regulated identifiers and financial/health data about a person.",
@@ -129,23 +129,6 @@
             "rating": "internal"
           }
         },
-        "staff": {
-          "fields": {
-            "id": "internal",
-            "email": "sensitive",
-            "name": "sensitive",
-            "role": "internal",
-            "passwordHash": "credential",
-            "orgId": "internal",
-            "createdAt": "internal",
-            "totpSecret": "credential",
-            "totpPending": "credential",
-            "totpEnabled": "internal",
-            "totpLastStep": "internal",
-            "recoveryCodes": "credential"
-          },
-          "note": "Portal operators, not growers. B02 added the second-factor fields; totpSecret/totpPending are encrypted at rest with MFA_KEY and recoveryCodes holds SHA-256 hashes of single-use codes."
-        },
         "tokens": {
           "fields": {
             "*": "credential"
@@ -230,23 +213,6 @@
             "phone",
             "pan"
           ]
-        },
-        "staff": {
-          "note": "totp_secret and totp_pending hold the SHARED SECRET of the second factor: anyone who reads them can mint valid codes indefinitely, so they are credentials in the same sense as the password hash — but worse, because a hash cannot be reversed and a TOTP secret needs no reversing. They are encrypted at rest with SALES_MFA_KEY (AES-256-GCM); without that key set they are stored in plain text and the service says so on boot. recovery_json holds SHA-256 hashes of single-use recovery codes.",
-          "fields": {
-            "id": "internal",
-            "name": "sensitive",
-            "email": "sensitive",
-            "role": "internal",
-            "password_hash": "credential",
-            "created_at": "internal",
-            "totp_secret": "credential",
-            "totp_pending": "credential",
-            "totp_enabled": "internal",
-            "totp_last_step": "internal",
-            "recovery_json": "credential",
-            "must_change_password": "internal"
-          }
         },
         "invoice": {
           "note": "buyer_json is a SNAPSHOT of customer identity at issue time. It is personal data and it is deliberately immutable — a DPDP erasure cannot rewrite an issued tax invoice, because GST law requires it kept for 6 years. Erasure must be handled by suppressing the customer record, not the invoice.",
@@ -400,25 +366,6 @@
           ],
           "note": "name and workEmail are personal data (listed in personalFields) but are classified internal because masking them would break the org chart and every approval screen. pii.js enforces the same split at runtime."
         },
-        "accounts": {
-          "fields": {
-            "id": "internal",
-            "email": "sensitive",
-            "name": "sensitive",
-            "role": "internal",
-            "employeeId": "internal",
-            "passwordHash": "credential",
-            "totpSecret": "credential",
-            "totpPending": "credential",
-            "recoveryCodes": "credential",
-            "totpEnabled": "internal",
-            "totpLastStep": "internal",
-            "mustChangePassword": "internal",
-            "createdAt": "internal",
-            "disabledAt": "internal",
-            "updatedAt": "internal"
-          }
-        },
         "sessions": {
           "fields": {
             "*": "credential"
@@ -490,6 +437,34 @@
         "settings": {
           "fields": {
             "*": "internal"
+          }
+        }
+      }
+    },
+    "identity": {
+      "name": "Shared staff identity (B04)",
+      "tier": "T4",
+      "store": "JSON file (shared/identity/store.js; D01 migrates to Postgres)",
+      "residency": "asia-south1",
+      "note": "ONE record per staff member, read by the grower, HR and sales portals, so a person has one password and ONE authenticator entry everywhere. This replaced portal.staff, hr-portal.accounts and sales-portal.staff, which are gone. It is the highest-value store in the system: it holds every staff credential, and the single IDENTITY_MFA_KEY that encrypts totpSecret now opens factors for ALL THREE portals — the three-key blast-radius separation described in SECURITY_ARCHITECTURE §3 was deliberately traded away for one-enrolment identity. What still limits damage is `access`: a service can only see accounts that grant it, so most grower-portal operators remain unable to reach HR or sales at all. Sessions are NOT here — each service keeps its own, so this is shared identity, not SSO.",
+      "entities": {
+        "accounts": {
+          "note": "totpSecret/totpPending hold the SHARED SECRET of the second factor: anyone who reads them can mint valid codes indefinitely, so they are credentials in the same sense as a password hash — but worse, because a hash cannot be reversed and a TOTP secret needs no reversing. Encrypted at rest with IDENTITY_MFA_KEY (AES-256-GCM); without it they are stored in plain text and every service says so on boot. recoveryCodes holds SHA-256 hashes only.",
+          "fields": {
+            "id": "internal",
+            "email": "sensitive",
+            "name": "sensitive",
+            "passwordHash": "credential",
+            "totpSecret": "credential",
+            "totpPending": "credential",
+            "recoveryCodes": "credential",
+            "totpEnabled": "internal",
+            "totpLastStep": "internal",
+            "mustChangePassword": "internal",
+            "disabledAt": "internal",
+            "createdAt": "internal",
+            "updatedAt": "internal",
+            "access": "internal"
           }
         }
       }

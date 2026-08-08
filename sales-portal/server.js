@@ -11,7 +11,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const { createRouter, createServerHandler, json, fail } = require("./lib/http");
-const { get, run, getSetting, setSetting, FILE } = require("./lib/db");
+const dbmod = require("./lib/db");
+const { get, run, getSetting, setSetting, FILE } = dbmod;
 const auth = require("./lib/auth");
 const { loadBootstrapPassword } = require("../shared/identity/password");
 const totp = require("./lib/totp");
@@ -95,7 +96,7 @@ router.get("/api/v1/capabilities", (req, res) =>
     caveats: [
       totp.hasKey()
         ? "TOTP secrets are encrypted at rest."
-        : "SALES_MFA_KEY is NOT set — TOTP secrets are stored unencrypted. Set it before real use.",
+        : "IDENTITY_MFA_KEY is NOT set — TOTP secrets are stored unencrypted. Set it before real use.",
       "Single sign-on (B04) does not exist yet: this portal keeps its own accounts and its own session namespace, so signing out here does not sign you out of the HR or grower portals.",
       "GST registration (A02) must be real before issuing to customers — the portal will not invoice without a configured GSTIN.",
       "Credit notes (I10) are not built, so a paid invoice cannot yet be corrected in-system.",
@@ -133,8 +134,11 @@ const handler = createServerHandler(router, {
 
 // --- first-run seed: one owner account, password from env or generated once ---
 function seedOwner() {
-  const existing = get("SELECT COUNT(*) AS n FROM staff").n;
-  if (existing > 0) return;
+  // B04 — "is anyone already able to sign in HERE", not "is the identity file
+  // empty". Another portal's staff may already exist in the shared store; that
+  // must not count as this service being seeded, or the sales portal would come
+  // up with no owner at all.
+  if (dbmod.staff.count() > 0) return;
   const email = process.env.SALES_OWNER_EMAIL || "sales-owner@dotasaraagrotech.in";
   // B01 — prefers a pre-hashed secret, then a mounted secret file, and only
   // then the legacy plaintext env var (which warns). See shared/identity.
@@ -143,9 +147,10 @@ function seedOwner() {
     fileEnv: "SALES_OWNER_PASSWORD_FILE",
     plainEnv: "SALES_OWNER_PASSWORD",
   });
-  run(`INSERT INTO staff(id, name, email, role, password_hash, created_at, must_change_password)
-       VALUES(?,?,?,?,?,?,1)`,
-    auth.uid(), "Owner", email, "owner", boot.hash, auth.nowIso());
+  dbmod.staff.create({
+    id: auth.uid(), name: "Owner", email, role: "owner",
+    password_hash: boot.hash, created_at: auth.nowIso(), must_change_password: 1,
+  });
   console.log("\n──────────── SALES PORTAL FIRST RUN ────────────");
   console.log(`  owner: ${email}`);
   console.log(`  credential source: ${boot.source}`);
@@ -166,7 +171,7 @@ if (require.main === module) {
     // Loud, because the failure is silent otherwise: everything works, and the
     // second factors sit in the database in plain text.
     if (!totp.hasKey())
-      console.log("⚠ SALES_MFA_KEY unset — TOTP secrets stored UNENCRYPTED. Set it before real use.");
+      console.log("⚠ IDENTITY_MFA_KEY unset — TOTP secrets stored UNENCRYPTED. Set it before real use.");
   });
 }
 

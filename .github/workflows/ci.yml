@@ -70,6 +70,23 @@ jobs:
       - name: Every persisted field is classified (D08) + residency (D11)
         run: node scripts/ops/check-classification.js --ci
 
+  # B02/B04 — the shared identity spine. It has its own job because it is the one
+  # place a bug reaches EVERY staff portal at once: the TOTP implementation, the
+  # QR encoder staff scan to enrol, the secret encryption and the shared account
+  # store all live there. The three service jobs below exercise it through HTTP;
+  # this one names the failure directly.
+  shared-identity:
+    needs: changes
+    if: needs.changes.outputs.portal == 'true' || needs.changes.outputs.hr == 'true' || needs.changes.outputs.sales == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      # Zero dependencies — node:crypto and nothing else, QR encoder included.
+      - name: Tests (25 checks — QR matrix, TOTP vectors, replay, recovery codes, at-rest encryption, shared store)
+        run: node shared/identity/test/run.js
+
   grower-portal:
     needs: changes
     if: needs.changes.outputs.portal == 'true'
@@ -109,8 +126,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: '22' }
-      - run: npm install --omit=dev
+        with: { node-version: '22', cache: npm, cache-dependency-path: hr-portal/package-lock.json }
+      # `npm ci`, not `npm install`: the lockfile is authoritative, and a drift
+      # between it and package.json should fail the build rather than be
+      # silently resolved to whatever the registry serves today. This service
+      # had NO lockfile until B16 — and node_modules/express was a symlink into
+      # the grower portal's tree, so nothing here was reproducible.
+      - run: npm ci --omit=dev
         working-directory: hr-portal
       - name: Tests (63 checks — MFA, RBAC, PII refusal, audit chain, sessions)
         run: npm test

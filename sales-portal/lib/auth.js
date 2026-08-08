@@ -18,7 +18,7 @@
 //   • destructive money operations demand a FRESH factor (step-up, B06) —
 //     see requireStepUp.
 const crypto = require("node:crypto");
-const { get, run, all } = require("./db");
+const { get, run, all, staff: staffStore } = require("./db");
 const { hashPassword, verifyPassword, newToken } = require("../../shared/identity/password");
 const sessionPolicy = require("../../shared/identity/session");
 
@@ -133,7 +133,9 @@ const bearer = (req) => {
 function resolve(req) {
   const token = bearer(req);
   const session = getSession(token);
-  const staff = session ? get("SELECT * FROM staff WHERE id = ?", session.staff_id) : null;
+  // B04 — the staff row now comes from the SHARED identity store, not this
+  // service's SQLite. Sessions stay local, so an HR sign-in mints nothing here.
+  const staff = session ? staffStore.byId(session.staff_id) : null;
   return { token, session, staff };
 }
 

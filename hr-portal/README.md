@@ -5,8 +5,8 @@ attendance, assets and joiner/leaver workflows, with MFA, RBAC and a
 tamper-evident audit trail built in from the first commit rather than added later.
 
 ```bash
-npm install          # or: ln -s ../portal/node_modules/express node_modules/express
-HR_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
+npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
+IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
 npm test             # 63 checks
 ```
 
@@ -97,7 +97,9 @@ with a `501` naming its blockers rather than 404-ing:
   `shared/identity/`, which the sales portal now shares — one implementation, so
   a fix lands everywhere instead of drifting across three copies. `lib/totp.js`
   is now only the binding that supplies this service's key: it reads
-  `HR_MFA_KEY`, never the grower portal's `MFA_KEY`, so a tier-T2 compromise
+  `IDENTITY_MFA_KEY`, which since B04 is SHARED with the grower and sales portals
+  so one person enrols ONE authenticator entry. That gave up the per-service key
+  separation — SECURITY_ARCHITECTURE §3.6 states the trade. A tier-T2 compromise
   cannot decrypt tier-T4 second factors. `lib/auth.js` and `lib/ratelimit.js`
   are still copies.
   Because the image needs code from outside this directory, it builds from the

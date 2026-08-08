@@ -5,7 +5,8 @@
 # (trust proxy).
 #
 # ── Secrets this service NEEDS at runtime (set them, do not bake them in) ──
-#   HR_MFA_KEY        AES key for TOTP secrets at rest. Without it, second-factor
+#   IDENTITY_MFA_KEY  AES key for TOTP secrets at rest (shared across portals since
+#                     B04 — one authenticator entry per person). Without it, second-factor
 #                     secrets are stored UNENCRYPTED — the service warns on boot.
 #   HR_ADMIN_EMAIL    First-run admin. Optional.
 #   HR_ADMIN_PASSWORD First-run password. If unset, one is generated and printed

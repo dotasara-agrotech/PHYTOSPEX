@@ -24,9 +24,22 @@
 
       <!-- B02 step 2. The token from step 1 can do nothing but enrol or verify. -->
       <div id="login-step-enrol" hidden>
-        <p class="small">Staff accounts require an authenticator app. Scan or type this key:</p>
-        <p class="small"><code id="login-secret"></code></p>
-        <p class="muted small" id="login-otpauth"></p>
+        <p class="small">Staff accounts require an authenticator app. This is a one-time setup.</p>
+        <ol class="small enrol-steps">
+          <li>Install an authenticator app — Google Authenticator, Microsoft Authenticator
+            or Aegis all work.</li>
+          <li>Scan this QR code with it.</li>
+          <li>Enter the 6-digit code the app shows.</li>
+        </ol>
+        <!-- Rendered by the server from shared/identity/qr.js. The secret is never
+             sent to an external QR service — that would publish a working second
+             factor in a third party's URL logs. -->
+        <div class="qr" id="login-qr"></div>
+        <details class="small">
+          <summary>Can't scan the code?</summary>
+          <p class="muted">Enter this key in your authenticator app by hand:</p>
+          <p><code id="login-secret"></code></p>
+        </details>
         <label>Code from the app<input id="login-enrol-code" type="text" inputmode="numeric"
           autocomplete="one-time-code" maxlength="6" /></label>
       </div>

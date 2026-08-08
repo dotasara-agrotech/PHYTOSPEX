@@ -19,7 +19,7 @@ process.env.HR_ADMIN_PASSWORD = "admin-password-1234";
 // The seeded password is ISSUED, so B01 forces a change at first sign-in. Every
 // login after that point uses the chosen one.
 const ADMIN_PASSWORD = "admin-chosen-password-4567";
-process.env.HR_MFA_KEY = require("crypto").randomBytes(32).toString("hex");
+process.env.IDENTITY_MFA_KEY = require("crypto").randomBytes(32).toString("hex");
 
 const { app, seedAdmin } = require("../server.js");
 const db = require("../lib/db");

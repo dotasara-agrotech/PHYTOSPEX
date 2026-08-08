@@ -170,11 +170,9 @@ function register(app, audit) {
     db.updateAccount(req.actor.id, { totpPending: totp.encryptSecret(secret) });
     audit.record(req, { action: "auth.totp_enrol_started", subjectType: "account", subjectId: req.actor.id });
 
-    res.json({
-      secret: totp.formatSecret(secret),
-      otpauth: totp.otpauthUri(secret, { account: req.actor.email }),
-      message: "Scan this in your authenticator app, then confirm with a code.",
-    });
+    // Includes a locally-rendered QR code: the secret never leaves this process
+    // for a third-party QR service, and nobody has to retype 32 characters.
+    res.json(totp.enrolmentPayload(secret, { account: req.actor.email, issuer: "Dotasara HR" }));
   });
 
   // Confirm enrolment with a live code; issues recovery codes ONCE.

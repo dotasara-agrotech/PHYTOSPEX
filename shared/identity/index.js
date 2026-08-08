@@ -19,8 +19,9 @@
 // portals are not left single-factor while it is built.
 
 const totp = require("./totp");
+const qr = require("./qr");
 const password = require("./password");
 const session = require("./session");
 const { createSecretBox } = require("./secretbox");
 
-module.exports = { totp, password, session, createSecretBox };
+module.exports = { totp, qr, password, session, createSecretBox };
