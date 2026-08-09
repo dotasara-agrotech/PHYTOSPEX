@@ -1,18 +1,19 @@
 # Dotasara Agrotech sales & commerce portal — container image for Cloud Run.
 #
-# NODE 22 IS REQUIRED, not a preference: this service uses `node:sqlite`, which
-# landed in 22.5. On Node 20 it fails at require time.
-#
-# There is no `npm ci` step because the portal has zero dependencies by design
-# (node:http + node:sqlite). If a dependency ever appears, CI fails the build —
-# see the zero-dependency gate in .github/workflows/ci.yml.
+# `pg` is the ONE dependency (D01). The portal was deliberately built with
+# nothing from npm so there was no supply chain in its auth or invoicing path;
+# reaching Postgres needs a driver, and that exception is enforced narrowly —
+# CI fails on any dependency other than pg. See .github/workflows/ci.yml.
 #
 # ── STORAGE ─────────────────────────────────────────────────────────────────
-# The SQLite file lives on the container filesystem, which on Cloud Run is
-# EPHEMERAL — a new revision or a scale-to-zero loses it. That is unacceptable
-# for books of account. Before this handles a real invoice it needs either a
-# mounted volume or, properly, Cloud SQL (phase D01/C06). Run with
-# `--max-instances=1` regardless: SQLite is a single writer.
+# The ledger is Cloud SQL Postgres, reached over DB_URL. It used to be a SQLite
+# file on the container filesystem, which on Cloud Run is EPHEMERAL — a new
+# revision lost the books. The obvious fix, a GCS volume, is worse than it
+# looks: gcsfuse provides neither POSIX locking nor partial-page writes, so
+# SQLite there does not fail, it corrupts.
+#
+# /app/data survives for the shared identity JSON store only. Still run with
+# `--max-instances=1`: gapless invoice numbering wants one writer.
 #
 # ── BUILD CONTEXT IS THE REPO ROOT, not this directory ─────────────────────
 #     docker build -f sales-portal/Dockerfile -t phx-sales-portal .
@@ -27,6 +28,12 @@ FROM node:22-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
+
+# Dependencies before source, so a code change does not invalidate the install
+# layer. `npm ci`, not `install`: a lockfile that has drifted from package.json
+# should fail the build rather than resolve to whatever the registry serves now.
+COPY sales-portal/package.json sales-portal/package-lock.json ./
+RUN npm ci --omit=dev
 
 COPY sales-portal/ ./
 # Left root-owned deliberately: the runtime user must not be able to rewrite

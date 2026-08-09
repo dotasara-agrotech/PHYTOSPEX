@@ -11,8 +11,14 @@ const fs = require("node:fs");
 const http = require("node:http");
 const assert = require("node:assert");
 
-const DB = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sales-test-")), "sales.db");
-process.env.DB_FILE = DB;
+// D01 — the ledger is Postgres now, so the suite needs a real server rather than
+// a scratch file. Default points at the throwaway container in the README; CI
+// supplies its own via DB_URL. The identity store is still a JSON file, so it
+// keeps a temp directory of its own.
+const DB = process.env.DB_URL
+  || "postgres://postgres:testpw@127.0.0.1:55432/sales_test";
+process.env.DB_URL = DB;
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "sales-test-"));
 process.env.SALES_OWNER_EMAIL = "owner@test.local";
 process.env.SALES_OWNER_PASSWORD = "owner-password-1234";
 // The seeded password is ISSUED, so B01 forces a change at first sign-in.
@@ -132,6 +138,10 @@ function makeStaff(email, role, password = "staff-password-1234") {
 }
 
 (async () => {
+  // A file database was fresh by construction; a server is not. Dropping the
+  // schema first is what makes this suite repeatable against the same database.
+  await dbmod.pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+  await dbmod.ensureSchema();
   seedOwner();
   const server = http.createServer(handler).listen(0);
   await new Promise((r) => server.once("listening", r));
@@ -418,7 +428,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
       sessionPolicy.hashToken(mfaTok))).n > 0, "but the hash must find it");
     // The old plaintext-keyed table must be gone, not merely unused.
     assert.strictEqual(
-      (await dbmod.get("SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name='staff_token'")).n, 0,
+      Number((await dbmod.get("SELECT COUNT(*) n FROM information_schema.tables WHERE table_name='staff_token'")).n), 0,
       "the plaintext-token table must be dropped");
   });
 
@@ -962,6 +972,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(56)}`);
   console.log(failures.length ? `${pass}/${total} passed — FAILED:\n  - ${failures.join("\n  - ")}` : `ALL ${total} CHECKS PASSED`);
-  fs.rmSync(path.dirname(DB), { recursive: true, force: true });
+  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
+  await dbmod.close();
   process.exit(failures.length ? 1 : 0);
 })();

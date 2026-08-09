@@ -13,7 +13,7 @@ const crypto = require("node:crypto");
 const { createRouter, createServerHandler, json, fail } = require("./lib/http");
 const dbmod = require("./lib/db");
 const { seedSuperadmin } = require("../shared/identity/bootstrap");
-const { get, run, getSetting, setSetting, FILE } = dbmod;
+const { get, run, getSetting, setSetting, DB_LABEL } = dbmod;
 const auth = require("./lib/auth");
 const { loadBootstrapPassword } = require("../shared/identity/password");
 const totp = require("./lib/totp");
@@ -108,7 +108,7 @@ router.get("/api/v1/health", async (req, res) =>
   json(res, 200, {
     ok: true,
     service: "sales-portal",
-    db: path.basename(FILE),
+    db: DB_LABEL,
     companyConfigured: !!await getSetting("company", null),
     nextInvoice: await peek("invoice"),
   }));
@@ -154,7 +154,7 @@ const PORT = Number(process.env.PORT || 4300);
 if (require.main === module) {
   seedOwner();
   http.createServer(handler).listen(PORT, async () => {
-    console.log(`Sales portal on http://localhost:${PORT}  (db: ${FILE})`);
+    console.log(`Sales portal on http://localhost:${PORT}  (db: ${DB_LABEL})`);
     if (!await getSetting("company", null))
       console.log("⚠ Company GSTIN not configured — invoicing is blocked until PUT /api/v1/company.");
     // Loud, because the failure is silent otherwise: everything works, and the

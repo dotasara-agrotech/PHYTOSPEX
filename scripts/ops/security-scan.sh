@@ -78,9 +78,15 @@ done
 # The sales portal handles money and was deliberately built with nothing from
 # npm, so there is no supply chain in its auth or invoicing path. That is only
 # true while it stays true.
-step "Sales portal must stay dependency-free"
-sdeps=$(node -pe "Object.keys(require('./sales-portal/package.json').dependencies||{}).length")
-if [ "$sdeps" = "0" ]; then ok "0 dependencies"; else bad "sales-portal gained $sdeps dependency(ies) — that was a design commitment"; fi
+# D01 — this was "must stay dependency-free". That commitment bought something
+# real: no npm supply chain anywhere near the code that authenticates staff and
+# issues tax invoices. Postgres cannot be reached without a driver, so the rule
+# narrows to exactly one allowed package instead of being deleted — the check
+# still fails on the SECOND dependency, which is the one that would arrive
+# without anybody deciding anything.
+step "Sales portal dependencies: pg and nothing else"
+sextra=$(node -pe "Object.keys(require('./sales-portal/package.json').dependencies||{}).filter(d=>d!=='pg').join(',')")
+if [ -z "$sextra" ]; then ok "pg only"; else bad "sales-portal gained non-pg dependency(ies): $sextra"; fi
 
 # ── 6. reproducible installs ─────────────────────────────────────────────────
 # Without a lockfile, `npm install` resolves to whatever the registry serves

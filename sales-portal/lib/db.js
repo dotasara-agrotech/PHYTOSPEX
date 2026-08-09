@@ -1,22 +1,91 @@
-// Data layer for the sales portal — a REAL relational DB with transactions
-// (needed for money + gapless invoice numbers), using Node's built-in
-// `node:sqlite` (zero install, no native build). Access goes through the thin
-// helpers here so the schema/queries stay portable to Postgres in production
-// (swap DatabaseSync for a pg pool + `$1` placeholders; the SQL is standard).
+// Data layer for the sales portal — Postgres, via a pool.
 //
-// Money is stored as INTEGER paise everywhere (never floats). Booleans as 0/1.
-// JSON blobs as TEXT. Location is configurable so tests use a scratch file.
+// D01. This was `node:sqlite`, which was right for one machine and wrong for
+// Cloud Run: the only durable volume there is a GCS bucket over gcsfuse, and
+// SQLite needs POSIX advisory locking and partial-page writes, neither of which
+// gcsfuse provides. Pointing SQLite at a bucket does not fail loudly — it
+// corrupts. For the ledger that issues legal invoices, that is not a trade.
+//
+// Money is stored as BIGINT paise everywhere (never floats). Booleans as 0/1,
+// as they were, so no route code had to learn a new shape. JSON blobs as TEXT.
+//
+// Phase 1 made every call site async while the storage was unchanged, so this
+// file is nearly the whole diff of the move.
 
-const { DatabaseSync } = require("node:sqlite");
+const { Pool, types: pgTypes } = require("pg");
+const { AsyncLocalStorage } = require("node:async_hooks");
 const path = require("path");
-const fs = require("fs");
 
+// BIGINT (int8) and NUMERIC arrive from pg as STRINGS, because either can hold
+// values a JS number cannot represent exactly. Ours cannot: money is BIGINT
+// paise so a total can exceed the ~₹21,474,836 an INTEGER stops at, and 2^53
+// paise is about ₹90 trillion — far beyond anything this company will invoice.
+//
+// Leaving them as strings is the more dangerous option, not the safer one. The
+// routes do arithmetic on these columns, so `a + b` silently becomes string
+// concatenation and a total comes out as "1000018000". The suite caught it as
+// `'0' !== 0`; in production it would have been a wrong number on a tax invoice.
+const asNumber = (v) => (v === null ? null : Number(v));
+pgTypes.setTypeParser(20, asNumber);     // int8   — *_paise, COUNT(*)
+pgTypes.setTypeParser(1700, asNumber);   // numeric — gst_rate_pct, qty
+
+// The identity store is still a JSON file (shared with the other two portals),
+// so DATA_DIR outlives SQLite even though the ledger no longer lives there.
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
-const FILE = process.env.DB_FILE || path.join(DATA_DIR, "sales.db");
 
-fs.mkdirSync(path.dirname(FILE), { recursive: true });
-const db = new DatabaseSync(FILE);
-db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+const DB_URL = process.env.DB_URL || process.env.DATABASE_URL;
+if (!DB_URL)
+  throw new Error("DB_URL is not set — the sales portal needs a Postgres connection string (D01).");
+
+const pool = new Pool({
+  connectionString: DB_URL,
+  // One writer. maxScale is 1 on Cloud Run and gapless numbering depends on
+  // serialised writes; a big pool would buy nothing and hide contention.
+  max: Number(process.env.DB_POOL_MAX || 4),
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+});
+
+// A transaction must run every one of its statements on the SAME connection.
+// With a pool that is not automatic: BEGIN on one client and an INSERT on
+// another silently lands outside the transaction, so a rollback leaves the
+// insert behind. Holding the client in async context means the existing
+// helpers pick it up without a single route having to pass it around.
+const txClient = new AsyncLocalStorage();
+const conn = () => txClient.getStore() || pool;
+
+/**
+ * `?` → `$1, $2, …`.
+ *
+ * Every query in this service was written with SQLite placeholders. Rewriting
+ * them by hand across ~100 statements would have been a worse risk than doing
+ * it in one place that skips quoted text — a `?` inside a string literal is
+ * data, not a parameter.
+ */
+function toPg(sql) {
+  let out = "";
+  let n = 0;
+  let quote = null;
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i];
+    if (quote) {
+      out += c;
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; out += c; continue; }
+    out += c === "?" ? `$${++n}` : c;
+  }
+  return out;
+}
+
+const query = (sql, params) => conn().query(toPg(sql), params);
+
+/** Host and database only — a connection string carries a password. */
+const DB_LABEL = (() => {
+  try { const u = new URL(DB_URL); return `${u.host}${u.pathname}`; }
+  catch { return "postgres"; }
+})();
 
 // --- schema (idempotent) ---
 const SCHEMA = `
@@ -42,7 +111,7 @@ CREATE TABLE IF NOT EXISTS staff_session (
 );
 CREATE TABLE IF NOT EXISTS product (
   id TEXT PRIMARY KEY, sku TEXT UNIQUE, name TEXT, kind TEXT,
-  hw_rev TEXT, hsn_sac TEXT, gst_rate_pct REAL, price_paise INTEGER,
+  hw_rev TEXT, hsn_sac TEXT, gst_rate_pct NUMERIC(5,2), price_paise BIGINT,
   warranty_months INTEGER, active INTEGER DEFAULT 1, created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS customer (
@@ -64,19 +133,19 @@ CREATE TABLE IF NOT EXISTS invoice (
   id TEXT PRIMARY KEY, number TEXT UNIQUE, fy TEXT, type TEXT, date TEXT,
   customer_id TEXT, place_of_supply_state TEXT, intra_state INTEGER,
   seller_json TEXT, buyer_json TEXT,
-  taxable_paise INTEGER, cgst_paise INTEGER, sgst_paise INTEGER, igst_paise INTEGER,
-  round_off_paise INTEGER, total_paise INTEGER, amount_words TEXT,
+  taxable_paise BIGINT, cgst_paise BIGINT, sgst_paise BIGINT, igst_paise BIGINT,
+  round_off_paise BIGINT, total_paise BIGINT, amount_words TEXT,
   status TEXT DEFAULT 'unpaid', reverse_charge INTEGER DEFAULT 0,
   notes TEXT, orig_invoice_id TEXT, created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS invoice_line (
   id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, description TEXT,
-  hsn_sac TEXT, qty REAL, unit_price_paise INTEGER, discount_paise INTEGER,
-  taxable_paise INTEGER, gst_rate_pct REAL,
-  cgst_paise INTEGER, sgst_paise INTEGER, igst_paise INTEGER, serial_ids_json TEXT
+  hsn_sac TEXT, qty NUMERIC(14,3), unit_price_paise BIGINT, discount_paise BIGINT,
+  taxable_paise BIGINT, gst_rate_pct NUMERIC(5,2),
+  cgst_paise BIGINT, sgst_paise BIGINT, igst_paise BIGINT, serial_ids_json TEXT
 );
 CREATE TABLE IF NOT EXISTS payment (
-  id TEXT PRIMARY KEY, invoice_id TEXT, date TEXT, amount_paise INTEGER,
+  id TEXT PRIMARY KEY, invoice_id TEXT, date TEXT, amount_paise BIGINT,
   mode TEXT, ref_no TEXT, notes TEXT, created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS audit (
@@ -88,17 +157,19 @@ CREATE INDEX IF NOT EXISTS idx_invoice_customer ON invoice(customer_id);
 CREATE INDEX IF NOT EXISTS idx_line_invoice ON invoice_line(invoice_id);
 CREATE INDEX IF NOT EXISTS idx_payment_invoice ON payment(invoice_id);
 `;
-db.exec(SCHEMA);
+
 
 // --- migrations ---
 // `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists, so
 // a database created before a column was added would silently lack it and the
 // service would fail at runtime rather than at boot. Adding columns explicitly
 // and idempotently is what makes an existing data/sales.db survive an upgrade.
-function addColumns(table, columns) {
-  const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+// Postgres has `ADD COLUMN IF NOT EXISTS`, so the read-then-decide dance that
+// PRAGMA table_info forced is gone — and with it the race between the check and
+// the ALTER when two instances boot together.
+async function addColumns(table, columns) {
   for (const [name, decl] of Object.entries(columns))
-    if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${decl}`);
+    await pool.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${name} ${decl}`);
 }
 
 // B02 — second factor. Secrets are stored encrypted (see lib/totp.js); the
@@ -110,7 +181,7 @@ function addColumns(table, columns) {
 // because a stale table full of password hashes and TOTP secrets that nothing
 // reads is still a set of working credentials sitting in a backup.
 
-db.exec("DROP TABLE IF EXISTS staff_token");
+
 
 // --- helpers ---
 //
@@ -128,17 +199,51 @@ db.exec("DROP TABLE IF EXISTS staff_token");
 // file and nothing else. Doing both at once would have meant a rewrite whose
 // only proof of correctness was a test run against a database that had also
 // just changed.
-const run = async (sql, ...p) => db.prepare(sql).run(...p);
-const get = async (sql, ...p) => db.prepare(sql).get(...p);
-const all = async (sql, ...p) => db.prepare(sql).all(...p);
+// The schema is applied on first use rather than at require() time, because
+// creating it is now I/O and require() cannot await. Memoising the promise means
+// concurrent first requests share one attempt instead of racing each other.
+let schemaReady = null;
+const ensureSchema = () => (schemaReady ||= (async () => {
+  await pool.query(SCHEMA);
+  // A stale table of password hashes and TOTP secrets that nothing reads is
+  // still a set of working credentials sitting in every backup (B04).
+  await pool.query("DROP TABLE IF EXISTS staff_token");
+})());
 
-// Serialized transaction (SQLite serializes writers → gapless numbering is safe).
-// `fn` is awaited: under Postgres it will be doing real I/O, and a transaction
-// that commits before its body finishes is how you get a half-written invoice.
+// `changes` is kept as the name because ~2 call sites read it and the shape is
+// the one the routes already understand; pg calls the same number `rowCount`.
+const run = async (sql, ...p) => {
+  await ensureSchema();
+  const r = await query(sql, p);
+  return { changes: r.rowCount };
+};
+const get = async (sql, ...p) => { await ensureSchema(); return (await query(sql, p)).rows[0]; };
+const all = async (sql, ...p) => { await ensureSchema(); return (await query(sql, p)).rows; };
+
+/**
+ * A transaction, pinned to ONE pooled connection.
+ *
+ * Under SQLite this was `BEGIN IMMEDIATE` on the single handle. A pool has no
+ * single handle: BEGIN on one client and an INSERT on another puts the insert
+ * outside the transaction, so ROLLBACK leaves it behind — a half-issued invoice
+ * with a burned number, which is precisely what the gapless-numbering tests
+ * exist to catch. The client is held in async context so the helpers above find
+ * it without any route having to thread it through.
+ */
 async function tx(fn) {
-  db.exec("BEGIN IMMEDIATE");
-  try { const r = await fn(); db.exec("COMMIT"); return r; }
-  catch (e) { db.exec("ROLLBACK"); throw e; }
+  await ensureSchema();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const r = await txClient.run(client, fn);
+    await client.query("COMMIT");
+    return r;
+  } catch (e) {
+    try { await client.query("ROLLBACK"); } catch { /* connection already gone */ }
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 // --- settings (typed JSON key/value) ---
@@ -167,8 +272,11 @@ async function setSetting(key, value) {
 // through every route.
 const { createIdentityStore } = require("../../shared/identity/store");
 
+// Identity did NOT move to Postgres — it is a JSON file shared with the grower
+// and HR portals, so it hangs off DATA_DIR rather than off the ledger's old
+// file path. This is the one place where losing `FILE` mattered.
 const IDENTITY_FILE = process.env.IDENTITY_STORE_FILE
-  || path.join(process.env.IDENTITY_DATA_DIR || path.dirname(FILE), "identity.json");
+  || path.join(process.env.IDENTITY_DATA_DIR || DATA_DIR, "identity.json");
 
 const identity = createIdentityStore({ file: IDENTITY_FILE, service: "sales" });
 
@@ -235,4 +343,13 @@ const staff = {
   remove: (id) => identity.remove(id),
 };
 
-module.exports = { db, run, get, all, tx, getSetting, setSetting, FILE, staff, IDENTITY_FILE };
+// `db` and `FILE` are gone: there is no handle to hand out and no file to name.
+// DB_LABEL is host+database only, so the health endpoint can say where it is
+// pointed without printing the password in the connection string. `close` exists
+// so tests (and a clean shutdown) can drain the pool instead of hanging on it.
+const close = () => pool.end();
+
+module.exports = {
+  run, get, all, tx, getSetting, setSetting, staff,
+  DB_LABEL, IDENTITY_FILE, close, pool, ensureSchema,
+};

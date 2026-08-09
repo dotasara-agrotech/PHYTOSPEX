@@ -115,19 +115,42 @@ jobs:
     needs: changes
     if: needs.changes.outputs.sales == 'true'
     runs-on: ubuntu-latest
+    # The ledger is Postgres now, so the suite needs a real server. A service
+    # container is the closest CI gets to the production engine; testing against
+    # a different database than the one that issues invoices would prove little.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: testpw
+          POSTGRES_DB: sales_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: '22' }
-      # Zero dependencies by design — nothing to install.
+        with: { node-version: '22', cache: npm, cache-dependency-path: sales-portal/package-lock.json }
+      - run: npm ci --omit=dev
+        working-directory: sales-portal
       - name: Tests (83 checks — GST money, gapless numbering, MFA, step-up, sessions)
         run: npm test
         working-directory: sales-portal
-      - name: Assert it really has no dependencies
+        env:
+          DB_URL: postgres://postgres:testpw@127.0.0.1:5432/sales_test
+      # D01 — the zero-dependency commitment is RETIRED for exactly one package.
+      # It was never a style rule: this service handles money, and keeping npm
+      # out of its auth and invoicing path meant no supply chain to compromise.
+      # Reaching Postgres needs a driver, so the rule narrows rather than
+      # disappears — pg, and nothing else, ever.
+      - name: Dependencies are pg and nothing else
         working-directory: sales-portal
         run: |
-          deps=$(node -pe "Object.keys(require('./package.json').dependencies||{}).length")
-          test "$deps" = "0" || { echo "sales-portal gained $deps dependency(ies) — that was a design commitment"; exit 1; }
+          extra=$(node -pe "Object.keys(require('./package.json').dependencies||{}).filter(d=>d!=='pg').join(',')")
+          test -z "$extra" || { echo "sales-portal gained non-pg dependency(ies): $extra"; exit 1; }
 
   hr-portal:
     needs: changes

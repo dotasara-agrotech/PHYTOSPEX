@@ -4,10 +4,15 @@
   "private": true,
   "description": "Dotasara Agrotech sales & commerce portal — GST invoicing, serial tracking, warranty. Product-agnostic (any device). Zero-dependency Node + node:sqlite.",
   "type": "commonjs",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "seed": "node --disable-warning=ExperimentalWarning seed.js",
     "test": "node --disable-warning=ExperimentalWarning test/run.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.0"
   }
 }

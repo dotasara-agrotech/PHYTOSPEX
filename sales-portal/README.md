@@ -23,8 +23,20 @@ The container image builds from the **repo root**, because the service shares
 docker build -f sales-portal/Dockerfile -t phx-sales-portal .
 ```
 
-**Zero dependencies.** `node:http` + `node:sqlite`, nothing from npm. `npm install`
-installs nothing, there is no build step, and the UI is vanilla JS under a strict CSP.
+**One dependency.** `node:http` + `pg`, and nothing else — CI fails on a second
+one. There is no build step and the UI is vanilla JS under a strict CSP. The
+service was deliberately built with nothing from npm so there was no supply
+chain in its auth or invoicing path; `D01` retired that for the Postgres driver
+alone, because there is no way to reach Cloud SQL without one.
+
+Needs `DB_URL`. For local work:
+
+```
+docker run -d --name phx-sales-testdb -e POSTGRES_PASSWORD=testpw \
+  -e POSTGRES_DB=sales_test -p 55432:5432 postgres:16-alpine
+```
+
+The suite defaults to that container; CI supplies its own via `DB_URL`.
 
 ## What is built
 
@@ -116,8 +128,13 @@ The portal refuses rather than doing the wrong thing quietly:
   revoke-others. Tokens are stored as SHA-256, never raw.
 - **Credit notes (`I10`) are missing**, so a *paid* invoice cannot yet be
   corrected in-system. Void only works while unpaid.
-- **SQLite, single writer.** Correct for one machine; `D01` moves it to Postgres.
-  The SQL is standard and the helpers are thin, so the swap is a driver change.
+- **Postgres, single writer** (`D01`, done). Run with `--max-instances=1`:
+  gapless numbering wants one writer, and `tx()` pins a transaction to one
+  pooled connection so a rollback cannot strand a burned invoice number.
+  This README used to claim the swap from SQLite was "a driver change". The SQL
+  was indeed portable — but `node:sqlite` is SYNCHRONOUS and pg is not, so the
+  actual cost was making ~113 call sites async. That is worth knowing before
+  anyone repeats the estimate for another service.
 - **No e-invoice IRN/QR (`I16`)** — required only above the turnover threshold.
 - **PDF uses base-14 Helvetica**, which is WinAnsi: `₹` is transliterated to
   "Rs." and non-Latin scripts are stripped. A Devanagari invoice needs an
