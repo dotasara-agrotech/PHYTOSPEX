@@ -60,6 +60,11 @@ async function register(router) {
       meta: {
         number: inv.number, challan: result.challanNo, units: serials.length,
         carrier: clean(b.carrier) || null, awb: clean(b.awb) || null,
+        // Recorded because the delivery challan is reconstructed from this
+        // entry (see routes/documents.js) and "where did it go" is the one
+        // thing a challan must state. It was previously written only onto
+        // serial_unit.location, so every reprinted challan said "—".
+        destination: clean(b.destination) || null,
         ewayBillNo: clean(b.ewayBillNo) || null,
         ewayAcknowledgedWithout: needsEway && !clean(b.ewayBillNo) ? true : undefined,
       },

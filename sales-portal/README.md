@@ -54,7 +54,8 @@ The suite defaults to that container; CI supplies its own via `DB_URL`.
 | **I06** | Bulk serial import (all-or-nothing) |
 | **I08** ★★ | **GST tax invoice with gapless per-FY numbering** |
 | **I09** | Invoice PDF |
-| **I11** | Payments, receivables aging |
+| **I09b** | Commercial document set — challan, packing/parts list, warranty certificate, receipt, statement |
+| **I11** | Payments, receivables aging, numbered receipts |
 | **I12** | Dispatch, delivery, warranty lookup |
 | **I14** | GST summary (partial — a CA hand-off, not a filed return) |
 
@@ -93,6 +94,43 @@ issuing. Only `owner` can void, and only an unpaid invoice.
 | `sales` | customers, quotes, read invoices — **cannot issue or collect** |
 | `store` | serial inventory, imports, dispatch |
 | `viewer` | read-only |
+
+## Commercial documents (I09b)
+
+`GET /api/v1/documents` lists what can be printed and, as usual, what cannot.
+
+| Document | Endpoint |
+|---|---|
+| Tax invoice | `GET /api/v1/invoices/:id/pdf` |
+| Delivery challan | `GET /api/v1/invoices/:id/challan.pdf` |
+| Packing / parts list | `GET /api/v1/invoices/:id/packing-list.pdf` |
+| Warranty certificate (invoice) | `GET /api/v1/invoices/:id/warranty.pdf` |
+| Warranty certificate (one unit) | `GET /api/v1/warranty/:serial/pdf` |
+| Payment receipt | `GET /api/v1/payments/:id/receipt.pdf` |
+| Statement of account | `GET /api/v1/customers/:id/statement.pdf` |
+
+**Generating a document is a read.** Nothing here writes to the ledger, allocates
+a number or moves a status — the challan number was allocated when the goods were
+dispatched (`I12`), the receipt number when the money was recorded (`I11`), and
+these routes only reprint them. A `GET` that mutates is a `GET` somebody calls
+twice. The test suite asserts that printing burns no sequence value.
+
+Consequences worth knowing:
+
+- **The challan number is recovered from the audit trail.** `routes/dispatch.js`
+  allocates it inside the dispatch transaction and records it in the audit meta;
+  no column holds it. An invoice that was never dispatched prints a challan
+  marked `PRE-DISPATCH` with no number invented for it.
+- **A receipt shows the balance as at *that* payment**, not as at today, so
+  reprinting the first of two instalments still shows what remained. Payments
+  recorded before receipt numbering existed print as unnumbered and say so.
+- **A warranty certificate for a unit that was never sold** comes back stamped
+  `SPECIMEN` rather than refused — the support desk sometimes needs to show a
+  customer what the cover would have been.
+- **Void invoices refuse** their challan and warranty certificate. The invoice
+  PDF itself stays printable, because the void copy *is* the record.
+- **Warranty terms are overridable** per deployment via the `warrantyTerms`
+  setting; the default set is in `lib/salesDocs.js`.
 
 ## Deliberate refusals
 
@@ -143,9 +181,19 @@ The portal refuses rather than doing the wrong thing quietly:
 ## Layout
 
 ```
-lib/    db.js  money.js  numbering.js  auth.js  rbac.js  audit.js  http.js  pdf.js
+lib/    db.js  money.js  numbering.js  auth.js  rbac.js  audit.js  http.js
+        pdf.js                               ← re-exports shared/pdf
+        salesDocs.js                         ← I09b renderers
 routes/ staff.js  catalog.js  customers.js  serials.js
         invoices.js  invoicePdf.js  payments.js  dispatch.js
+        documents.js                         ← I09b endpoints
 public/ index.html  app.js  style.css        ← vanilla, CSP-safe
-test/   run.js                               ← 83 checks
+test/   run.js                               ← 97 checks
 ```
+
+The PDF engine lives in `shared/pdf/` — a multi-page writer plus a document
+layout toolkit (letterhead, flowing paragraphs, tables that repeat their header
+across a page break, signature panels, page footers). It is shared with the HR
+portal, so an offer letter and a warranty certificate come out of one press.
+`lib/pdf.js` stays as this portal's import point; the drawing vocabulary
+`routes/invoicePdf.js` uses is unchanged.

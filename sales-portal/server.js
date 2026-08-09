@@ -32,6 +32,10 @@ require("./routes/invoices").register(router);
 require("./routes/invoicePdf").register(router);
 require("./routes/payments").register(router);
 require("./routes/dispatch").register(router);
+// I09b — challan, packing list, warranty certificate, receipt, statement.
+// Registered AFTER dispatch so /api/v1/warranty/:serial keeps its own handler
+// and only the /pdf variant lands here.
+require("./routes/documents").register(router);
 
 // --- company settings (the seller identity on every invoice) ---
 router.get("/api/v1/company", auth.requireAuth, async (req, res) =>
@@ -81,13 +85,16 @@ router.get("/api/v1/capabilities", (req, res) =>
       I06: "Bulk serial import (all-or-nothing)",
       I08: "GST tax invoice with gapless per-FY numbering",
       I09: "Invoice PDF",
-      I11: "Payments, receivables aging",
+      "I09b": "Commercial document set — delivery challan, packing/parts list, warranty certificate " +
+        "(per invoice or per unit), numbered payment receipt, statement of account with aging. " +
+        "All are reads: no number is allocated and no status moves when one is printed.",
+      I11: "Payments, receivables aging, numbered receipts",
       I12: "Dispatch, delivery, warranty lookup",
       I14: "GST summary (partial — hand to the CA, not a filed return)",
     },
     blocked: {
-      I07: { name: "Quotes → sales orders", note: "Invoices can be raised directly today." },
-      I10: { name: "Credit notes", needs: ["I08"], note: "Void is available for unpaid invoices only." },
+      I07: { name: "Quotes → sales orders", note: "Invoices can be raised directly today, so there is no quotation to print a proforma from." },
+      I10: { name: "Credit notes", needs: ["I08"], note: "Void is available for unpaid invoices only — and there is therefore no credit-note PDF." },
       I15: { name: "Payment gateway", needs: ["I08", "K06"] },
       I16: { name: "E-invoice IRN/QR", note: "Required above the turnover threshold." },
       I17: { name: "E-way bill", note: "Dispatch REFUSES silent >Rs.50,000 inter-state moves." },

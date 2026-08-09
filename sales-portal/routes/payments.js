@@ -10,6 +10,7 @@ const rbac = require("../lib/rbac");
 const audit = require("../lib/audit");
 const { json, fail } = require("../lib/http");
 const money = require("../lib/money");
+const { nextNumber } = require("../lib/numbering");
 
 const MODES = ["cash", "upi", "neft", "rtgs", "imps", "cheque", "card", "gateway", "adjustment"];
 const clean = (s) => String(s ?? "").trim();
@@ -62,18 +63,24 @@ async function register(router) {
       date: clean(b.date) || new Date().toISOString().slice(0, 10),
       amount_paise: amount, mode, ref_no: clean(b.refNo) || null,
       notes: clean(b.notes) || null, created_at: nowIso(),
+      receipt_no: null,
     };
 
     await tx(async () => {
-      await run(`INSERT INTO payment(id, invoice_id, date, amount_paise, mode, ref_no, notes, created_at)
-           VALUES(?,?,?,?,?,?,?,?)`,
-        p.id, p.invoice_id, p.date, p.amount_paise, p.mode, p.ref_no, p.notes, p.created_at);
+      // The receipt number is allocated in the SAME transaction as the payment,
+      // for the same reason an invoice number is (see lib/numbering.js): a
+      // failed insert must roll the counter back rather than burn a number on a
+      // receipt nobody ever received.
+      p.receipt_no = (await nextNumber("receipt", new Date(p.date))).number;
+      await run(`INSERT INTO payment(id, invoice_id, date, amount_paise, mode, ref_no, notes, created_at, receipt_no)
+           VALUES(?,?,?,?,?,?,?,?,?)`,
+        p.id, p.invoice_id, p.date, p.amount_paise, p.mode, p.ref_no, p.notes, p.created_at, p.receipt_no);
       await run("UPDATE invoice SET status = ? WHERE id = ?", statusFor(inv, already + amount), inv.id);
     });
 
     await audit.record(req, {
       action: "payment.recorded", subjectType: "invoice", subjectId: inv.id,
-      meta: { number: inv.number, amountPaise: amount, mode, refNo: p.ref_no },
+      meta: { number: inv.number, amountPaise: amount, mode, refNo: p.ref_no, receiptNo: p.receipt_no },
     });
 
     const nowPaid = already + amount;

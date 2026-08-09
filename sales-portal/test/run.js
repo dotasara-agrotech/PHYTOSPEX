@@ -929,6 +929,181 @@ function makeStaff(email, role, password = "staff-password-1234") {
     }
   });
 
+  // ───────────────────────────────────── commercial documents (I09b)
+  //
+  // These are READ-ONLY document generators. The properties worth asserting are
+  // not "a PDF came back" but: the challan reprints the number that dispatch
+  // actually allocated, a document for a cancelled sale is refused, a warranty
+  // certificate for an unsold unit is visibly a specimen, and a receipt shows
+  // the balance AS AT that payment rather than as at today.
+  section("Commercial documents (I09b)");
+
+  const asPdf = async (url, token) => {
+    const r = await call("GET", url, { token, raw: true });
+    return { ...r, text: r.buf ? r.buf.toString("latin1") : "" };
+  };
+
+  await check("the document index declares what can be printed and what cannot", async () => {
+    const r = await call("GET", "/api/v1/documents", { token: owner });
+    assert.strictEqual(r.status, 200);
+    const keys = r.body.documents.map((d) => d.key);
+    for (const k of ["challan", "packing_list", "warranty_invoice", "receipt", "statement"])
+      assert.ok(keys.includes(k), `document index missing ${k}`);
+    // The blocked list is the honest half and must not quietly disappear.
+    const blocked = r.body.blocked.map((b) => b.key);
+    assert.ok(blocked.includes("credit_note") && blocked.includes("eway_bill"),
+      "credit notes and e-way bills are not built and must be declared");
+  });
+
+  await check("the delivery challan reprints the number dispatch allocated", async () => {
+    // inv1 was dispatched above; the number lives only in the audit meta, and
+    // recovering it is the whole design of routes/documents.js.
+    const trail = await call("GET", "/api/v1/audit?limit=200", { token: owner });
+    const row = trail.body.entries.find(
+      (e) => e.action === "invoice.dispatched" && e.subject_id === inv1.id);
+    assert.ok(row, "the dispatch must have been audited");
+    const challanNo = JSON.parse(row.meta_json).challan;
+    assert.ok(/^DC\//.test(challanNo), `unexpected challan number: ${challanNo}`);
+
+    const r = await asPdf(`/api/v1/invoices/${inv1.id}/challan.pdf`, owner);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.headers.get("content-type"), "application/pdf");
+    assert.ok(r.text.startsWith("%PDF-1.4"), "must be a PDF");
+    assert.ok(r.text.includes(challanNo), `challan PDF missing the number ${challanNo}`);
+    assert.ok(r.text.includes("DELIVERY CHALLAN") && r.text.includes("BlueDart"),
+      "challan must name itself and the carrier it was dispatched with");
+    // Regression: `destination` was written only onto serial_unit.location and
+    // never into the audit meta the challan is rebuilt from, so every reprinted
+    // challan said "—" for where the goods actually went.
+    assert.ok(r.text.includes("Hamirpur"), "the challan must state the destination");
+  });
+
+  await check("a challan for an invoice never dispatched is marked PRE-DISPATCH", async () => {
+    const fresh = await call("POST", "/api/v1/invoices", {
+      token: owner,
+      body: { customerId: sameState.id, lines: [{ productId: product.id, qty: 1 }] },
+    });
+    assert.strictEqual(fresh.status, 201, JSON.stringify(fresh.body));
+    const r = await asPdf(`/api/v1/invoices/${fresh.body.invoice.id}/challan.pdf`, owner);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.text.includes("PRE-DISPATCH"), "an undispatched challan must say so on its face");
+    assert.ok(r.text.includes("not yet allocated"), "and must not invent a challan number");
+  });
+
+  await check("the packing list itemises every serial on the invoice", async () => {
+    const r = await asPdf(`/api/v1/invoices/${inv1.id}/packing-list.pdf`, owner);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.text.includes("PACKING LIST"));
+    for (const sn of ["PHY-0001", "PHY-0002"])
+      assert.ok(r.text.includes(sn), `packing list missing serial ${sn}`);
+    assert.ok(r.text.includes("Not a tax invoice"), "must disclaim being a tax invoice");
+  });
+
+  await check("the warranty certificate states the cover the invoice started", async () => {
+    const s = await dbmod.get("SELECT * FROM serial_unit WHERE serial_no='PHY-0001'");
+    const r = await asPdf(`/api/v1/warranty/PHY-0001/pdf`, owner);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.text.includes("WARRANTY CERTIFICATE"));
+    assert.ok(r.text.includes("PHY-0001"), "must name the unit");
+    assert.ok(r.text.includes("in warranty"), "a live unit must read as in warranty");
+    assert.ok(r.text.includes(inv1.number), "must cite the invoice the cover runs from");
+    assert.ok(s.warranty_end, "fixture check: the warranty clock started at invoice time");
+  });
+
+  await check("a warranty certificate for an UNSOLD unit is stamped SPECIMEN", async () => {
+    await call("POST", "/api/v1/serials/import", {
+      token: store, body: { productId: product.id, units: [{ serialNo: "PHY-9001" }] },
+    });
+    const r = await asPdf("/api/v1/warranty/PHY-9001/pdf", owner);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.text.includes("SPECIMEN"), "an unsold unit's certificate must be stamped");
+    assert.ok(r.text.includes("not sold"), "and must say the warranty has not started");
+  });
+
+  await check("an invoice with no serials cannot produce a warranty certificate", async () => {
+    const plain = await call("POST", "/api/v1/invoices", {
+      token: owner, body: { customerId: sameState.id, lines: [{ productId: product.id, qty: 1 }] },
+    });
+    const r = await call("GET", `/api/v1/invoices/${plain.body.invoice.id}/warranty.pdf`, { token: owner });
+    assert.strictEqual(r.status, 409);
+    assert.strictEqual(r.body.error, "no_serials");
+  });
+
+  await check("recording a payment allocates a receipt number in the same transaction", async () => {
+    const p = await dbmod.get("SELECT * FROM payment WHERE invoice_id = ? ORDER BY created_at LIMIT 1", inv1.id);
+    assert.ok(p, "inv1 was paid earlier in this suite");
+    assert.ok(/^RCP\//.test(p.receipt_no), `expected an RCP series number, got ${p.receipt_no}`);
+  });
+
+  await check("the receipt shows the balance AS AT that payment, not as at today", async () => {
+    // inv1 was paid in two instalments and is now settled. The FIRST receipt
+    // must still show the balance that remained when it was issued — a receipt
+    // that restates itself every time it is reprinted is worthless as evidence.
+    const first = await dbmod.get("SELECT * FROM payment WHERE invoice_id = ? ORDER BY created_at LIMIT 1", inv1.id);
+    const r = await asPdf(`/api/v1/payments/${first.id}/receipt.pdf`, owner);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.text.includes("RECEIPT"));
+    assert.ok(r.text.includes(first.receipt_no), "must carry its own receipt number");
+    assert.ok(r.text.includes("remains outstanding") || r.text.includes("Balance outstanding"),
+      "the first of two instalments must not read as settled in full");
+  });
+
+  await check("a role without payment:read cannot pull a receipt", async () => {
+    const first = await dbmod.get("SELECT * FROM payment WHERE invoice_id = ? ORDER BY created_at LIMIT 1", inv1.id);
+    const r = await call("GET", `/api/v1/payments/${first.id}/receipt.pdf`, { token: sales });
+    assert.strictEqual(r.status, 403, "the sales role has no payment:read");
+  });
+
+  await check("the statement of account reconciles invoices against payments", async () => {
+    const r = await asPdf(`/api/v1/customers/${sameState.id}/statement.pdf?from=2000-04-01`, owner);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.text.includes("STATEMENT OF ACCOUNT"));
+    assert.ok(r.text.includes("Opening balance") && r.text.includes("Balance due"));
+    assert.ok(r.text.includes(inv1.number), "must list the customer's invoices");
+  });
+
+  await check("documents for a VOID invoice are refused, not quietly rendered", async () => {
+    const doomed = await call("POST", "/api/v1/invoices", {
+      token: owner, body: { customerId: sameState.id, lines: [{ productId: product.id, qty: 1 }] },
+    });
+    const id = doomed.body.invoice.id;
+    const v = await call("POST", `/api/v1/invoices/${id}/void`, { token: owner, body: { reason: "test" } });
+    assert.strictEqual(v.status, 200, JSON.stringify(v.body));
+    for (const path of ["challan.pdf", "warranty.pdf"]) {
+      const r = await call("GET", `/api/v1/invoices/${id}/${path}`, { token: owner });
+      assert.strictEqual(r.status, 409, `${path} must refuse a void invoice`);
+    }
+  });
+
+  await check("generating a document is audited but changes nothing", async () => {
+    const before = await dbmod.get("SELECT COUNT(*) AS n FROM invoice");
+    const seqBefore = await dbmod.all("SELECT * FROM sequence ORDER BY name, fy");
+    await asPdf(`/api/v1/invoices/${inv1.id}/packing-list.pdf`, owner);
+    await asPdf(`/api/v1/invoices/${inv1.id}/challan.pdf`, owner);
+    const after = await dbmod.get("SELECT COUNT(*) AS n FROM invoice");
+    const seqAfter = await dbmod.all("SELECT * FROM sequence ORDER BY name, fy");
+    assert.strictEqual(after.n, before.n, "printing must not create rows");
+    assert.deepStrictEqual(seqAfter, seqBefore, "printing must NOT burn a document number");
+
+    const trail = await call("GET", "/api/v1/audit?limit=50", { token: owner });
+    assert.ok(trail.body.entries.some((e) => e.action === "document.challan_generated"),
+      "printing a challan must be audited");
+  });
+
+  await check("no document leaks a raw rupee glyph", async () => {
+    const first = await dbmod.get("SELECT * FROM payment WHERE invoice_id = ? ORDER BY created_at LIMIT 1", inv1.id);
+    for (const url of [
+      `/api/v1/invoices/${inv1.id}/challan.pdf`,
+      `/api/v1/invoices/${inv1.id}/packing-list.pdf`,
+      `/api/v1/warranty/PHY-0001/pdf`,
+      `/api/v1/payments/${first.id}/receipt.pdf`,
+      `/api/v1/customers/${sameState.id}/statement.pdf`,
+    ]) {
+      const r = await call("GET", url, { token: owner, raw: true });
+      assert.ok(!r.buf.includes(Buffer.from("₹", "utf8")), `${url} must transliterate the rupee sign`);
+    }
+  });
+
   // ───────────────────────────────────── audit
   section("Audit trail");
   await check("issuing, paying and dispatching are all audited", async () => {
