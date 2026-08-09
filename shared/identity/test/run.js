@@ -357,6 +357,75 @@ group("Staff levels (B07)", () => {
   });
 });
 
+// The bug these cover shipped to production and was invisible: on Cloud Run the
+// store sits on gcsfuse, which has no rename, so every write threw, the file was
+// never created, and each cold start re-seeded a superadmin with a new random
+// password. Sign-in worked. Signing in TWICE did not.
+group("Persistence survives a filesystem without rename (gcsfuse)", () => {
+  const fsm = require("node:fs");
+  const os = require("node:os");
+  const pm = require("node:path");
+  const { createIdentityStore } = require("../store");
+
+  const fresh = () => pm.join(fsm.mkdtempSync(pm.join(os.tmpdir(), "norename-")), "identity.json");
+  const quietly = (fn) => {
+    const warn = console.warn; console.warn = () => {};
+    const real = fsm.renameSync;
+    try { return fn(); } finally { fsm.renameSync = real; console.warn = warn; }
+  };
+
+  check("an account is PERSISTED when rename throws ENOSYS", () => {
+    const file = fresh();
+    quietly(() => {
+      fsm.renameSync = () => { const e = new Error("no rename here"); e.code = "ENOSYS"; throw e; };
+      const s = createIdentityStore({ file, service: "portal", env: { IDENTITY_MFA_KEY: "k" } });
+      s.create({ email: "a@b.in", passwordHash: "h", level: "staff" });
+    });
+    assert.ok(fsm.existsSync(file), "the store file must exist on disk");
+    const onDisk = JSON.parse(fsm.readFileSync(file, "utf8"));
+    assert.equal(onDisk.accounts.length, 1, "and it must actually contain the account");
+  });
+
+  check("a rename that silently does NOTHING is caught too", () => {
+    const file = fresh();
+    quietly(() => {
+      fsm.renameSync = () => {};            // reports success, materialises nothing
+      const s = createIdentityStore({ file, service: "portal", env: { IDENTITY_MFA_KEY: "k" } });
+      s.create({ email: "c@d.in", passwordHash: "h", level: "staff" });
+    });
+    assert.ok(fsm.existsSync(file), "a no-op rename must still end with a real file");
+  });
+
+  check("a SECOND account survives — the fallback is not one-shot", () => {
+    const file = fresh();
+    quietly(() => {
+      fsm.renameSync = () => { const e = new Error("nope"); e.code = "ENOTSUP"; throw e; };
+      const s = createIdentityStore({ file, service: "portal", env: { IDENTITY_MFA_KEY: "k" } });
+      s.create({ email: "e@f.in", passwordHash: "h", level: "staff" });
+      s.create({ email: "g@h.in", passwordHash: "h", level: "staff" });
+    });
+    assert.equal(JSON.parse(fsm.readFileSync(file, "utf8")).accounts.length, 2);
+  });
+
+  check("a REAL write error still fails loudly — no silent data loss", () => {
+    const file = fresh();
+    assert.throws(() => quietly(() => {
+      fsm.renameSync = () => { const e = new Error("disk on fire"); e.code = "EIO"; throw e; };
+      const s = createIdentityStore({ file, service: "portal", env: { IDENTITY_MFA_KEY: "k" } });
+      s.create({ email: "i@j.in", passwordHash: "h", level: "staff" });
+    }), /disk on fire/, "EIO is not a missing-feature error and must propagate");
+  });
+
+  check("nothing changes on a filesystem that CAN rename", () => {
+    const file = fresh();
+    const s = createIdentityStore({ file, service: "portal", env: { IDENTITY_MFA_KEY: "k" } });
+    s.create({ email: "k@l.in", passwordHash: "h", level: "staff" });
+    assert.ok(fsm.existsSync(file));
+    assert.equal(fsm.readdirSync(pm.dirname(file)).filter((f) => f.endsWith(".tmp")).length, 0,
+      "no temp file may be left behind");
+  });
+});
+
 console.log("\nShared identity spine\n");
 for (const [name, fn] of groups) {
   console.log(name);

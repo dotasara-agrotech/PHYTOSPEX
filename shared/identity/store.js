@@ -112,11 +112,53 @@ function createIdentityStore({
     }
   }
 
+  // Filesystems that cannot rename. Cloud Run mounts GCS with gcsfuse, and on a
+  // bucket without hierarchical namespace there is no rename — so the write
+  // below failed on every attempt, identity.json never appeared, and each cold
+  // start read an empty store and re-seeded a fresh superadmin with a new random
+  // password. Nothing looked broken: the account was in memory, sign-in worked,
+  // and only the SECOND interaction revealed there was no account any more.
+  //
+  // Rename stays the default. It is the only thing that stops a reader seeing a
+  // half-written credential file. Where the filesystem refuses it we write in
+  // place and say so — once, loudly. A guarantee that has quietly degraded is
+  // worse than one that was never claimed.
+  const NO_RENAME = new Set(["ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EPERM", "EXDEV", "EINVAL"]);
+  let writeInPlace = false;
+
   function writeRaw(data) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-    fs.renameSync(tmp, file); // atomic: a reader sees the old file or the new one
+    const json = JSON.stringify(data, null, 2);
+
+    if (!writeInPlace) {
+      const tmp = `${file}.${process.pid}.tmp`;
+      let why = null;
+      try {
+        fs.writeFileSync(tmp, json);
+        fs.renameSync(tmp, file);
+        // gcsfuse has also been seen to accept a rename and materialise nothing.
+        // Trusting the return value is what let this fail silently, so check.
+        if (fs.existsSync(file)) return;
+        why = "the rename reported success but the file does not exist";
+      } catch (err) {
+        if (!NO_RENAME.has(err.code)) throw err;   // a real error is still fatal
+        why = err.code;
+      }
+      try { fs.unlinkSync(tmp); } catch { /* never created, or already moved */ }
+      writeInPlace = true;
+      console.warn(
+        `⚠ identity store: ${file} is on a filesystem without working rename (${why}).\n` +
+        "  Writing in place — a concurrent reader can observe a partial file, and the\n" +
+        "  lock below cannot be trusted across hosts either. Point IDENTITY_STORE_FILE\n" +
+        "  at a volume with POSIX semantics to restore atomic writes.",
+      );
+    }
+
+    fs.writeFileSync(file, json);
+    // Read back once. A write that silently does nothing is exactly the failure
+    // this whole comment block exists because of; it must never be quiet twice.
+    if (!fs.existsSync(file))
+      throw new Error(`identity store at ${file} could not be persisted — the write reported success but nothing was stored`);
   }
 
   /** Read, mutate, write — all inside the lock, so no update is lost. */
