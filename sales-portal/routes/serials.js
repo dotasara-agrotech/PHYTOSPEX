@@ -32,10 +32,10 @@ const STATUSES = Object.keys(TRANSITIONS);
 const clean = (s) => String(s ?? "").trim();
 const canMove = (from, to) => (TRANSITIONS[from] || []).includes(to);
 
-function register(router) {
-  router.get("/api/v1/serials", requireAuth, rbac.require("serial:read"), (req, res) => {
+async function register(router) {
+  router.get("/api/v1/serials", requireAuth, rbac.require("serial:read"), async (req, res) => {
     const { status, productId, customerId, q } = req.query;
-    let rows = all(`SELECT s.*, p.name AS product_name, p.sku AS product_sku,
+    let rows = await all(`SELECT s.*, p.name AS product_name, p.sku AS product_sku,
                            c.legal_name AS customer_name
                     FROM serial_unit s
                     LEFT JOIN product p ON p.id = s.product_id
@@ -48,14 +48,14 @@ function register(router) {
 
     const counts = {};
     for (const s of STATUSES) counts[s] = 0;
-    all("SELECT status, COUNT(*) AS n FROM serial_unit GROUP BY status")
+    await all("SELECT status, COUNT(*) AS n FROM serial_unit GROUP BY status")
       .forEach((r) => { counts[r.status] = r.n; });
 
     json(res, 200, { serials: rows, count: rows.length, statusCounts: counts });
   });
 
-  router.get("/api/v1/serials/:serial", requireAuth, rbac.require("serial:read"), (req, res) => {
-    const s = get(
+  router.get("/api/v1/serials/:serial", requireAuth, rbac.require("serial:read"), async (req, res) => {
+    const s = await get(
       `SELECT s.*, p.name AS product_name, p.warranty_months, c.legal_name AS customer_name
        FROM serial_unit s LEFT JOIN product p ON p.id = s.product_id
        LEFT JOIN customer c ON c.id = s.customer_id
@@ -63,29 +63,29 @@ function register(router) {
     if (!s) return fail(res, 404, "not_found", "No such serial.");
     json(res, 200, {
       serial: s,
-      history: audit.forSubject("serial", s.id),
+      history: await audit.forSubject("serial", s.id),
       allowedTransitions: TRANSITIONS[s.status] || [],
     });
   });
 
   // --- I06: bulk import from the end-of-line test station ---
-  router.post("/api/v1/serials/import", requireAuth, rbac.require("serial:import"), (req, res) => {
+  router.post("/api/v1/serials/import", requireAuth, rbac.require("serial:import"), async (req, res) => {
     const b = req.body || {};
     const units = Array.isArray(b.units) ? b.units : null;
     if (!units) return fail(res, 400, "invalid", "units must be an array.");
     if (!units.length) return fail(res, 400, "invalid", "units is empty.");
 
-    const product = get("SELECT * FROM product WHERE id = ? OR sku = ?", b.productId, b.productId);
+    const product = await get("SELECT * FROM product WHERE id = ? OR sku = ?", b.productId, b.productId);
     if (!product) return fail(res, 400, "invalid", "productId does not match a product.");
 
     // All-or-nothing: a partial import leaves the line's records disagreeing
     // with stock, which is worse than a clean failure.
-    const result = tx(() => {
+    const result = await tx(async () => {
       const created = [];
       for (const u of units) {
         const serialNo = clean(u.serialNo || u.serial);
         if (!serialNo) throw Object.assign(new Error("Every unit needs a serialNo."), { status: 400 });
-        if (get("SELECT id FROM serial_unit WHERE serial_no = ?", serialNo))
+        if (await get("SELECT id FROM serial_unit WHERE serial_no = ?", serialNo))
           throw Object.assign(new Error(`Serial ${serialNo} already exists.`), { status: 409 });
 
         const row = {
@@ -98,7 +98,7 @@ function register(router) {
           warranty_start: null, warranty_end: null,
           location: clean(b.location) || "factory", notes: null, created_at: nowIso(),
         };
-        run(`INSERT INTO serial_unit(id, serial_no, product_id, hw_rev, batch_no, mfg_date, factory_cal_ref, mac, ap_ssid, status, customer_id, invoice_id, warranty_start, warranty_end, location, notes, created_at)
+        await run(`INSERT INTO serial_unit(id, serial_no, product_id, hw_rev, batch_no, mfg_date, factory_cal_ref, mac, ap_ssid, status, customer_id, invoice_id, warranty_start, warranty_end, location, notes, created_at)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           row.id, row.serial_no, row.product_id, row.hw_rev, row.batch_no, row.mfg_date,
           row.factory_cal_ref, row.mac, row.ap_ssid, row.status, row.customer_id,
@@ -108,7 +108,7 @@ function register(router) {
       return created;
     });
 
-    audit.record(req, {
+    await audit.record(req, {
       action: "serial.imported", subjectType: "product", subjectId: product.id,
       meta: { count: result.length, batchNo: b.batchNo || null, sku: product.sku },
     });
@@ -116,8 +116,8 @@ function register(router) {
   });
 
   // --- lifecycle transition ---
-  router.post("/api/v1/serials/:serial/status", requireAuth, rbac.require("serial:write"), (req, res) => {
-    const s = get("SELECT * FROM serial_unit WHERE serial_no = ? OR id = ?", req.params.serial, req.params.serial);
+  router.post("/api/v1/serials/:serial/status", requireAuth, rbac.require("serial:write"), async (req, res) => {
+    const s = await get("SELECT * FROM serial_unit WHERE serial_no = ? OR id = ?", req.params.serial, req.params.serial);
     if (!s) return fail(res, 404, "not_found", "No such serial.");
     const to = clean((req.body || {}).status);
     if (!STATUSES.includes(to))
@@ -127,13 +127,13 @@ function register(router) {
       return fail(res, 409, "invalid_transition",
         `A serial cannot move from ${s.status} to ${to}.`, { allowed: TRANSITIONS[s.status] });
     }
-    run("UPDATE serial_unit SET status = ?, notes = ? WHERE id = ?",
+    await run("UPDATE serial_unit SET status = ?, notes = ? WHERE id = ?",
       to, clean((req.body || {}).notes) || s.notes, s.id);
-    audit.record(req, {
+    await audit.record(req, {
       action: "serial.status_changed", subjectType: "serial", subjectId: s.id,
       meta: { serial: s.serial_no, from: s.status, to },
     });
-    json(res, 200, { serial: get("SELECT * FROM serial_unit WHERE id = ?", s.id) });
+    json(res, 200, { serial: await get("SELECT * FROM serial_unit WHERE id = ?", s.id) });
   });
 
   router.get("/api/v1/meta/serial-statuses", requireAuth, (req, res) =>

@@ -113,25 +113,42 @@ function addColumns(table, columns) {
 db.exec("DROP TABLE IF EXISTS staff_token");
 
 // --- helpers ---
-const run = (sql, ...p) => db.prepare(sql).run(...p);
-const get = (sql, ...p) => db.prepare(sql).get(...p);
-const all = (sql, ...p) => db.prepare(sql).all(...p);
+//
+// D01 — these are async even though `node:sqlite` is synchronous underneath.
+//
+// The README claimed moving to Postgres was "a driver change". The SQL is
+// indeed portable — almost nothing here is SQLite-only — but `DatabaseSync` is
+// SYNCHRONOUS and every network database driver is not. The cost of the move is
+// therefore not the SQL, it is that all ~113 call sites were written as though
+// a query returns a value rather than a promise.
+//
+// Converting the call convention FIRST, while still on SQLite, keeps that
+// change honest: nothing about the storage moves, so the existing suite is a
+// real check on it. Swapping DatabaseSync for a pg pool afterwards touches this
+// file and nothing else. Doing both at once would have meant a rewrite whose
+// only proof of correctness was a test run against a database that had also
+// just changed.
+const run = async (sql, ...p) => db.prepare(sql).run(...p);
+const get = async (sql, ...p) => db.prepare(sql).get(...p);
+const all = async (sql, ...p) => db.prepare(sql).all(...p);
 
 // Serialized transaction (SQLite serializes writers → gapless numbering is safe).
-function tx(fn) {
+// `fn` is awaited: under Postgres it will be doing real I/O, and a transaction
+// that commits before its body finishes is how you get a half-written invoice.
+async function tx(fn) {
   db.exec("BEGIN IMMEDIATE");
-  try { const r = fn(); db.exec("COMMIT"); return r; }
+  try { const r = await fn(); db.exec("COMMIT"); return r; }
   catch (e) { db.exec("ROLLBACK"); throw e; }
 }
 
 // --- settings (typed JSON key/value) ---
-function getSetting(key, fallback = null) {
-  const row = get("SELECT value FROM setting WHERE key = ?", key);
+async function getSetting(key, fallback = null) {
+  const row = await get("SELECT value FROM setting WHERE key = ?", key);
   if (!row) return fallback;
   try { return JSON.parse(row.value); } catch { return fallback; }
 }
-function setSetting(key, value) {
-  run("INSERT INTO setting(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, JSON.stringify(value));
+async function setSetting(key, value) {
+  await run("INSERT INTO setting(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, JSON.stringify(value));
   return value;
 }
 

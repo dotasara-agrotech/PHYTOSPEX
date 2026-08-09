@@ -20,14 +20,14 @@ const { nextNumber } = require("../lib/numbering");
 const EWAY_THRESHOLD_PAISE = 50_000_00; // ₹50,000
 const clean = (s) => String(s ?? "").trim();
 
-function register(router) {
+async function register(router) {
   // --- dispatch an invoice's units ---
-  router.post("/api/v1/invoices/:id/dispatch", requireAuth, rbac.require("dispatch:write"), (req, res) => {
-    const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+  router.post("/api/v1/invoices/:id/dispatch", requireAuth, rbac.require("dispatch:write"), async (req, res) => {
+    const inv = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
     if (inv.status === "void") return fail(res, 409, "void", "This invoice is void.");
 
-    const serials = all("SELECT * FROM serial_unit WHERE invoice_id = ?", inv.id);
+    const serials = await all("SELECT * FROM serial_unit WHERE invoice_id = ?", inv.id);
     if (!serials.length)
       return fail(res, 409, "no_serials", "No serials are bound to this invoice — nothing to dispatch.");
 
@@ -48,14 +48,14 @@ function register(router) {
         { thresholdInr: 50000, totalInr: money.toRupees(inv.total_paise) });
     }
 
-    const result = tx(() => {
-      const { number } = nextNumber("challan", new Date());
+    const result = await tx(async () => {
+      const { number } = await nextNumber("challan", new Date());
       for (const s of serials)
-        run("UPDATE serial_unit SET status='dispatched', location=? WHERE id=?", clean(b.destination) || "in transit", s.id);
+        await run("UPDATE serial_unit SET status='dispatched', location=? WHERE id=?", clean(b.destination) || "in transit", s.id);
       return { challanNo: number };
     });
 
-    audit.record(req, {
+    await audit.record(req, {
       action: "invoice.dispatched", subjectType: "invoice", subjectId: inv.id,
       meta: {
         number: inv.number, challan: result.challanNo, units: serials.length,
@@ -77,17 +77,17 @@ function register(router) {
   });
 
   // --- confirm delivery ---
-  router.post("/api/v1/invoices/:id/deliver", requireAuth, rbac.require("dispatch:write"), (req, res) => {
-    const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+  router.post("/api/v1/invoices/:id/deliver", requireAuth, rbac.require("dispatch:write"), async (req, res) => {
+    const inv = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
-    const serials = all("SELECT * FROM serial_unit WHERE invoice_id = ? AND status='dispatched'", inv.id);
+    const serials = await all("SELECT * FROM serial_unit WHERE invoice_id = ? AND status='dispatched'", inv.id);
     if (!serials.length) return fail(res, 409, "not_dispatched", "Nothing on this invoice is in transit.");
 
-    tx(() => {
+    await tx(async () => {
       for (const s of serials)
-        run("UPDATE serial_unit SET status='delivered', location=? WHERE id=?", clean((req.body || {}).destination) || "customer", s.id);
+        await run("UPDATE serial_unit SET status='delivered', location=? WHERE id=?", clean((req.body || {}).destination) || "customer", s.id);
     });
-    audit.record(req, {
+    await audit.record(req, {
       action: "invoice.delivered", subjectType: "invoice", subjectId: inv.id,
       meta: { number: inv.number, units: serials.length },
     });
@@ -95,8 +95,8 @@ function register(router) {
   });
 
   // --- warranty lookup by serial (the support desk's question) ---
-  router.get("/api/v1/warranty/:serial", requireAuth, rbac.require("serial:read"), (req, res) => {
-    const s = get(`SELECT s.*, p.name AS product_name, p.warranty_months, c.legal_name AS customer_name,
+  router.get("/api/v1/warranty/:serial", requireAuth, rbac.require("serial:read"), async (req, res) => {
+    const s = await get(`SELECT s.*, p.name AS product_name, p.warranty_months, c.legal_name AS customer_name,
                           i.number AS invoice_number, i.date AS invoice_date
                    FROM serial_unit s
                    LEFT JOIN product p ON p.id = s.product_id

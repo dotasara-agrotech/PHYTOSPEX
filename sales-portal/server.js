@@ -34,10 +34,10 @@ require("./routes/payments").register(router);
 require("./routes/dispatch").register(router);
 
 // --- company settings (the seller identity on every invoice) ---
-router.get("/api/v1/company", auth.requireAuth, (req, res) =>
-  json(res, 200, { company: getSetting("company", null) }));
+router.get("/api/v1/company", auth.requireAuth, async (req, res) =>
+  json(res, 200, { company: await getSetting("company", null) }));
 
-router.put("/api/v1/company", auth.requireAuth, rbac.require("staff:manage"), (req, res) => {
+router.put("/api/v1/company", auth.requireAuth, rbac.require("staff:manage"), async (req, res) => {
   const b = req.body || {};
   const gstin = String(b.gstin || "").trim().toUpperCase();
   if (gstin && !money.isValidGstin(gstin))
@@ -57,8 +57,8 @@ router.put("/api/v1/company", auth.requireAuth, rbac.require("staff:manage"), (r
     bank: b.bank || null,
   };
   if (!company.legalName) return fail(res, 400, "invalid", "legalName is required.");
-  setSetting("company", company);
-  audit.record(req, { action: "company.updated", subjectType: "setting", subjectId: "company", meta: { gstin, stateCode } });
+  await setSetting("company", company);
+  await audit.record(req, { action: "company.updated", subjectType: "setting", subjectId: "company", meta: { gstin, stateCode } });
   json(res, 200, { company });
 });
 
@@ -104,13 +104,13 @@ router.get("/api/v1/capabilities", (req, res) =>
     ],
   }));
 
-router.get("/api/v1/health", (req, res) =>
+router.get("/api/v1/health", async (req, res) =>
   json(res, 200, {
     ok: true,
     service: "sales-portal",
     db: path.basename(FILE),
-    companyConfigured: !!getSetting("company", null),
-    nextInvoice: peek("invoice"),
+    companyConfigured: !!await getSetting("company", null),
+    nextInvoice: await peek("invoice"),
   }));
 
 // --- static UI ---
@@ -153,9 +153,9 @@ function seedOwner() {
 const PORT = Number(process.env.PORT || 4300);
 if (require.main === module) {
   seedOwner();
-  http.createServer(handler).listen(PORT, () => {
+  http.createServer(handler).listen(PORT, async () => {
     console.log(`Sales portal on http://localhost:${PORT}  (db: ${FILE})`);
-    if (!getSetting("company", null))
+    if (!await getSetting("company", null))
       console.log("⚠ Company GSTIN not configured — invoicing is blocked until PUT /api/v1/company.");
     // Loud, because the failure is silent otherwise: everything works, and the
     // second factors sit in the database in plain text.

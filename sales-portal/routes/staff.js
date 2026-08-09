@@ -34,9 +34,9 @@ const recoveryHashes = (s) => {
   try { return JSON.parse(s.recovery_json || "[]"); } catch { return []; }
 };
 
-function register(router) {
+async function register(router) {
   // ── step 1: password ───────────────────────────────────────────────────
-  router.post("/api/v1/staff/login", (req, res) => {
+  router.post("/api/v1/staff/login", async (req, res) => {
     const { email, password } = req.body || {};
     const gate = auth.loginStatus(email);
     if (gate.locked)
@@ -48,15 +48,15 @@ function register(router) {
     if (!staff || !auth.verifyPassword(password || "", staff.password_hash)) {
       const after = auth.recordFailure(email);
       if (after.justLocked)
-        audit.record(req, { action: "staff.login_locked", subjectType: "staff", meta: { email: clean(email) } });
+        await audit.record(req, { action: "staff.login_locked", subjectType: "staff", meta: { email: clean(email) } });
       return fail(res, 401, "bad_credentials", "Wrong email or password.");
     }
 
     auth.resetFailures(email);
     // NOT authenticated yet — mfaOk is false until a factor is presented.
     // `req` is passed so the session list can show a recognisable device.
-    const token = auth.createSession(staff.id, false, req);
-    audit.record({ ...req, actor: staff }, {
+    const token = await auth.createSession(staff.id, false, req);
+    await audit.record({ ...req, actor: staff }, {
       action: "staff.password_ok", subjectType: "staff", subjectId: staff.id,
       meta: { next: staff.totp_enabled ? "verify" : "enrol" },
     });
@@ -71,14 +71,14 @@ function register(router) {
   });
 
   // ── step 2a: enrol a factor (first sign-in) ────────────────────────────
-  router.post("/api/v1/staff/totp/enrol", auth.requirePartial, (req, res) => {
+  router.post("/api/v1/staff/totp/enrol", auth.requirePartial, async (req, res) => {
     if (req.actor.totp_enabled)
       return fail(res, 409, "already_enrolled", "Two-factor is already set up.");
 
     const secret = totp.generateSecret();
     // Pending, not live: an abandoned enrolment must never authenticate.
     staffStore.update(req.actor.id, { totp_pending: JSON.stringify(totp.encryptSecret(secret)) });
-    audit.record(req, { action: "staff.totp_enrol_started", subjectType: "staff", subjectId: req.actor.id });
+    await audit.record(req, { action: "staff.totp_enrol_started", subjectType: "staff", subjectId: req.actor.id });
 
     // Includes a locally-rendered QR code: the secret never leaves this process
     // for a third-party QR service, and nobody has to retype 32 characters.
@@ -86,7 +86,7 @@ function register(router) {
   });
 
   // Confirm enrolment with a live code; issues recovery codes ONCE (B03).
-  router.post("/api/v1/staff/totp/confirm", auth.requirePartial, (req, res) => {
+  router.post("/api/v1/staff/totp/confirm", auth.requirePartial, async (req, res) => {
     let pending = null;
     try { pending = req.actor.totp_pending ? totp.decryptSecret(JSON.parse(req.actor.totp_pending)) : null; }
     catch { pending = null; }
@@ -95,7 +95,7 @@ function register(router) {
     // verifyTotp returns the matched STEP NUMBER (or null), not a boolean.
     const step = totp.verifyTotp(pending, (req.body || {}).code);
     if (step == null) {
-      audit.record(req, { action: "staff.totp_enrol_failed", subjectType: "staff", subjectId: req.actor.id });
+      await audit.record(req, { action: "staff.totp_enrol_failed", subjectType: "staff", subjectId: req.actor.id });
       return fail(res, 401, "bad_code", "That code is not valid.");
     }
 
@@ -104,8 +104,8 @@ function register(router) {
       totp_secret: req.actor.totp_pending, totp_pending: null, totp_enabled: 1,
       totp_last_step: step, recovery_json: JSON.stringify(codes.map(totp.hashRecovery)),
     });
-    auth.markSessionMfa(req.token);
-    audit.record(req, { action: "staff.totp_enrolled", subjectType: "staff", subjectId: req.actor.id });
+    await auth.markSessionMfa(req.token);
+    await audit.record(req, { action: "staff.totp_enrolled", subjectType: "staff", subjectId: req.actor.id });
 
     json(res, 200, {
       ok: true,
@@ -115,7 +115,7 @@ function register(router) {
   });
 
   // ── step 2b: verify (returning user) ───────────────────────────────────
-  router.post("/api/v1/staff/totp/verify", auth.requirePartial, (req, res) => {
+  router.post("/api/v1/staff/totp/verify", auth.requirePartial, async (req, res) => {
     if (!req.actor.totp_enabled) return fail(res, 400, "not_enrolled", "Set up two-factor first.");
 
     let secret = null;
@@ -130,26 +130,26 @@ function register(router) {
       afterStep: req.actor.totp_last_step ?? null,
     });
     if (step == null) {
-      audit.record(req, { action: "staff.totp_failed", subjectType: "staff", subjectId: req.actor.id });
+      await audit.record(req, { action: "staff.totp_failed", subjectType: "staff", subjectId: req.actor.id });
       return fail(res, 401, "bad_code", "That code is not valid or was already used.");
     }
 
     staffStore.update(req.actor.id, { totp_last_step: step });
-    auth.markSessionMfa(req.token);
-    audit.record(req, { action: "staff.login", subjectType: "staff", subjectId: req.actor.id });
+    await auth.markSessionMfa(req.token);
+    await audit.record(req, { action: "staff.login", subjectType: "staff", subjectId: req.actor.id });
     json(res, 200, { ok: true, staff: publicStaff(req.actor), permissions: rbac.permissionsFor(req.actor) });
   });
 
   // ── recovery code path (B03) ───────────────────────────────────────────
-  router.post("/api/v1/staff/totp/recovery", auth.requirePartial, (req, res) => {
+  router.post("/api/v1/staff/totp/recovery", auth.requirePartial, async (req, res) => {
     const left = totp.consumeRecoveryCode(recoveryHashes(req.actor), (req.body || {}).code);
     if (!left) {
-      audit.record(req, { action: "staff.recovery_failed", subjectType: "staff", subjectId: req.actor.id });
+      await audit.record(req, { action: "staff.recovery_failed", subjectType: "staff", subjectId: req.actor.id });
       return fail(res, 401, "bad_code", "That recovery code is not valid.");
     }
     staffStore.update(req.actor.id, { recovery_json: JSON.stringify(left) });
-    auth.markSessionMfa(req.token);
-    audit.record(req, {
+    await auth.markSessionMfa(req.token);
+    await audit.record(req, {
       action: "staff.recovery_used", subjectType: "staff", subjectId: req.actor.id,
       meta: { remaining: left.length },
     });
@@ -159,7 +159,7 @@ function register(router) {
   // ── step-up re-auth (B06) ──────────────────────────────────────────────
   // Refreshes the factor timestamp on an ALREADY authenticated session, so a
   // destructive money operation can demand a code without a full re-login.
-  router.post("/api/v1/staff/step-up", auth.requireAuth, (req, res) => {
+  router.post("/api/v1/staff/step-up", auth.requireAuth, async (req, res) => {
     let secret = null;
     try { secret = totp.decryptSecret(JSON.parse(req.actor.totp_secret)); } catch { secret = null; }
     if (!secret) return fail(res, 500, "totp_key_missing", `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.`);
@@ -168,27 +168,27 @@ function register(router) {
       afterStep: req.actor.totp_last_step ?? null,
     });
     if (step == null) {
-      audit.record(req, { action: "staff.step_up_failed", subjectType: "staff", subjectId: req.actor.id });
+      await audit.record(req, { action: "staff.step_up_failed", subjectType: "staff", subjectId: req.actor.id });
       return fail(res, 401, "bad_code", "That code is not valid or was already used.");
     }
     staffStore.update(req.actor.id, { totp_last_step: step });
-    auth.markSessionMfa(req.token);
-    audit.record(req, { action: "staff.step_up", subjectType: "staff", subjectId: req.actor.id });
+    await auth.markSessionMfa(req.token);
+    await audit.record(req, { action: "staff.step_up", subjectType: "staff", subjectId: req.actor.id });
     json(res, 200, { ok: true, freshForSec: auth.STEP_UP_MAX_AGE_SEC });
   });
 
-  router.post("/api/v1/staff/logout", auth.requireAuth, (req, res) => {
-    auth.clearSession(req.token);
+  router.post("/api/v1/staff/logout", auth.requireAuth, async (req, res) => {
+    await auth.clearSession(req.token);
     json(res, 200, { ok: true });
   });
 
   // ── sessions: device list & revocation (B08) ───────────────────────────
   // Scoped to the caller's own sessions. The token_hash is the id, which is
   // safe to expose: it is not the bearer token and cannot be used to sign in.
-  router.get("/api/v1/staff/sessions", auth.requireAuth, (req, res) => {
+  router.get("/api/v1/staff/sessions", auth.requireAuth, async (req, res) => {
     const here = require("../../shared/identity/session").hashToken(req.token);
     json(res, 200, {
-      sessions: auth.listSessions(req.actor.id).map((s) => ({
+      sessions: (await auth.listSessions(req.actor.id)).map((s) => ({
         id: s.token_hash,
         current: s.token_hash === here,
         createdAt: s.created_at,
@@ -202,18 +202,18 @@ function register(router) {
     });
   });
 
-  router.delete("/api/v1/staff/sessions/:id", auth.requireAuth, (req, res) => {
-    if (!auth.revokeSessionById(req.actor.id, req.params.id))
+  router.delete("/api/v1/staff/sessions/:id", auth.requireAuth, async (req, res) => {
+    if (!await auth.revokeSessionById(req.actor.id, req.params.id))
       return fail(res, 404, "not_found", "No such session for this account.");
-    audit.record(req, { action: "staff.session_revoked", subjectType: "staff", subjectId: req.actor.id });
+    await audit.record(req, { action: "staff.session_revoked", subjectType: "staff", subjectId: req.actor.id });
     json(res, 200, { ok: true });
   });
 
   // "Sign out everywhere else" — the thing you reach for when a laptop goes
   // missing. Keeps the current session so the person is not locked out mid-fix.
-  router.post("/api/v1/staff/sessions/revoke-others", auth.requireAuth, (req, res) => {
-    const n = auth.clearOtherSessions(req.actor.id, req.token);
-    audit.record(req, {
+  router.post("/api/v1/staff/sessions/revoke-others", auth.requireAuth, async (req, res) => {
+    const n = await auth.clearOtherSessions(req.actor.id, req.token);
+    await audit.record(req, {
       action: "staff.sessions_revoked_all", subjectType: "staff", subjectId: req.actor.id,
       meta: { revoked: n },
     });
@@ -228,7 +228,7 @@ function register(router) {
 
   // Creating a colleague grants access to money — a fresh factor is required
   // (B06), not just a session that was authenticated hours ago.
-  router.post("/api/v1/staff", auth.requireAuth, rbac.require("staff:manage"), auth.requireStepUp, (req, res) => {
+  router.post("/api/v1/staff", auth.requireAuth, rbac.require("staff:manage"), auth.requireStepUp, async (req, res) => {
     const b = req.body || {};
     const email = clean(b.email).toLowerCase();
     const name = clean(b.name);
@@ -257,7 +257,7 @@ function register(router) {
       created_at: auth.nowIso(),
       must_change_password: 1,
     });
-    audit.record(req, {
+    await audit.record(req, {
       action: existing ? "staff.access_granted" : "staff.created",
       subjectType: "staff", subjectId: s.id,
       meta: { email, role, ...(existing ? { alreadyIn: existing.services } : {}) },
@@ -283,7 +283,7 @@ function register(router) {
   // It does NOT set a new factor — it forces enrolment at the next sign-in, so
   // the admin never holds the target's secret.
   router.post("/api/v1/staff/:id/mfa/reset",
-    auth.requireAuth, rbac.require("staff:manage"), auth.requireStepUp, (req, res) => {
+    auth.requireAuth, rbac.require("staff:manage"), auth.requireStepUp, async (req, res) => {
       const target = staffStore.byId(req.params.id);
       if (!target) return fail(res, 404, "not_found", "No such staff member.");
       if (!target.totp_enabled)
@@ -299,8 +299,8 @@ function register(router) {
         totp_secret: null, totp_pending: null, totp_enabled: 0,
         totp_last_step: null, recovery_json: null,
       });
-      const killed = auth.clearSessionsFor(target.id).changes || 0;
-      audit.record(req, {
+      const killed = await auth.clearSessionsFor(target.id).changes || 0;
+      await audit.record(req, {
         action: "staff.mfa_reset", subjectType: "staff", subjectId: target.id,
         meta: { targetEmail: target.email, byEmail: req.actor.email, sessionsRevoked: killed },
       });
@@ -311,7 +311,7 @@ function register(router) {
       });
     });
 
-  router.post("/api/v1/staff/password", auth.requireAuth, (req, res) => {
+  router.post("/api/v1/staff/password", auth.requireAuth, async (req, res) => {
     const { current, next: nextPw } = req.body || {};
     if (!auth.verifyPassword(current || "", req.actor.password_hash))
       return fail(res, 401, "bad_credentials", "Current password is wrong.");
@@ -325,9 +325,9 @@ function register(router) {
     // the TOTP code they just used is spent, they would be locked out for up to
     // 30 seconds waiting for the next one — a self-inflicted outage at exactly
     // the moment someone is reacting to a suspected compromise.
-    auth.clearSessionsFor(req.actor.id);
-    const rotated = auth.createSession(req.actor.id, true, req);
-    audit.record(req, { action: "staff.password_changed", subjectType: "staff", subjectId: req.actor.id });
+    await auth.clearSessionsFor(req.actor.id);
+    const rotated = await auth.createSession(req.actor.id, true, req);
+    await audit.record(req, { action: "staff.password_changed", subjectType: "staff", subjectId: req.actor.id });
     json(res, 200, {
       ok: true,
       token: rotated,
@@ -336,8 +336,8 @@ function register(router) {
   });
 
   // --- audit trail ---
-  router.get("/api/v1/audit", auth.requireAuth, rbac.require("audit:read"), (req, res) =>
-    json(res, 200, { entries: audit.list(Number(req.query.limit || 100)), total: audit.count() }));
+  router.get("/api/v1/audit", auth.requireAuth, rbac.require("audit:read"), async (req, res) =>
+    json(res, 200, { entries: await audit.list(Number(req.query.limit || 100)), total: await audit.count() }));
 }
 
 module.exports = { register, publicStaff };

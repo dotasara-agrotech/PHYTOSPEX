@@ -34,10 +34,10 @@ const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
 const publicCustomer = (c) => ({ ...c, stateName: STATE_CODES[c.state_code] || null });
 
-function register(router) {
-  router.get("/api/v1/customers", requireAuth, rbac.require("customer:read"), (req, res) => {
+async function register(router) {
+  router.get("/api/v1/customers", requireAuth, rbac.require("customer:read"), async (req, res) => {
     const q = clean(req.query.q).toLowerCase();
-    let rows = all("SELECT * FROM customer ORDER BY legal_name");
+    let rows = await all("SELECT * FROM customer ORDER BY legal_name");
     if (q) rows = rows.filter((c) =>
       (c.legal_name || "").toLowerCase().includes(q) ||
       (c.gstin || "").toLowerCase().includes(q) ||
@@ -45,17 +45,17 @@ function register(router) {
     json(res, 200, { customers: rows.map(publicCustomer), count: rows.length });
   });
 
-  router.get("/api/v1/customers/:id", requireAuth, rbac.require("customer:read"), (req, res) => {
-    const c = get("SELECT * FROM customer WHERE id = ?", req.params.id);
+  router.get("/api/v1/customers/:id", requireAuth, rbac.require("customer:read"), async (req, res) => {
+    const c = await get("SELECT * FROM customer WHERE id = ?", req.params.id);
     if (!c) return fail(res, 404, "not_found", "No such customer.");
-    const invoices = all(
+    const invoices = await all(
       "SELECT id, number, date, total_paise, status FROM invoice WHERE customer_id = ? ORDER BY date DESC",
       c.id,
     );
     json(res, 200, { customer: publicCustomer(c), invoices });
   });
 
-  router.post("/api/v1/customers", requireAuth, rbac.require("customer:write"), (req, res) => {
+  router.post("/api/v1/customers", requireAuth, rbac.require("customer:write"), async (req, res) => {
     const b = req.body || {};
     const legalName = clean(b.legalName);
     if (!legalName) return fail(res, 400, "invalid", "legalName is required.");
@@ -100,24 +100,24 @@ function register(router) {
       credit_terms_days: Number(b.creditTermsDays || 0),
       created_at: nowIso(),
     };
-    run(
+    await run(
       `INSERT INTO customer(id, type, legal_name, gstin, state_code, pan, bill_address, ship_address, email, phone, org_ref, credit_terms_days, created_at)
        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       c.id, c.type, c.legal_name, c.gstin, c.state_code, c.pan, c.bill_address,
       c.ship_address, c.email, c.phone, c.org_ref, c.credit_terms_days, c.created_at,
     );
-    audit.record(req, { action: "customer.created", subjectType: "customer", subjectId: c.id, meta: { legalName, gstin: c.gstin, stateCode } });
+    await audit.record(req, { action: "customer.created", subjectType: "customer", subjectId: c.id, meta: { legalName, gstin: c.gstin, stateCode } });
     json(res, 201, { customer: publicCustomer(c) });
   });
 
-  router.patch("/api/v1/customers/:id", requireAuth, rbac.require("customer:write"), (req, res) => {
-    const c = get("SELECT * FROM customer WHERE id = ?", req.params.id);
+  router.patch("/api/v1/customers/:id", requireAuth, rbac.require("customer:write"), async (req, res) => {
+    const c = await get("SELECT * FROM customer WHERE id = ?", req.params.id);
     if (!c) return fail(res, 404, "not_found", "No such customer.");
     const b = req.body || {};
 
     // Changing the state code retrospectively would misstate tax on documents
     // already issued, so it is refused once the customer has been invoiced.
-    const invoiced = get("SELECT COUNT(*) AS n FROM invoice WHERE customer_id = ?", c.id).n;
+    const invoiced = (await get("SELECT COUNT(*) AS n FROM invoice WHERE customer_id = ?", c.id)).n;
     if ((b.stateCode || b.gstin) && invoiced > 0) {
       const wantState = b.gstin ? stateCodeFromGstin(clean(b.gstin).toUpperCase()) : clean(b.stateCode);
       if (wantState && wantState !== c.state_code) {
@@ -135,13 +135,13 @@ function register(router) {
       phone: b.phone != null ? clean(b.phone) : c.phone,
       credit_terms_days: b.creditTermsDays != null ? Number(b.creditTermsDays) : c.credit_terms_days,
     };
-    run(
+    await run(
       `UPDATE customer SET legal_name=?, bill_address=?, ship_address=?, email=?, phone=?, credit_terms_days=? WHERE id=?`,
       fields.legal_name, fields.bill_address, fields.ship_address, fields.email,
       fields.phone, fields.credit_terms_days, c.id,
     );
-    audit.record(req, { action: "customer.updated", subjectType: "customer", subjectId: c.id });
-    json(res, 200, { customer: publicCustomer(get("SELECT * FROM customer WHERE id = ?", c.id)) });
+    await audit.record(req, { action: "customer.updated", subjectType: "customer", subjectId: c.id });
+    json(res, 200, { customer: publicCustomer(await get("SELECT * FROM customer WHERE id = ?", c.id)) });
   });
 
   router.get("/api/v1/meta/states", requireAuth, (req, res) =>
