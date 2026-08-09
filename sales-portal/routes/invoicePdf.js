@@ -148,14 +148,14 @@ function renderInvoice(inv) {
   return doc.build();
 }
 
-function register(router) {
-  router.get("/api/v1/invoices/:id/pdf", requireAuth, rbac.require("invoice:read"), (req, res) => {
-    const row = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+async function register(router) {
+  router.get("/api/v1/invoices/:id/pdf", requireAuth, rbac.require("invoice:read"), async (req, res) => {
+    const row = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!row) return fail(res, 404, "not_found", "No such invoice.");
-    const inv = hydrate(row);
+    const inv = await hydrate(row);
     const pdf = renderInvoice(inv);
 
-    audit.record(req, { action: "invoice.pdf_generated", subjectType: "invoice", subjectId: inv.id, meta: { number: inv.number } });
+    await audit.record(req, { action: "invoice.pdf_generated", subjectType: "invoice", subjectId: inv.id, meta: { number: inv.number } });
     res.writeHead(200, {
       "content-type": "application/pdf",
       "content-length": pdf.length,

@@ -28,26 +28,26 @@ const publicProduct = (p) => ({
   priceInr: toRupees(p.price_paise),
 });
 
-function register(router) {
-  router.get("/api/v1/products", requireAuth, rbac.require("product:read"), (req, res) => {
+async function register(router) {
+  router.get("/api/v1/products", requireAuth, rbac.require("product:read"), async (req, res) => {
     const rows = req.query.all === "1"
-      ? all("SELECT * FROM product ORDER BY name")
-      : all("SELECT * FROM product WHERE active = 1 ORDER BY name");
+      ? await all("SELECT * FROM product ORDER BY name")
+      : await all("SELECT * FROM product WHERE active = 1 ORDER BY name");
     json(res, 200, { products: rows.map(publicProduct), count: rows.length });
   });
 
-  router.get("/api/v1/products/:id", requireAuth, rbac.require("product:read"), (req, res) => {
-    const p = get("SELECT * FROM product WHERE id = ? OR sku = ?", req.params.id, req.params.id);
+  router.get("/api/v1/products/:id", requireAuth, rbac.require("product:read"), async (req, res) => {
+    const p = await get("SELECT * FROM product WHERE id = ? OR sku = ?", req.params.id, req.params.id);
     if (!p) return fail(res, 404, "not_found", "No such product.");
     json(res, 200, { product: publicProduct(p) });
   });
 
-  router.post("/api/v1/products", requireAuth, rbac.require("product:write"), (req, res) => {
+  router.post("/api/v1/products", requireAuth, rbac.require("product:write"), async (req, res) => {
     const b = req.body || {};
     const sku = clean(b.sku).toUpperCase();
     const name = clean(b.name);
     if (!sku || !name) return fail(res, 400, "invalid", "sku and name are required.");
-    if (get("SELECT id FROM product WHERE sku = ?", sku))
+    if (await get("SELECT id FROM product WHERE sku = ?", sku))
       return fail(res, 409, "duplicate", `SKU ${sku} already exists.`);
 
     const kind = b.kind || "device";
@@ -76,18 +76,18 @@ function register(router) {
       active: 1,
       created_at: nowIso(),
     };
-    run(
+    await run(
       `INSERT INTO product(id, sku, name, kind, hw_rev, hsn_sac, gst_rate_pct, price_paise, warranty_months, active, created_at)
        VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
       p.id, p.sku, p.name, p.kind, p.hw_rev, p.hsn_sac, p.gst_rate_pct,
       p.price_paise, p.warranty_months, p.active, p.created_at,
     );
-    audit.record(req, { action: "product.created", subjectType: "product", subjectId: p.id, meta: { sku, name } });
+    await audit.record(req, { action: "product.created", subjectType: "product", subjectId: p.id, meta: { sku, name } });
     json(res, 201, { product: publicProduct(p) });
   });
 
-  router.patch("/api/v1/products/:id", requireAuth, rbac.require("product:write"), (req, res) => {
-    const p = get("SELECT * FROM product WHERE id = ?", req.params.id);
+  router.patch("/api/v1/products/:id", requireAuth, rbac.require("product:write"), async (req, res) => {
+    const p = await get("SELECT * FROM product WHERE id = ?", req.params.id);
     if (!p) return fail(res, 404, "not_found", "No such product.");
     const b = req.body || {};
 
@@ -107,17 +107,17 @@ function register(router) {
       warranty_months: b.warrantyMonths != null ? Number(b.warrantyMonths) : p.warranty_months,
       active: b.active != null ? (b.active ? 1 : 0) : p.active,
     };
-    run(
+    await run(
       `UPDATE product SET name=?, kind=?, hw_rev=?, hsn_sac=?, gst_rate_pct=?, price_paise=?, warranty_months=?, active=? WHERE id=?`,
       next.name, next.kind, next.hw_rev, next.hsn_sac, next.gst_rate_pct,
       next.price_paise, next.warranty_months, next.active, p.id,
     );
     // Price/tax changes are audited with before→after: an auditor will ask.
-    audit.record(req, {
+    await audit.record(req, {
       action: "product.updated", subjectType: "product", subjectId: p.id,
       meta: { before: { price_paise: p.price_paise, gst_rate_pct: p.gst_rate_pct }, after: { price_paise: next.price_paise, gst_rate_pct: next.gst_rate_pct } },
     });
-    json(res, 200, { product: publicProduct(get("SELECT * FROM product WHERE id = ?", p.id)) });
+    json(res, 200, { product: publicProduct(await get("SELECT * FROM product WHERE id = ?", p.id)) });
   });
 
   router.get("/api/v1/meta/gst-rates", requireAuth, (req, res) =>

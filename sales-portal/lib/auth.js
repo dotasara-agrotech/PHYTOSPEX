@@ -80,10 +80,10 @@ const clientIp = (req) => {
 };
 
 /** Create a session. mfaOk defaults to FALSE — a password alone never grants access. */
-function createSession(staffId, mfaOk = false, req = null) {
+async function createSession(staffId, mfaOk = false, req = null) {
   const token = newToken();
   const at = nowIso();
-  run(
+  await run(
     `INSERT INTO staff_session(token_hash, staff_id, created_at, last_seen_at, mfa_ok, mfa_at, ip, user_agent)
      VALUES(?,?,?,?,?,?,?,?)`,
     sessionPolicy.hashToken(token), staffId, at, at, mfaOk ? 1 : 0, mfaOk ? at : null,
@@ -93,36 +93,36 @@ function createSession(staffId, mfaOk = false, req = null) {
   return token;
 }
 
-const getSession = (token) =>
-  token ? get("SELECT * FROM staff_session WHERE token_hash = ?", sessionPolicy.hashToken(token)) || null : null;
+const getSession = async (token) =>
+  token ? await get("SELECT * FROM staff_session WHERE token_hash = ?", sessionPolicy.hashToken(token)) || null : null;
 
 /** Promote a half-authenticated session once a second factor is presented. */
-function markSessionMfa(token) {
+async function markSessionMfa(token) {
   const at = nowIso();
-  run("UPDATE staff_session SET mfa_ok = 1, mfa_at = ?, last_seen_at = ? WHERE token_hash = ?",
+  await run("UPDATE staff_session SET mfa_ok = 1, mfa_at = ?, last_seen_at = ? WHERE token_hash = ?",
     at, at, sessionPolicy.hashToken(token));
 }
 
 /** Keep the idle clock current, but only about once a minute (see shouldTouch). */
-function touchSession(token, session) {
+async function touchSession(token, session) {
   if (!sessionPolicy.shouldTouch({ lastSeenAt: session.last_seen_at })) return;
-  run("UPDATE staff_session SET last_seen_at = ? WHERE token_hash = ?", nowIso(), sessionPolicy.hashToken(token));
+  await run("UPDATE staff_session SET last_seen_at = ? WHERE token_hash = ?", nowIso(), sessionPolicy.hashToken(token));
 }
 
-const clearSession = (token) =>
-  run("DELETE FROM staff_session WHERE token_hash = ?", sessionPolicy.hashToken(token));
-const clearSessionsFor = (staffId) => run("DELETE FROM staff_session WHERE staff_id = ?", staffId);
+const clearSession = async (token) =>
+  await run("DELETE FROM staff_session WHERE token_hash = ?", sessionPolicy.hashToken(token));
+const clearSessionsFor = async (staffId) => await run("DELETE FROM staff_session WHERE staff_id = ?", staffId);
 
 /** Revoke every OTHER session for this account, keeping the caller signed in. */
-const clearOtherSessions = (staffId, keepToken) =>
-  run("DELETE FROM staff_session WHERE staff_id = ? AND token_hash != ?",
-    staffId, sessionPolicy.hashToken(keepToken)).changes || 0;
+const clearOtherSessions = async (staffId, keepToken) =>
+  (await run("DELETE FROM staff_session WHERE staff_id = ? AND token_hash != ?",
+    staffId, sessionPolicy.hashToken(keepToken))).changes || 0;
 
-const listSessions = (staffId) =>
-  all("SELECT * FROM staff_session WHERE staff_id = ? ORDER BY created_at DESC", staffId);
+const listSessions = async (staffId) =>
+  await all("SELECT * FROM staff_session WHERE staff_id = ? ORDER BY created_at DESC", staffId);
 
-const revokeSessionById = (staffId, tokenHash) =>
-  (run("DELETE FROM staff_session WHERE staff_id = ? AND token_hash = ?", staffId, String(tokenHash || "")).changes || 0) > 0;
+const revokeSessionById = async (staffId, tokenHash) =>
+  ((await run("DELETE FROM staff_session WHERE staff_id = ? AND token_hash = ?", staffId, String(tokenHash || ""))).changes || 0) > 0;
 
 const bearer = (req) => {
   const h = req.headers.authorization || "";
@@ -130,9 +130,9 @@ const bearer = (req) => {
 };
 
 /** Shared lookup for both guards: resolves the token to a session + staff row. */
-function resolve(req) {
+async function resolve(req) {
   const token = bearer(req);
-  const session = getSession(token);
+  const session = await getSession(token);
   // B04 — the staff row now comes from the SHARED identity store, not this
   // service's SQLite. Sessions stay local, so an HR sign-in mints nothing here.
   const staff = session ? staffStore.byId(session.staff_id) : null;
@@ -144,9 +144,9 @@ function resolve(req) {
  * The decision itself lives in shared/identity/session.js so all three portals
  * answer "may this request proceed" the same way.
  */
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const { fail } = require("./http");
-  const { token, session, staff } = resolve(req);
+  const { token, session, staff } = await resolve(req);
 
   const verdict = sessionPolicy.evaluate({
     hasSession: !!session,
@@ -167,12 +167,12 @@ function requireAuth(req, res, next) {
   if (!verdict.ok) {
     // An expired or orphaned session is DELETED, not merely refused — leaving
     // the row behind means the next request re-runs the same check forever.
-    if (verdict.revoke && token) clearSession(token);
+    if (verdict.revoke && token) await clearSession(token);
     const { ok, status, error, message, ...extra } = verdict;
     return fail(res, status, error, message, extra);
   }
 
-  touchSession(token, session);
+  await touchSession(token, session);
   req.actor = staff;
   req.token = token;
   req.session = session;
@@ -180,9 +180,9 @@ function requireAuth(req, res, next) {
 }
 
 /** Half guard: password verified, MFA not yet — ONLY the enrolment routes use it. */
-function requirePartial(req, res, next) {
+async function requirePartial(req, res, next) {
   const { fail } = require("./http");
-  const { token, session, staff } = resolve(req);
+  const { token, session, staff } = await resolve(req);
   if (!session || !staff) return fail(res, 401, "unauthorized", "Sign-in required.");
   req.actor = staff;
   req.token = token;

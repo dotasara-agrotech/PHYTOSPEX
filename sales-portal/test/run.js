@@ -11,8 +11,14 @@ const fs = require("node:fs");
 const http = require("node:http");
 const assert = require("node:assert");
 
-const DB = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sales-test-")), "sales.db");
-process.env.DB_FILE = DB;
+// D01 — the ledger is Postgres now, so the suite needs a real server rather than
+// a scratch file. Default points at the throwaway container in the README; CI
+// supplies its own via DB_URL. The identity store is still a JSON file, so it
+// keeps a temp directory of its own.
+const DB = process.env.DB_URL
+  || "postgres://postgres:testpw@127.0.0.1:55432/sales_test";
+process.env.DB_URL = DB;
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "sales-test-"));
 process.env.SALES_OWNER_EMAIL = "owner@test.local";
 process.env.SALES_OWNER_PASSWORD = "owner-password-1234";
 // The seeded password is ISSUED, so B01 forces a change at first sign-in.
@@ -111,13 +117,13 @@ const stepUp = async (token, email) => {
 };
 
 /** Make a session's second factor look old, so step-up (B06) must re-challenge. */
-const expireStepUp = (token) =>
-  dbmod.run("UPDATE staff_session SET mfa_at = ? WHERE token_hash = ?",
+const expireStepUp = async (token) =>
+  await dbmod.run("UPDATE staff_session SET mfa_at = ? WHERE token_hash = ?",
     new Date(Date.now() - 3600_000).toISOString(), sessionPolicy.hashToken(token));
 
 /** Age a session so the idle or absolute timeout (B08) must fire. */
-const ageSession = (token, { createdMsAgo = 0, lastSeenMsAgo = 0 } = {}) =>
-  dbmod.run("UPDATE staff_session SET created_at = ?, last_seen_at = ? WHERE token_hash = ?",
+const ageSession = async (token, { createdMsAgo = 0, lastSeenMsAgo = 0 } = {}) =>
+  await dbmod.run("UPDATE staff_session SET created_at = ?, last_seen_at = ? WHERE token_hash = ?",
     new Date(Date.now() - createdMsAgo).toISOString(),
     new Date(Date.now() - lastSeenMsAgo).toISOString(),
     sessionPolicy.hashToken(token));
@@ -132,6 +138,10 @@ function makeStaff(email, role, password = "staff-password-1234") {
 }
 
 (async () => {
+  // A file database was fresh by construction; a server is not. Dropping the
+  // schema first is what makes this suite repeatable against the same database.
+  await dbmod.pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+  await dbmod.ensureSchema();
   seedOwner();
   const server = http.createServer(handler).listen(0);
   await new Promise((r) => server.once("listening", r));
@@ -140,42 +150,42 @@ function makeStaff(email, role, password = "staff-password-1234") {
 
   // ───────────────────────────────────── money engine (I01)
   section("GST money engine (I01)");
-  await check("intra-state splits CGST + SGST, each half the rate", () => {
+  await check("intra-state splits CGST + SGST, each half the rate", async () => {
     const r = money.computeInvoice([{ qty: 1, unitPricePaise: 100000, gstRatePct: 18 }], { intraState: true });
     assert.strictEqual(r.taxablePaise, 100000);
     assert.strictEqual(r.cgstPaise + r.sgstPaise, 18000);
     assert.strictEqual(r.igstPaise, 0);
     assert.strictEqual(r.cgstPaise, 9000);
   });
-  await check("inter-state charges IGST at the full rate", () => {
+  await check("inter-state charges IGST at the full rate", async () => {
     const r = money.computeInvoice([{ qty: 1, unitPricePaise: 100000, gstRatePct: 18 }], { intraState: false });
     assert.strictEqual(r.igstPaise, 18000);
     assert.strictEqual(r.cgstPaise + r.sgstPaise, 0);
   });
-  await check("odd paise never go missing in the CGST/SGST split", () => {
+  await check("odd paise never go missing in the CGST/SGST split", async () => {
     // 333 paise of tax must split 167/166, not 166/166.
     const r = money.computeInvoice([{ qty: 1, unitPricePaise: 1850, gstRatePct: 18 }], { intraState: true });
     assert.strictEqual(r.cgstPaise + r.sgstPaise, r.taxPaise);
   });
-  await check("total is rounded to the rupee with the delta surfaced", () => {
+  await check("total is rounded to the rupee with the delta surfaced", async () => {
     const r = money.computeInvoice([{ qty: 3, unitPricePaise: 33333, gstRatePct: 18 }], { intraState: true });
     assert.strictEqual(r.totalPaise % 100, 0, "total must be whole rupees");
     assert.strictEqual(r.beforeRoundPaise + r.roundOffPaise, r.totalPaise);
   });
-  await check("discount reduces the taxable value before tax", () => {
+  await check("discount reduces the taxable value before tax", async () => {
     const r = money.computeInvoice([{ qty: 1, unitPricePaise: 100000, discountPaise: 10000, gstRatePct: 18 }], { intraState: false });
     assert.strictEqual(r.taxablePaise, 90000);
     assert.strictEqual(r.igstPaise, 16200);
   });
-  await check("amount in words uses the Indian system", () => {
+  await check("amount in words uses the Indian system", async () => {
     assert.strictEqual(money.amountInWords(12345600), "Rupees One Lakh Twenty Three Thousand Four Hundred Fifty Six Only");
     assert.match(money.amountInWords(50), /Fifty Paise/);
   });
-  await check("financial year rolls on 1 April", () => {
+  await check("financial year rolls on 1 April", async () => {
     assert.strictEqual(money.financialYear(new Date("2026-03-31")), "2025-26");
     assert.strictEqual(money.financialYear(new Date("2026-04-01")), "2026-27");
   });
-  await check("GSTIN validation accepts real formats and rejects junk", () => {
+  await check("GSTIN validation accepts real formats and rejects junk", async () => {
     assert.ok(money.isValidGstin("27AAPFU0939F1ZV"));
     assert.strictEqual(money.stateCodeFromGstin("27AAPFU0939F1ZV"), "27");
     for (const bad of ["27AAPFU0939F1Z", "AAPFU0939F1ZVX", "", "1234567890ABCDE"])
@@ -215,7 +225,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.ok(!dbmod.staff.byEmail("owner@test.local").must_change_password);
   });
 
-  await check("a plaintext bootstrap password is REFUSED in production", () => {
+  await check("a plaintext bootstrap password is REFUSED in production", async () => {
     const { loadBootstrapPassword, hashPassword } = require("../../shared/identity/password");
     const opts = { hashEnv: "X_HASH", fileEnv: "X_FILE", plainEnv: "X_PLAIN" };
 
@@ -272,7 +282,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   await check("wrong password is rejected", async () => {
     assert.strictEqual((await call("POST", "/api/v1/staff/login", { body: { email: "owner@test.local", password: "no" } })).status, 401);
   });
-  await check("unknown permission denies by default", () => {
+  await check("unknown permission denies by default", async () => {
     assert.strictEqual(require("../lib/rbac").can({ role: "owner" }, "made:up"), false);
   });
 
@@ -282,7 +292,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   // Interop, not self-consistency: an implementation can agree with itself and
   // still be rejected by every authenticator app. These are the published
   // RFC 6238 vectors (ASCII secret "12345678901234567890", SHA-1, 8 digits).
-  await check("TOTP matches the published RFC 6238 test vectors", () => {
+  await check("TOTP matches the published RFC 6238 test vectors", async () => {
     const secret = totpLib.base32Encode(Buffer.from("12345678901234567890", "ascii"));
     const vectors = [
       [59, "94287082"], [1111111109, "07081804"], [1111111111, "14050471"],
@@ -377,7 +387,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(again.status, 401, "a recovery code must be single-use");
   });
 
-  await check("TOTP secrets are encrypted at rest, and a wrong key cannot read them", () => {
+  await check("TOTP secrets are encrypted at rest, and a wrong key cannot read them", async () => {
     const row = dbmod.staff.byEmail("mfa@test.local");
     assert.ok(row.totp_secret, "a secret must be stored");
     const bare = mfaSecret.replace(/\s/g, "");
@@ -389,7 +399,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
       "a different key must fail to decrypt, not return garbage");
   });
 
-  await check("the session policy refuses a half-authenticated session", () => {
+  await check("the session policy refuses a half-authenticated session", async () => {
     const policy = require("../../shared/identity/session");
     assert.strictEqual(policy.evaluate({ hasSession: true, mfaOk: false, accountExists: true }).error, "mfa_required");
     assert.strictEqual(policy.evaluate({ hasSession: false, mfaOk: true, accountExists: true }).error, "unauthorized");
@@ -404,21 +414,21 @@ function makeStaff(email, role, password = "staff-password-1234") {
   // ───────────────────────────────────── session hardening (B08)
   section("Session hardening (B08)");
 
-  await check("the bearer token is NEVER stored — only its hash", () => {
-    const rows = dbmod.all("SELECT token_hash FROM staff_session");
+  await check("the bearer token is NEVER stored — only its hash", async () => {
+    const rows = await dbmod.all("SELECT token_hash FROM staff_session");
     assert.ok(rows.length > 0, "there should be live sessions to inspect");
     // The literal token must not appear anywhere in the session table.
     for (const r of rows)
       assert.ok(!r.token_hash.includes(mfaTok) && r.token_hash !== mfaTok,
         "a raw token is present in the store");
     assert.strictEqual(
-      dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?", mfaTok).n, 0,
+      (await dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?", mfaTok)).n, 0,
       "looking a session up by its RAW token must find nothing");
-    assert.ok(dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?",
-      sessionPolicy.hashToken(mfaTok)).n > 0, "but the hash must find it");
+    assert.ok((await dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?",
+      sessionPolicy.hashToken(mfaTok))).n > 0, "but the hash must find it");
     // The old plaintext-keyed table must be gone, not merely unused.
     assert.strictEqual(
-      dbmod.get("SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name='staff_token'").n, 0,
+      Number((await dbmod.get("SELECT COUNT(*) n FROM information_schema.tables WHERE table_name='staff_token'")).n), 0,
       "the plaintext-token table must be dropped");
   });
 
@@ -427,14 +437,14 @@ function makeStaff(email, role, password = "staff-password-1234") {
     const tok = await login("idle@test.local", "staff-password-1234");
     assert.strictEqual((await call("GET", "/api/v1/products", { token: tok })).status, 200);
 
-    ageSession(tok, { createdMsAgo: 60 * 60_000, lastSeenMsAgo: 45 * 60_000 }); // idle 45 min
+    await ageSession(tok, { createdMsAgo: 60 * 60_000, lastSeenMsAgo: 45 * 60_000 }); // idle 45 min
     const r = await call("GET", "/api/v1/products", { token: tok });
     assert.strictEqual(r.status, 401);
     assert.strictEqual(r.body.error, "session_expired");
     assert.strictEqual(r.body.reason, "idle");
     // Refusing is not enough — the row must be gone, or it lingers forever.
     assert.strictEqual(
-      dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?", sessionPolicy.hashToken(tok)).n, 0,
+      (await dbmod.get("SELECT COUNT(*) n FROM staff_session WHERE token_hash = ?", sessionPolicy.hashToken(tok))).n, 0,
       "an expired session must be deleted, not just refused");
   });
 
@@ -442,7 +452,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     makeStaff("abs@test.local", "viewer");
     const tok = await login("abs@test.local", "staff-password-1234");
     // Continuously active — last seen a second ago — but signed in 13h back.
-    ageSession(tok, { createdMsAgo: 13 * 3600_000, lastSeenMsAgo: 1000 });
+    await ageSession(tok, { createdMsAgo: 13 * 3600_000, lastSeenMsAgo: 1000 });
     const r = await call("GET", "/api/v1/products", { token: tok });
     assert.strictEqual(r.status, 401, "activity must not extend a session forever");
     assert.strictEqual(r.body.reason, "absolute");
@@ -451,7 +461,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   await check("an expired session cannot be rescued by the MFA path", async () => {
     makeStaff("exp2@test.local", "viewer");
     const tok = await login("exp2@test.local", "staff-password-1234");
-    ageSession(tok, { createdMsAgo: 60 * 60_000, lastSeenMsAgo: 50 * 60_000 });
+    await ageSession(tok, { createdMsAgo: 60 * 60_000, lastSeenMsAgo: 50 * 60_000 });
     // Expiry is checked BEFORE the mfaOk state, so the answer is "sign in
     // again", never "just re-verify your factor".
     const r = await call("GET", "/api/v1/staff/me", { token: tok });
@@ -459,7 +469,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.notStrictEqual(r.body.error, "mfa_required");
   });
 
-  await check("a session with no creation time is treated as expired (fails closed)", () => {
+  await check("a session with no creation time is treated as expired (fails closed)", async () => {
     const now = Date.now();
     assert.strictEqual(sessionPolicy.expiryState({ createdAt: null, now }).expired, true);
     assert.strictEqual(sessionPolicy.expiryState({ createdAt: "not-a-date", now }).expired, true);
@@ -536,7 +546,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual((await call("POST", `/api/v1/staff/${victimId}/mfa/reset`, { token: mgr })).status, 403);
 
     // Even the owner needs a CURRENT code (B06).
-    expireStepUp(owner);
+    await expireStepUp(owner);
     const stale = await call("POST", `/api/v1/staff/${victimId}/mfa/reset`, { token: owner });
     assert.strictEqual(stale.status, 403);
     assert.strictEqual(stale.body.error, "step_up_required");
@@ -548,7 +558,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     await stepUp(owner, "owner@test.local");
   });
 
-  await check("step-up freshness expires (B06)", () => {
+  await check("step-up freshness expires (B06)", async () => {
     const policy = require("../../shared/identity/session");
     const now = Date.now();
     assert.strictEqual(policy.stepUpState({ mfaAt: new Date(now - 10_000).toISOString(), now }).fresh, true);
@@ -650,13 +660,13 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(r.body.imported, 3);
   });
   await check("import is ALL-OR-NOTHING on a duplicate", async () => {
-    const before = dbmod.get("SELECT COUNT(*) AS n FROM serial_unit").n;
+    const before = (await dbmod.get("SELECT COUNT(*) AS n FROM serial_unit")).n;
     const r = await call("POST", "/api/v1/serials/import", {
       token: store, body: { productId: product.id, units: [{ serialNo: "PHY-0009" }, { serialNo: "PHY-0001" }] },
     });
     assert.ok(r.status >= 400, "should fail");
-    assert.strictEqual(dbmod.get("SELECT COUNT(*) AS n FROM serial_unit").n, before, "no partial rows");
-    assert.strictEqual(dbmod.get("SELECT id FROM serial_unit WHERE serial_no='PHY-0009'"), undefined);
+    assert.strictEqual((await dbmod.get("SELECT COUNT(*) AS n FROM serial_unit")).n, before, "no partial rows");
+    assert.strictEqual(await dbmod.get("SELECT id FROM serial_unit WHERE serial_no='PHY-0009'"), undefined);
   });
   await check("an illegal lifecycle transition is refused", async () => {
     const r = await call("POST", "/api/v1/serials/PHY-0001/status", { token: store, body: { status: "delivered" } });
@@ -683,11 +693,11 @@ function makeStaff(email, role, password = "staff-password-1234") {
     // 2 × 25,000 = 50,000 + 18% = 59,000
     assert.strictEqual(inv1.total_paise, 5900000);
   });
-  await check("the invoice number is INV/<FY>/0001", () => {
+  await check("the invoice number is INV/<FY>/0001", async () => {
     assert.match(inv1.number, /^INV\/\d{4}-\d{2}\/0001$/);
   });
-  await check("serials were bound and the warranty clock started", () => {
-    const s = dbmod.get("SELECT * FROM serial_unit WHERE serial_no='PHY-0001'");
+  await check("serials were bound and the warranty clock started", async () => {
+    const s = await dbmod.get("SELECT * FROM serial_unit WHERE serial_no='PHY-0001'");
     assert.strictEqual(s.status, "allocated");
     assert.strictEqual(s.invoice_id, inv1.id);
     assert.ok(s.warranty_end > s.warranty_start);
@@ -701,18 +711,18 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.ok(r.body.invoice.igst_paise > 0);
     assert.strictEqual(r.body.invoice.cgst_paise, 0);
   });
-  await check("numbering is CONSECUTIVE with no gaps", () => {
-    const nums = dbmod.all("SELECT number FROM invoice ORDER BY number").map((r) => r.number);
+  await check("numbering is CONSECUTIVE with no gaps", async () => {
+    const nums = (await dbmod.all("SELECT number FROM invoice ORDER BY number")).map((r) => r.number);
     const seqs = nums.map((n) => Number(n.split("/").pop()));
     assert.deepStrictEqual(seqs, seqs.map((_, i) => i + 1), `expected 1..n, got ${seqs}`);
   });
   await check("a FAILED invoice does not burn a number (gapless survives errors)", async () => {
-    const before = dbmod.get("SELECT value FROM sequence WHERE name='invoice'").value;
+    const before = (await dbmod.get("SELECT value FROM sequence WHERE name='invoice'")).value;
     const r = await call("POST", "/api/v1/invoices", {
       token: owner, body: { customerId: sameState.id, lines: [{ productId: "does-not-exist", qty: 1 }] },
     });
     assert.ok(r.status >= 400);
-    const after = dbmod.get("SELECT value FROM sequence WHERE name='invoice'").value;
+    const after = (await dbmod.get("SELECT value FROM sequence WHERE name='invoice'")).value;
     assert.strictEqual(after, before, "counter must not advance on a failed invoice");
   });
   await check("a serial cannot be sold twice", async () => {
@@ -786,7 +796,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   // Asserted end-to-end on the real route, because a policy unit test alone
   // would not prove the guard is actually mounted on the money operation.
   await check("a stale session cannot void an invoice until it steps up (B06)", async () => {
-    expireStepUp(owner);
+    await expireStepUp(owner);
     const stale = await call("POST", `/api/v1/invoices/${inv1.id}/void`, { token: owner, body: { reason: "oops" } });
     assert.strictEqual(stale.status, 403, "an hour-old factor must not be able to void");
     assert.strictEqual(stale.body.error, "step_up_required");
@@ -823,7 +833,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
     const r = await call("POST", `/api/v1/invoices/${inv1.id}/dispatch`, { token: store, body: { carrier: "BlueDart", destination: "Hamirpur" } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     assert.strictEqual(r.body.dispatched, 2);
-    assert.strictEqual(dbmod.get("SELECT status FROM serial_unit WHERE serial_no='PHY-0001'").status, "dispatched");
+    assert.strictEqual((await dbmod.get("SELECT status FROM serial_unit WHERE serial_no='PHY-0001'")).status, "dispatched");
   });
   await check("an inter-state consignment over Rs.50,000 REFUSES to move without an e-way bill", async () => {
     // Build a large inter-state invoice: 3 units at 25k = 75k > 50k threshold.
@@ -846,7 +856,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   await check("delivery completes the lifecycle", async () => {
     const r = await call("POST", `/api/v1/invoices/${inv1.id}/deliver`, { token: store, body: {} });
     assert.strictEqual(r.status, 200);
-    assert.strictEqual(dbmod.get("SELECT status FROM serial_unit WHERE serial_no='PHY-0001'").status, "delivered");
+    assert.strictEqual((await dbmod.get("SELECT status FROM serial_unit WHERE serial_no='PHY-0001'")).status, "delivered");
   });
   await check("warranty lookup answers the support desk's question", async () => {
     const r = await call("GET", "/api/v1/warranty/PHY-0001", { token: sales });
@@ -962,6 +972,7 @@ function makeStaff(email, role, password = "staff-password-1234") {
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(56)}`);
   console.log(failures.length ? `${pass}/${total} passed — FAILED:\n  - ${failures.join("\n  - ")}` : `ALL ${total} CHECKS PASSED`);
-  fs.rmSync(path.dirname(DB), { recursive: true, force: true });
+  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
+  await dbmod.close();
   process.exit(failures.length ? 1 : 0);
 })();

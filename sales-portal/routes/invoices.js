@@ -29,8 +29,8 @@ const { nextNumber, peek } = require("../lib/numbering");
 
 const clean = (s) => String(s ?? "").trim();
 
-function loadSeller() {
-  const s = getSetting("company", null);
+async function loadSeller() {
+  const s = await getSetting("company", null);
   if (!s || !s.gstin || !s.stateCode)
     throw Object.assign(
       new Error("Company GSTIN and state are not configured. Set them before issuing an invoice (phase A02)."),
@@ -40,13 +40,13 @@ function loadSeller() {
 }
 
 /** Assemble a full invoice with its lines, payments and serials. */
-function hydrate(inv) {
+async function hydrate(inv) {
   if (!inv) return null;
-  const lines = all("SELECT * FROM invoice_line WHERE invoice_id = ?", inv.id).map((l) => ({
+  const lines = (await all("SELECT * FROM invoice_line WHERE invoice_id = ?", inv.id)).map((l) => ({
     ...l,
     serials: l.serial_ids_json ? JSON.parse(l.serial_ids_json) : [],
   }));
-  const payments = all("SELECT * FROM payment WHERE invoice_id = ? ORDER BY date", inv.id);
+  const payments = await all("SELECT * FROM payment WHERE invoice_id = ? ORDER BY date", inv.id);
   const paid = payments.reduce((s, p) => s + p.amount_paise, 0);
   return {
     ...inv,
@@ -61,31 +61,31 @@ function hydrate(inv) {
   };
 }
 
-function register(router) {
-  router.get("/api/v1/invoices", requireAuth, rbac.require("invoice:read"), (req, res) => {
-    const rows = all(`SELECT i.*, c.legal_name AS customer_name
+async function register(router) {
+  router.get("/api/v1/invoices", requireAuth, rbac.require("invoice:read"), async (req, res) => {
+    const rows = await all(`SELECT i.*, c.legal_name AS customer_name
                       FROM invoice i LEFT JOIN customer c ON c.id = i.customer_id
                       ORDER BY i.date DESC, i.number DESC`);
     const filtered = req.query.status ? rows.filter((r) => r.status === req.query.status) : rows;
     json(res, 200, {
       invoices: filtered,
       count: filtered.length,
-      nextNumber: peek("invoice"),
+      nextNumber: await peek("invoice"),
     });
   });
 
-  router.get("/api/v1/invoices/:id", requireAuth, rbac.require("invoice:read"), (req, res) => {
-    const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+  router.get("/api/v1/invoices/:id", requireAuth, rbac.require("invoice:read"), async (req, res) => {
+    const inv = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
-    json(res, 200, { invoice: hydrate(inv) });
+    json(res, 200, { invoice: await hydrate(inv) });
   });
 
   // --- issue a tax invoice ---
-  router.post("/api/v1/invoices", requireAuth, rbac.require("invoice:issue"), (req, res) => {
+  router.post("/api/v1/invoices", requireAuth, rbac.require("invoice:issue"), async (req, res) => {
     const b = req.body || {};
-    const seller = loadSeller();
+    const seller = await loadSeller();
 
-    const customer = get("SELECT * FROM customer WHERE id = ?", clean(b.customerId));
+    const customer = await get("SELECT * FROM customer WHERE id = ?", clean(b.customerId));
     if (!customer) return fail(res, 400, "invalid", "customerId does not match a customer.");
 
     const inputLines = Array.isArray(b.lines) ? b.lines : null;
@@ -100,7 +100,7 @@ function register(router) {
     // Resolve every line against the catalogue and SNAPSHOT its tax attributes.
     const resolved = [];
     for (const l of inputLines) {
-      const product = get("SELECT * FROM product WHERE id = ? OR sku = ?", clean(l.productId), clean(l.productId));
+      const product = await get("SELECT * FROM product WHERE id = ? OR sku = ?", clean(l.productId), clean(l.productId));
       if (!product) return fail(res, 400, "invalid", `Unknown product on a line: ${l.productId}`);
       const qty = Number(l.qty);
       if (!Number.isFinite(qty) || qty <= 0)
@@ -119,7 +119,7 @@ function register(router) {
       const serialNos = Array.isArray(l.serials) ? l.serials.map(clean).filter(Boolean) : [];
       const serialRows = [];
       for (const sn of serialNos) {
-        const s = get("SELECT * FROM serial_unit WHERE serial_no = ?", sn);
+        const s = await get("SELECT * FROM serial_unit WHERE serial_no = ?", sn);
         if (!s) return fail(res, 400, "invalid", `Unknown serial ${sn}.`);
         if (s.product_id !== product.id)
           return fail(res, 400, "invalid", `Serial ${sn} is not a ${product.sku}.`);
@@ -153,11 +153,11 @@ function register(router) {
     const date = clean(b.date) || new Date().toISOString().slice(0, 10);
 
     // Everything below is one transaction: number, invoice, lines, serials.
-    const created = tx(() => {
-      const { number, fy } = nextNumber("invoice", new Date(date));
+    const created = await tx(async () => {
+      const { number, fy } = await nextNumber("invoice", new Date(date));
       const invId = uid();
 
-      run(`INSERT INTO invoice(id, number, fy, type, date, customer_id, place_of_supply_state, intra_state,
+      await run(`INSERT INTO invoice(id, number, fy, type, date, customer_id, place_of_supply_state, intra_state,
              seller_json, buyer_json, taxable_paise, cgst_paise, sgst_paise, igst_paise,
              round_off_paise, total_paise, amount_words, status, reverse_charge, notes, orig_invoice_id, created_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -172,10 +172,10 @@ function register(router) {
         computed.roundOffPaise, computed.totalPaise, computed.amountWords,
         "unpaid", 0, clean(b.notes) || null, null, nowIso());
 
-      resolved.forEach((r, i) => {
+      resolved.forEach(async (r, i) => {
         const c = computed.lines[i];
         const lineId = uid();
-        run(`INSERT INTO invoice_line(id, invoice_id, product_id, description, hsn_sac, qty,
+        await run(`INSERT INTO invoice_line(id, invoice_id, product_id, description, hsn_sac, qty,
                unit_price_paise, discount_paise, taxable_paise, gst_rate_pct,
                cgst_paise, sgst_paise, igst_paise, serial_ids_json)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -191,7 +191,7 @@ function register(router) {
           const start = date;
           const end = new Date(date);
           end.setMonth(end.getMonth() + months);
-          run(`UPDATE serial_unit SET status='allocated', customer_id=?, invoice_id=?, warranty_start=?, warranty_end=? WHERE id=?`,
+          await run(`UPDATE serial_unit SET status='allocated', customer_id=?, invoice_id=?, warranty_start=?, warranty_end=? WHERE id=?`,
             customer.id, invId, start, end.toISOString().slice(0, 10), s.id);
         }
       });
@@ -199,7 +199,7 @@ function register(router) {
       return { id: invId, number };
     });
 
-    audit.record(req, {
+    await audit.record(req, {
       action: "invoice.issued", subjectType: "invoice", subjectId: created.id,
       meta: {
         number: created.number, customer: customer.legal_name,
@@ -208,7 +208,7 @@ function register(router) {
       },
     });
 
-    json(res, 201, { invoice: hydrate(get("SELECT * FROM invoice WHERE id = ?", created.id)) });
+    json(res, 201, { invoice: await hydrate(await get("SELECT * FROM invoice WHERE id = ?", created.id)) });
   });
 
   // --- void (owner only) ---
@@ -217,12 +217,12 @@ function register(router) {
   // B06 step-up: a void destroys the effect of a legal document, so it needs a
   // second factor presented in the last few minutes — not merely a session
   // authenticated this morning and left open on an unattended laptop.
-  router.post("/api/v1/invoices/:id/void", requireAuth, rbac.require("invoice:void"), requireStepUp, (req, res) => {
-    const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+  router.post("/api/v1/invoices/:id/void", requireAuth, rbac.require("invoice:void"), requireStepUp, async (req, res) => {
+    const inv = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
     if (inv.status === "void") return fail(res, 409, "already_void", "This invoice is already void.");
 
-    const paid = all("SELECT * FROM payment WHERE invoice_id = ?", inv.id)
+    const paid = (await all("SELECT * FROM payment WHERE invoice_id = ?", inv.id))
       .reduce((s, p) => s + p.amount_paise, 0);
     if (paid > 0) {
       audit.denied(req, "invoice.void_blocked", { number: inv.number, paidPaise: paid });
@@ -232,14 +232,14 @@ function register(router) {
     const reason = clean((req.body || {}).reason);
     if (!reason) return fail(res, 400, "invalid", "A reason is required to void an invoice.");
 
-    tx(() => {
-      run("UPDATE invoice SET status='void', notes = ? WHERE id = ?",
+    await tx(async () => {
+      await run("UPDATE invoice SET status='void', notes = ? WHERE id = ?",
         `${inv.notes ? inv.notes + " | " : ""}VOID: ${reason}`, inv.id);
       // Release its serials back to stock.
-      run("UPDATE serial_unit SET status='in_stock', customer_id=NULL, invoice_id=NULL, warranty_start=NULL, warranty_end=NULL WHERE invoice_id = ?", inv.id);
+      await run("UPDATE serial_unit SET status='in_stock', customer_id=NULL, invoice_id=NULL, warranty_start=NULL, warranty_end=NULL WHERE invoice_id = ?", inv.id);
     });
-    audit.record(req, { action: "invoice.voided", subjectType: "invoice", subjectId: inv.id, meta: { number: inv.number, reason } });
-    json(res, 200, { invoice: hydrate(get("SELECT * FROM invoice WHERE id = ?", inv.id)) });
+    await audit.record(req, { action: "invoice.voided", subjectType: "invoice", subjectId: inv.id, meta: { number: inv.number, reason } });
+    json(res, 200, { invoice: await hydrate(await get("SELECT * FROM invoice WHERE id = ?", inv.id)) });
   });
 }
 

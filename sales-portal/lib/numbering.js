@@ -30,16 +30,16 @@ const SERIES = {
  *
  * Returns e.g. { number: "INV/2026-27/0001", seqValue: 1, fy: "2026-27" }
  */
-function nextNumber(type, date = new Date(), { prefixOverride = null } = {}) {
+async function nextNumber(type, date = new Date(), { prefixOverride = null } = {}) {
   const series = SERIES[type];
   if (!series) throw new Error(`Unknown document series: ${type}`);
   const fy = financialYear(date);
 
-  const row = get("SELECT value FROM sequence WHERE name = ? AND fy = ?", series.seq, fy);
+  const row = await get("SELECT value FROM sequence WHERE name = ? AND fy = ?", series.seq, fy);
   const nextVal = (row ? row.value : 0) + 1;
 
-  if (row) run("UPDATE sequence SET value = ? WHERE name = ? AND fy = ?", nextVal, series.seq, fy);
-  else run("INSERT INTO sequence(name, fy, value) VALUES(?,?,?)", series.seq, fy, nextVal);
+  if (row) await run("UPDATE sequence SET value = ? WHERE name = ? AND fy = ?", nextVal, series.seq, fy);
+  else await run("INSERT INTO sequence(name, fy, value) VALUES(?,?,?)", series.seq, fy, nextVal);
 
   const prefix = prefixOverride || series.prefix;
   return {
@@ -50,11 +50,11 @@ function nextNumber(type, date = new Date(), { prefixOverride = null } = {}) {
 }
 
 /** Current counter without consuming it (for dashboards / "next number will be"). */
-function peek(type, date = new Date()) {
+async function peek(type, date = new Date()) {
   const series = SERIES[type];
   if (!series) throw new Error(`Unknown document series: ${type}`);
   const fy = financialYear(date);
-  const row = get("SELECT value FROM sequence WHERE name = ? AND fy = ?", series.seq, fy);
+  const row = await get("SELECT value FROM sequence WHERE name = ? AND fy = ?", series.seq, fy);
   return { fy, issued: row ? row.value : 0, next: (row ? row.value : 0) + 1 };
 }
 

@@ -14,8 +14,8 @@ const money = require("../lib/money");
 const MODES = ["cash", "upi", "neft", "rtgs", "imps", "cheque", "card", "gateway", "adjustment"];
 const clean = (s) => String(s ?? "").trim();
 
-const paidFor = (invoiceId) =>
-  all("SELECT amount_paise FROM payment WHERE invoice_id = ?", invoiceId)
+const paidFor = async (invoiceId) =>
+  (await all("SELECT amount_paise FROM payment WHERE invoice_id = ?", invoiceId))
     .reduce((s, p) => s + p.amount_paise, 0);
 
 function statusFor(invoice, paid) {
@@ -25,9 +25,9 @@ function statusFor(invoice, paid) {
   return "partial";
 }
 
-function register(router) {
-  router.get("/api/v1/payments", requireAuth, rbac.require("payment:read"), (req, res) => {
-    const rows = all(`SELECT p.*, i.number AS invoice_number, c.legal_name AS customer_name
+async function register(router) {
+  router.get("/api/v1/payments", requireAuth, rbac.require("payment:read"), async (req, res) => {
+    const rows = await all(`SELECT p.*, i.number AS invoice_number, c.legal_name AS customer_name
                       FROM payment p
                       LEFT JOIN invoice i ON i.id = p.invoice_id
                       LEFT JOIN customer c ON c.id = i.customer_id
@@ -35,8 +35,8 @@ function register(router) {
     json(res, 200, { payments: rows, count: rows.length });
   });
 
-  router.post("/api/v1/invoices/:id/payments", requireAuth, rbac.require("payment:record"), (req, res) => {
-    const inv = get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
+  router.post("/api/v1/invoices/:id/payments", requireAuth, rbac.require("payment:record"), async (req, res) => {
+    const inv = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
     if (inv.status === "void")
       return fail(res, 409, "void", "This invoice is void — payments cannot be recorded against it.");
@@ -50,7 +50,7 @@ function register(router) {
     if (!MODES.includes(mode))
       return fail(res, 400, "invalid", `mode must be one of ${MODES.join(", ")}.`);
 
-    const already = paidFor(inv.id);
+    const already = await paidFor(inv.id);
     const balance = inv.total_paise - already;
     if (amount > balance)
       return fail(res, 409, "overpayment",
@@ -64,14 +64,14 @@ function register(router) {
       notes: clean(b.notes) || null, created_at: nowIso(),
     };
 
-    tx(() => {
-      run(`INSERT INTO payment(id, invoice_id, date, amount_paise, mode, ref_no, notes, created_at)
+    await tx(async () => {
+      await run(`INSERT INTO payment(id, invoice_id, date, amount_paise, mode, ref_no, notes, created_at)
            VALUES(?,?,?,?,?,?,?,?)`,
         p.id, p.invoice_id, p.date, p.amount_paise, p.mode, p.ref_no, p.notes, p.created_at);
-      run("UPDATE invoice SET status = ? WHERE id = ?", statusFor(inv, already + amount), inv.id);
+      await run("UPDATE invoice SET status = ? WHERE id = ?", statusFor(inv, already + amount), inv.id);
     });
 
-    audit.record(req, {
+    await audit.record(req, {
       action: "payment.recorded", subjectType: "invoice", subjectId: inv.id,
       meta: { number: inv.number, amountPaise: amount, mode, refNo: p.ref_no },
     });
@@ -88,8 +88,8 @@ function register(router) {
   });
 
   // --- receivables / aging (I11) ---
-  router.get("/api/v1/reports/receivables", requireAuth, rbac.require("report:read"), (req, res) => {
-    const invoices = all(`SELECT i.*, c.legal_name AS customer_name, c.credit_terms_days
+  router.get("/api/v1/reports/receivables", requireAuth, rbac.require("report:read"), async (req, res) => {
+    const invoices = await all(`SELECT i.*, c.legal_name AS customer_name, c.credit_terms_days
                           FROM invoice i LEFT JOIN customer c ON c.id = i.customer_id
                           WHERE i.status != 'void'`);
     const today = new Date();
@@ -98,7 +98,7 @@ function register(router) {
     let outstanding = 0;
 
     for (const inv of invoices) {
-      const paid = paidFor(inv.id);
+      const paid = await paidFor(inv.id);
       const bal = inv.total_paise - paid;
       if (bal <= 0) continue;
       outstanding += bal;
@@ -120,16 +120,16 @@ function register(router) {
   });
 
   // --- GST summary for the CA (I14, minimal but real) ---
-  router.get("/api/v1/reports/gst", requireAuth, rbac.require("report:read"), (req, res) => {
+  router.get("/api/v1/reports/gst", requireAuth, rbac.require("report:read"), async (req, res) => {
     const fy = clean(req.query.fy) || money.financialYear();
-    const invoices = all("SELECT * FROM invoice WHERE fy = ? AND status != 'void' ORDER BY number", fy);
+    const invoices = await all("SELECT * FROM invoice WHERE fy = ? AND status != 'void' ORDER BY number", fy);
     const byRate = {};
     let taxable = 0, cgst = 0, sgst = 0, igst = 0;
 
     for (const inv of invoices) {
       taxable += inv.taxable_paise; cgst += inv.cgst_paise;
       sgst += inv.sgst_paise; igst += inv.igst_paise;
-      for (const l of all("SELECT * FROM invoice_line WHERE invoice_id = ?", inv.id)) {
+      for (const l of await all("SELECT * FROM invoice_line WHERE invoice_id = ?", inv.id)) {
         const k = String(l.gst_rate_pct);
         byRate[k] = byRate[k] || { ratePct: l.gst_rate_pct, taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0 };
         byRate[k].taxablePaise += l.taxable_paise;

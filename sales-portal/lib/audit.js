@@ -13,10 +13,10 @@
 const { run, all, get } = require("./db");
 const crypto = require("node:crypto");
 
-function record(req, entry) {
+async function record(req, entry) {
   const actor = (req && req.actor) || {};
   const id = crypto.randomUUID();
-  run(
+  await run(
     `INSERT INTO audit(id, at, actor_type, actor_id, actor_email, action, subject_type, subject_id, ip, meta_json)
      VALUES(?,?,?,?,?,?,?,?,?,?)`,
     id,
@@ -33,14 +33,14 @@ function record(req, entry) {
   return id;
 }
 
-const denied = (req, action, meta) => record(req, { action, subjectType: "denied", meta });
+const denied = async (req, action, meta) => record(req, { action, subjectType: "denied", meta });
 
-const list = (limit = 100) =>
-  all("SELECT * FROM audit ORDER BY at DESC LIMIT ?", Math.min(500, Math.max(1, limit)));
+const list = async (limit = 100) =>
+  await all("SELECT * FROM audit ORDER BY at DESC LIMIT ?", Math.min(500, Math.max(1, limit)));
 
-const forSubject = (subjectType, subjectId) =>
-  all("SELECT * FROM audit WHERE subject_type = ? AND subject_id = ? ORDER BY at DESC", subjectType, subjectId);
+const forSubject = async (subjectType, subjectId) =>
+  await all("SELECT * FROM audit WHERE subject_type = ? AND subject_id = ? ORDER BY at DESC", subjectType, subjectId);
 
-const count = () => get("SELECT COUNT(*) AS n FROM audit").n;
+const count = async () => (await get("SELECT COUNT(*) AS n FROM audit")).n;
 
 module.exports = { record, denied, list, forSubject, count };
