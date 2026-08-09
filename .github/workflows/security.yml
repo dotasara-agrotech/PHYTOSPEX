@@ -51,9 +51,14 @@ jobs:
       # Dependencies must be present for `npm audit` and `npm sbom` to resolve
       # a tree. `npm ci` (not `install`) so the lockfile is authoritative — if
       # it has drifted from package.json this step fails, which is the point.
+      # sales-portal joined this list in D01. It was absent because it had no
+      # dependencies at all, and that assumption outlived the fact by exactly
+      # one commit: `npm sbom` then failed with "missing: pg". Locally the scan
+      # passed, because a developer's node_modules is already there — the same
+      # gap that let an untracked lockfile look fine on a laptop and break CI.
       - name: Install dependencies from lockfiles
         run: |
-          for svc in portal hr-portal website; do
+          for svc in portal hr-portal sales-portal website; do
             echo "── $svc"
             (cd "$svc" && npm ci --omit=dev)
           done
