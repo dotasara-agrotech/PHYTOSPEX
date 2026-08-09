@@ -460,6 +460,301 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(r.body.ok, false);
   });
 
+  // ------------------------------------------------- letters & certificates
+  //
+  // The property this section exists for is the one in the header of
+  // lib/letters.js: a letter may PRINT a salary and the portal must never STORE
+  // one. Everything else here is ordinary, but that assertion is the reason
+  // this feature was allowed to coexist with the PII boundary above.
+  section("Letters & certificates (J13)");
+
+  /** Fetch a PDF (or the JSON error that came instead of one). */
+  const pdfCall = async (method, url, { token, body } = {}) => {
+    const res = await fetch(base + url, {
+      method,
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const buf = Buffer.from(await res.arrayBuffer());
+    const isPdf = (res.headers.get("content-type") || "").includes("application/pdf");
+    let json = null;
+    if (!isPdf) { try { json = JSON.parse(buf.toString("utf8")); } catch { /* not JSON either */ } }
+    return { status: res.status, headers: res.headers, buf, body: json, text: buf.toString("latin1") };
+  };
+
+  await check("a letter cannot be issued before the issuing entity is configured", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token,
+      body: { employeeId: mgr.body.employee.id, designation: "Field Lead", joiningDate: "2026-09-01" },
+    });
+    assert.strictEqual(r.status, 409);
+    assert.strictEqual(r.body.error, "organisation_unconfigured");
+  });
+
+  await check("only an account manager can set the issuing entity", async () => {
+    const r = await call("PUT", "/api/v1/organisation", {
+      token: mgrS.token, body: { legalName: "Rogue Ltd" },
+    });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.body.need, "account:manage");
+  });
+
+  await check("the issuing entity can be configured", async () => {
+    const r = await call("PUT", "/api/v1/organisation", {
+      token: admin.token,
+      body: {
+        legalName: "Dotasara Agrotech Private Limited",
+        address: "Plot 12, Hamirpur, Himachal Pradesh 177001",
+        cin: "U01100HP2026PTC012345", email: "hr@dotasaraagrotech.in",
+        docPrefix: "DA", signatoryName: "Ronak Dotasara", signatoryRole: "Director",
+      },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.organisation.docPrefix, "DA");
+  });
+
+  await check("the catalogue declares every template and what each needs", async () => {
+    const r = await call("GET", "/api/v1/letters/kinds", { token: admin.token });
+    assert.strictEqual(r.status, 200);
+    const keys = r.body.kinds.map((k) => k.key);
+    for (const k of ["offer_letter", "appointment_letter", "internship_offer", "internship_completion",
+      "ppo", "confirmation_letter", "experience_letter", "relieving_letter",
+      "employment_verification", "noc", "warning_letter"])
+      assert.ok(keys.includes(k), `template catalogue missing ${k}`);
+    // The blocked half must stay visible, not be quietly dropped.
+    assert.ok(r.body.blocked.some((b) => b.key === "payslip" && b.blockedBy.includes("J05")));
+  });
+
+  await check("a template refuses to render without the fields it needs", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token, body: { employeeId: mgr.body.employee.id },
+    });
+    assert.strictEqual(r.status, 400);
+    assert.deepStrictEqual(r.body.fields.sort(), ["designation", "joiningDate"]);
+  });
+
+  await check("a malformed date is refused rather than printed as Invalid Date", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token,
+      body: { employeeId: mgr.body.employee.id, designation: "Field Lead", joiningDate: "01-09-2026" },
+    });
+    assert.strictEqual(r.status, 400);
+    assert.ok(r.body.fields.includes("joiningDate"));
+  });
+
+  await check("a text field whose name merely ENDS in 'To' is not validated as a date", async () => {
+    // Regression: date fields were matched with /To$|From$/i, which also caught
+    // `reportingTo`. "Head of Engineering" is not a date, so a perfectly valid
+    // offer letter came back 400. Date fields are now an explicit list.
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id, designation: "Field Lead",
+        joiningDate: "2026-09-01", reportingTo: "Head of Engineering",
+      },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.text.includes("Head of Engineering"), "the reporting line must reach the page");
+  });
+
+  await check("the template catalogue tells the UI which fields are dates", async () => {
+    const r = await call("GET", "/api/v1/letters/kinds", { token: admin.token });
+    const offer = r.body.kinds.find((k) => k.key === "offer_letter");
+    assert.ok(offer.dateFields.includes("joiningDate"));
+    assert.ok(!offer.dateFields.includes("reportingTo"), "reportingTo is free text, not a date");
+    assert.deepStrictEqual(offer.moneyFields, ["ctcAnnualInr"]);
+  });
+
+  let offerNo = null;
+  let offerHash = null;
+  await check("an offer letter renders as a numbered PDF", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id, designation: "Field Lead",
+        joiningDate: "2026-09-01", location: "Hamirpur", ctcAnnualInr: 850000,
+      },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.headers.get("content-type"), "application/pdf");
+    assert.ok(r.text.startsWith("%PDF-1.4"), "must be a PDF");
+    offerNo = r.headers.get("x-document-number");
+    offerHash = r.headers.get("x-document-sha256");
+    assert.ok(/^DA\/OFR\/\d{4}-\d{2}\/\d{4}$/.test(offerNo), `unexpected number: ${offerNo}`);
+    assert.ok(/^[0-9a-f]{64}$/.test(offerHash), "the issued bytes must be hashed");
+    assert.ok(r.text.includes("OFFER OF EMPLOYMENT") && r.text.includes("Manager One"));
+  });
+
+  // ★ The assertion this whole feature hangs on.
+  await check("the salary is PRINTED on the letter but NEVER written to the store", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id, designation: "Field Lead",
+        joiningDate: "2026-09-01", ctcAnnualInr: 1234567,
+      },
+    });
+    assert.strictEqual(r.status, 200);
+    const docNo = r.headers.get("x-document-number");
+    // Printed: the grouped figure is on the page.
+    assert.ok(r.text.includes("12,34,567.00"), "the letter must actually state the compensation");
+
+    // Not stored: the FIGURE appears nowhere in the store file, in any form.
+    // The field NAME is expected to appear — `redactedParams` and the audit
+    // detail both name what was withheld, which is the point of them.
+    const raw = fs.readFileSync(STORE, "utf8");
+    for (const needle of ["1234567", "12,34,567", "12.34.567"])
+      assert.ok(!raw.includes(needle), `the store leaked the compensation ("${needle}")`);
+
+    // The register knows a figure was supplied, and that it was not kept.
+    const reg = await call("GET", "/api/v1/letters/register", { token: admin.token });
+    const entry = reg.body.documents.find((d) => d.docNo === docNo);
+    assert.ok(entry, "the issue must be registered");
+    assert.deepStrictEqual(entry.redactedParams, ["ctcAnnualInr"]);
+    assert.strictEqual(entry.params.ctcAnnualInr, undefined);
+    assert.strictEqual(entry.params.designation, "Field Lead", "non-money params ARE kept");
+  });
+
+  await check("the audit entry records the issue without recording the figure", async () => {
+    const entries = db.allAudit().filter((e) => e.action === "letter.issued");
+    assert.ok(entries.length >= 2);
+    for (const e of entries) {
+      assert.ok(!/1234567|12,34,567/.test(JSON.stringify(e)), "the audit trail leaked the compensation");
+      assert.ok(/DA\/OFR\//.test(e.detail), "the audit entry must name the document");
+    }
+  });
+
+  await check("a draft is stamped, burns no number and is not registered", async () => {
+    const before = (await call("GET", "/api/v1/letters/register", { token: admin.token })).body.count;
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id, designation: "Field Lead",
+        joiningDate: "2026-09-01", draft: true,
+      },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.headers.get("x-document-number"), "draft");
+    assert.ok(r.text.includes("SPECIMEN"), "a draft must be stamped on its face");
+    const after = (await call("GET", "/api/v1/letters/register", { token: admin.token })).body.count;
+    assert.strictEqual(after, before, "a draft must not enter the register");
+
+    // The next real issue must still be 0003 — the draft consumed nothing.
+    const next = await pdfCall("POST", "/api/v1/letters/noc", {
+      token: admin.token,
+      body: { employeeId: mgr.body.employee.id, purpose: "attending a trade fair in Germany" },
+    });
+    assert.strictEqual(next.status, 200);
+    assert.ok(/\/OFR\/.*0003$|\/NOC\/.*0001$/.test(next.headers.get("x-document-number")),
+      `series must be per-document-type: got ${next.headers.get("x-document-number")}`);
+  });
+
+  await check("an experience letter is refused while the employee is still employed", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/experience_letter", {
+      token: admin.token, body: { employeeId: mgr.body.employee.id },
+    });
+    assert.strictEqual(r.status, 409);
+    assert.strictEqual(r.body.error, "wrong_state");
+  });
+
+  await check("a service certificate is refused while the dates it states are missing", async () => {
+    // `rep` (E002) was offboarded above, so status is right — but it was created
+    // without a joining date. A certificate that states a period of service and
+    // prints "—" for its start is not a document anybody can use.
+    const r = await pdfCall("POST", "/api/v1/letters/experience_letter", {
+      token: admin.token, body: { employeeId: rep.body.employee.id },
+    });
+    assert.strictEqual(r.status, 409);
+    assert.strictEqual(r.body.error, "incomplete_record");
+    assert.deepStrictEqual(r.body.fields, ["joinedOn"]);
+  });
+
+  await check("an experience letter renders once the record is complete", async () => {
+    const patch = await call("PATCH", `/api/v1/employees/${rep.body.employee.id}`, {
+      token: admin.token, body: { joinedOn: "2026-01-15" },
+    });
+    assert.strictEqual(patch.status, 200, JSON.stringify(patch.body));
+
+    const r = await pdfCall("POST", "/api/v1/letters/experience_letter", {
+      token: admin.token, body: { employeeId: rep.body.employee.id },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.text.includes("TO WHOMSOEVER IT MAY CONCERN"));
+    assert.ok(r.text.includes("Report One"));
+  });
+
+  await check("a relieving letter renders for a leaver", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/relieving_letter", {
+      token: admin.token, body: { employeeId: rep.body.employee.id, resignationDate: "2026-08-01" },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.text.includes("RELIEVING LETTER"));
+  });
+
+  await check("payslips are refused BY NAME, naming the phase that blocks them", async () => {
+    for (const kind of ["payslip", "salary_certificate", "form16"]) {
+      const r = await pdfCall("POST", `/api/v1/letters/${kind}`, {
+        token: admin.token, body: { employeeId: mgr.body.employee.id },
+      });
+      assert.strictEqual(r.status, 501, `${kind} must be refused`);
+      assert.ok(r.body.blockedBy.includes("J05"), `${kind} must name J05`);
+    }
+  });
+
+  await check("an unknown template is a 404 that lists what does exist", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/promotion_letter", {
+      token: admin.token, body: { employeeId: mgr.body.employee.id },
+    });
+    assert.strictEqual(r.status, 404);
+    assert.ok(r.body.message.includes("offer_letter"));
+  });
+
+  await check("a manager may READ the register but may not ISSUE", async () => {
+    const read = await call("GET", "/api/v1/letters/register", { token: mgrS.token });
+    assert.strictEqual(read.status, 200);
+    const issue = await pdfCall("POST", "/api/v1/letters/noc", {
+      token: mgrS.token, body: { employeeId: mgr.body.employee.id, purpose: "x" },
+    });
+    assert.strictEqual(issue.status, 403);
+    assert.strictEqual(issue.body.need, "letter:issue");
+  });
+
+  await check("an issued letter can be verified from its hash alone", async () => {
+    const r = await call("GET", `/api/v1/letters/verify/${offerHash}`, { token: admin.token });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.issued, true);
+    assert.strictEqual(r.body.document.docNo, offerNo);
+
+    const miss = await call("GET", `/api/v1/letters/verify/${"0".repeat(64)}`, { token: admin.token });
+    assert.strictEqual(miss.body.issued, false);
+  });
+
+  await check("revoking is recorded against the document, not a deletion", async () => {
+    const before = db.allDocuments().length;
+    const doc = db.allDocuments().find((d) => d.docNo === offerNo);
+    const noReason = await call("POST", `/api/v1/letters/${doc.id}/revoke`, { token: admin.token, body: {} });
+    assert.strictEqual(noReason.status, 400, "a revocation nobody can explain is refused");
+
+    const r = await call("POST", `/api/v1/letters/${doc.id}/revoke`, {
+      token: admin.token, body: { reason: "Superseded by a corrected offer" },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(db.allDocuments().length, before, "revocation must not delete the record");
+
+    const v = await call("GET", `/api/v1/letters/verify/${offerHash}`, { token: admin.token });
+    assert.strictEqual(v.body.issued, true, "it WAS issued and that stays true");
+    assert.ok(v.body.message.includes("REVOKED"), "but verification must report the revocation");
+  });
+
+  await check("letters live clear of the blocked document vault", async () => {
+    // Regression guard: mounting these at /api/v1/documents would have been
+    // swallowed by the J08 block, and the block must keep working.
+    const vault = await call("GET", "/api/v1/documents/anything", { token: admin.token });
+    assert.strictEqual(vault.status, 501);
+    assert.ok(vault.body.message.includes("/api/v1/letters"),
+      "the vault's refusal should point at where letters actually live");
+  });
+
   // ------------------------------------------------------- blocked phases
   section("Blocked capabilities fail loudly");
   await check("payroll returns 501 naming its blockers", async () => {

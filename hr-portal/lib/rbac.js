@@ -48,6 +48,14 @@ const MATRIX = {
   "lifecycle:read": ["hr_admin", "hr_manager"],
   "lifecycle:manage": ["hr_admin"],
 
+  // Letters & certificates (J13)
+  // Issuing is hr_admin ONLY. A letter on company letterhead binds the company:
+  // an offer states a salary, a relieving letter ends an employment, an NOC
+  // speaks to a consulate. A manager may see WHAT was issued to their team —
+  // that is oversight — but may not issue it.
+  "letter:read": ["hr_admin", "hr_manager"],
+  "letter:issue": ["hr_admin"],
+
   // Oversight
   "audit:read": ["hr_admin"],
   "account:manage": ["hr_admin"],

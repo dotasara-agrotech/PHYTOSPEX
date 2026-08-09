@@ -22,6 +22,7 @@ There is no default password — that is the failure `B01` exists to kill.
 | **J03** | Attendance & check-in |
 | **J04** | Leave: apply, approve, balances |
 | **J11** | Asset assignment, including demo device serials |
+| **J13** | Letters & certificates — 11 templates, issued as numbered PDFs with a hash-verified register |
 | **B01** | Hashed/file bootstrap credential; forced first-login password change |
 | **B02** | Mandatory TOTP MFA with recovery codes and replay protection |
 | **B03** | Audited admin MFA reset — kills the target's sessions, forces re-enrolment |
@@ -76,6 +77,56 @@ append-only sink outside this service's trust boundary — Cloud Logging with a
 retention lock — which is `B09` proper. Do not mistake this for the finished
 control.
 
+## Letters & certificates (J13)
+
+`POST /api/v1/letters/:kind` renders a document and streams it back as a PDF.
+Eleven templates:
+
+| | |
+|---|---|
+| `offer_letter` | Pre-joining offer: role, start date, place of work, compensation |
+| `appointment_letter` | Post-acceptance contract with the full standing terms |
+| `internship_offer` | Fixed-term internship with dates and stipend |
+| `internship_completion` | Certifies an internship was completed, over what dates |
+| `ppo` | Pre-placement offer extended to an intern |
+| `confirmation_letter` | Confirms an employee at the end of probation |
+| `experience_letter` | Service certificate for a former employee |
+| `relieving_letter` | Releases a leaver as of the last working day |
+| `employment_verification` | Confirms employment to a bank, landlord or consulate |
+| `noc` | No objection — travel, a visa, further study |
+| `warning_letter` | Records a formal warning and what must change |
+
+**The one thing to understand before changing any of this:** an offer letter
+states a salary, and `lib/pii.js` refuses to *store* a salary because field-level
+encryption (`J08`) does not exist. Those are not in conflict — **rendering is not
+storing**. Compensation arrives in the request body, is laid onto the page, and
+is gone when the response ends. It never reaches the store, the audit `detail`,
+or the issuance register.
+
+What the register keeps instead is the **SHA-256 of the issued bytes**. So
+`GET /api/v1/letters/verify/:sha256` still answers "did we issue this?" for a
+letter somebody produces three years later, without the figure ever touching
+disk. The cost is that a letter carrying compensation **cannot be regenerated** —
+reissue it with the figure supplied again. That is the trade, and it is
+deliberate.
+
+Three further rules the routes enforce:
+
+- **Drafts are visibly drafts.** `{ draft: true }` burns no number, writes no
+  register entry, and comes back stamped `SPECIMEN` across the page.
+- **Numbers are per series, per financial year** — `DA/OFR/2026-27/0001`.
+- **Revocation is not deletion.** A revoked document stays in the register and
+  `/verify` reports the revocation, because somebody may be holding a copy.
+
+Issuing is `hr_admin` only. A manager may *read* the register — that is
+oversight — but not issue.
+
+Mounted at `/api/v1/letters`, deliberately clear of the blocked
+`/api/v1/documents*` vault below: generating a letter and storing somebody's
+Aadhaar are different capabilities, and the refusal on the second must keep
+working. `PUT /api/v1/organisation` sets the letterhead; no letter issues until
+it is configured.
+
 ## What is deliberately not built
 
 Every one of these is blocked on work that does not exist, and each fails loudly
@@ -85,6 +136,10 @@ with a `501` naming its blockers rather than 404-ing:
   incorporation (`A01`), plus maker-checker before money moves (`J15`). Running
   payroll without those registrations is a statutory breach, not a missing feature.
 - **`J06`/`J07`/`J12`** — payslips, reimbursements, statutory filings all sit on J05.
+  `POST /api/v1/letters/payslip` (and `salary_certificate`, `form16`,
+  `full_and_final`) are refused **by name** with a `501` naming `J05`. A document
+  stating net pay when no payroll run has ever happened would be a fabrication on
+  company letterhead, so it fails loudly rather than not appearing in a menu.
 - **`J08` document vault** — needs `B10` (KMS).
 - **`J09` ATS** — needs the careers page (`K11`).
 
@@ -115,7 +170,13 @@ with a `501` naming its blockers rather than 404-ing:
 
 ```
 lib/    db.js  pii.js  rbac.js  audit.js  auth.js  totp.js  ratelimit.js
+        letters.js                         ← J13 document templates
 routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
+        letters.js                         ← J13 issue / register / verify / revoke
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
-test/   run.js                             ← 63 checks, security-first
+test/   run.js                             ← 85 checks, security-first
 ```
+
+The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document
+layout toolkit) and is shared with the sales portal, so a letter and a warranty
+certificate come out of the same press.
