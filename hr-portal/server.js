@@ -26,6 +26,7 @@ const attendanceRoutes = require("./routes/attendance");
 const assetRoutes = require("./routes/assets");
 const lifecycleRoutes = require("./routes/lifecycle");
 const accountRoutes = require("./routes/accounts");
+const letterRoutes = require("./routes/letters");
 const { seedSuperadmin } = require("../shared/identity/bootstrap");
 
 const app = express();
@@ -68,12 +69,18 @@ app.all(
     "without those registrations would be a statutory breach, not just a missing feature."),
 );
 
+// NOTE: this blocks the INBOUND vault — the place an employee's Aadhaar, PAN or
+// bank proof would be stored. It is not the same capability as J13 (letters and
+// certificates the company ISSUES), which lives at /api/v1/letters and stores no
+// identity document at all. Keeping the two on separate paths is what lets one
+// ship while the other stays refused.
 app.all(
   "/api/v1/documents*",
   blocked("document_vault", ["J08", "B10", "D08"],
     "The document vault is not implemented. Storing Aadhaar, PAN or bank details requires " +
     "field-level encryption (J08) backed by managed keys (B10). This service will not hold " +
-    "those identifiers in a plaintext store."),
+    "those identifiers in a plaintext store. If you are looking for offer letters and " +
+    "certificates the company issues, those are at /api/v1/letters."),
 );
 
 /** What this portal can and cannot do, and why. Honest capability reporting. */
@@ -87,6 +94,10 @@ app.get("/api/v1/capabilities", (req, res) => {
       J03: "Attendance & check-in",
       J04: "Leave management",
       J11: "Asset assignment (incl. demo device serials)",
+      J13: "Letters & certificates — offer, appointment, internship offer & completion, PPO, " +
+        "confirmation, experience, relieving, employment verification, NOC, warning. Issued as " +
+        "numbered PDFs, recorded in a register that keeps a SHA-256 rather than the letter, " +
+        "because an offer letter states a salary and salary is not storable until J08.",
       "B07 (subset)": "Server-enforced RBAC permission matrix",
       "B09 (subset)": "Hash-chained append-only audit log",
       "D08 (subset)": "PII classification + boundary rejection of restricted fields",
@@ -94,7 +105,7 @@ app.get("/api/v1/capabilities", (req, res) => {
     },
     blocked: {
       J05: { name: "Payroll engine", needs: ["A01", "A10", "J15"] },
-      J06: { name: "Payslips & Form 16", needs: ["J05"] },
+      J06: { name: "Payslips, salary certificates & Form 16", needs: ["J05"], note: "Refused by name at POST /api/v1/letters/payslip — a figure no payroll run produced will not be printed on letterhead." },
       J07: { name: "Reimbursements", needs: ["J05"] },
       J08: { name: "Encrypted document vault", needs: ["B10", "D08"] },
       J09: { name: "Recruitment / ATS", needs: ["K11"] },
@@ -102,6 +113,7 @@ app.get("/api/v1/capabilities", (req, res) => {
       J15: { name: "Payroll 4-eyes controls", needs: ["B06", "J05"] },
     },
     caveats: [
+      "Letters (J13) can PRINT a salary but the portal never STORES one, so a letter that carries compensation cannot be regenerated from the register — reissue it with the figure supplied again. That is J08's constraint, not an oversight.",
       "Audit chain is tamper-EVIDENT, not tamper-proof: anyone who can write the store can rewrite the chain. B09 proper needs an append-only sink outside this trust boundary.",
       "Auth is local to this service. B04 (central identity) will replace it; until then a leaver must be revoked here AND in every other system — see the offboarding checklist.",
       "No IAP / IP allowlist in front of this service yet (B12).",
@@ -118,6 +130,9 @@ leaveRoutes.register(app, audit, requireAuth);
 attendanceRoutes.register(app, audit, requireAuth);
 assetRoutes.register(app, audit, requireAuth);
 lifecycleRoutes.register(app, audit, requireAuth);
+// J13 — letters & certificates. Note the path: /api/v1/letters, kept clear of
+// the blocked /api/v1/documents* vault above.
+letterRoutes.register(app, audit, requireAuth);
 // B07 — account administration. Superadmin/admin only; the routes re-check.
 accountRoutes.register(app, audit, requireAuth, db);
 

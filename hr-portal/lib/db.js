@@ -24,6 +24,17 @@ const EMPTY = {
   attendance: [],
   assets: [],
   lifecycle: [],
+  // J13 — the ISSUANCE REGISTER for letters and certificates. It records that a
+  // document was issued, to whom, by whom, under what number, and the SHA-256 of
+  // the bytes that were issued. It does NOT record what the letter said. An
+  // offer letter states a salary, and salary is a restricted field this service
+  // will not store (see lib/pii.js). The hash is what makes a produced letter
+  // verifiable later without keeping the figure — see routes/letters.js.
+  //
+  // NB. scripts/ops/check-classification.js scrapes this block with a plain
+  // /(\w+)\s*:/ regex, so a colon inside these comments reads as a collection
+  // name and fails the D08 gate. Keep prose here colon-free.
+  documents: [],
   audit: [],
   settings: {},
 };
@@ -319,6 +330,50 @@ module.exports = {
     Object.assign(l, patch, { updatedAt: nowIso() });
     write(d);
     return l;
+  },
+
+  // ---------- document register (J13) ----------
+  // Append-only in practice: a letter that was issued was issued, and unissuing
+  // it is a revocation entry, not a deletion.
+  allDocuments: () => read().documents,
+  findDocument(id) {
+    return read().documents.find((d) => d.id === id || d.docNo === id) || null;
+  },
+  documentsFor(employeeId) {
+    return read().documents.filter((d) => d.employeeId === employeeId);
+  },
+  addDocument(doc) {
+    const d = read();
+    d.documents.unshift(doc);
+    write(d);
+    return doc;
+  },
+  updateDocument(id, patch) {
+    const d = read();
+    const doc = d.documents.find((x) => x.id === id);
+    if (!doc) return null;
+    Object.assign(doc, patch, { updatedAt: nowIso() });
+    write(d);
+    return doc;
+  },
+
+  /**
+   * Allocate the next number in a document series for a financial year.
+   *
+   * Unlike the sales portal's invoice numbering this is NOT a statutory gapless
+   * series — a letter that is drafted and discarded may legitimately burn a
+   * number. What it must guarantee is that no two letters ever carry the same
+   * one, which a single read-increment-write under this store's single writer
+   * does give.
+   */
+  nextDocNumber(series, fy) {
+    const d = read();
+    d.settings.docSeq = d.settings.docSeq || {};
+    const key = `${series}:${fy}`;
+    const next = (d.settings.docSeq[key] || 0) + 1;
+    d.settings.docSeq[key] = next;
+    write(d);
+    return next;
   },
 
   // ---------- audit (append-only, hash-chained; see lib/audit.js) ----------

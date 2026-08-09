@@ -146,6 +146,7 @@ async function start() {
 const TABS = [
   { label: "Overview", show: () => true, render: renderOverview },
   { label: "Invoices", show: () => can("invoice:read"), render: renderInvoices },
+  { label: "Payments", show: () => can("payment:read"), render: renderPayments },
   { label: "Customers", show: () => can("customer:read"), render: renderCustomers },
   { label: "Products", show: () => can("product:read"), render: renderProducts },
   { label: "Inventory", show: () => can("serial:read"), render: renderSerials },
@@ -220,23 +221,45 @@ async function renderOverview() {
   p.append(blocked);
 }
 
-/* The PDF endpoint needs the bearer token, and a plain <a href> cannot send one
- * — a click would just 401. So fetch it with auth and hand the browser a blob. */
-function pdfLink(inv) {
-  const a = el("a", { href: "#", textContent: "PDF", className: "small" });
+/* The PDF endpoints need the bearer token, and a plain <a href> cannot send one
+ * — a click would just 401. So fetch it with auth and hand the browser a blob.
+ *
+ * The server may answer with JSON instead of a PDF (a challan for a void
+ * invoice, a warranty certificate for an invoice with no serials). Those
+ * refusals carry the reason, so show it rather than "HTTP 409". */
+function pdfLink(label, url) {
+  const a = el("a", { href: "#", textContent: label, className: "small" });
   a.onclick = async (ev) => {
     ev.preventDefault();
     a.textContent = "…";
     try {
-      const res = await fetch(`/api/v1/invoices/${inv.id}/pdf`, { headers: { authorization: `Bearer ${TOKEN}` } });
-      if (!res.ok) throw new Error(`Could not fetch the PDF (HTTP ${res.status}).`);
-      const url = URL.createObjectURL(await res.blob());
-      window.open(url, "_blank");
+      const res = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } });
+      if (!res.ok) {
+        let msg = `Could not produce the document (HTTP ${res.status}).`;
+        try { const j = await res.json(); if (j && j.message) msg = j.message; } catch { /* not JSON */ }
+        throw new Error(msg);
+      }
+      const blob = URL.createObjectURL(await res.blob());
+      window.open(blob, "_blank");
       // Revoke once the new tab has had time to load it.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (e) { alert(e.message); } finally { a.textContent = "PDF"; }
+      setTimeout(() => URL.revokeObjectURL(blob), 60_000);
+    } catch (e) { alert(e.message); } finally { a.textContent = label; }
   };
   return a;
+}
+
+/** The document set available against one invoice (I09b). */
+function invoiceDocs(inv) {
+  const row = el("div", { className: "row" });
+  row.append(pdfLink("Invoice", `/api/v1/invoices/${inv.id}/pdf`));
+  // A void invoice ships nothing and warrants nothing, so only the invoice
+  // itself (which must stay printable — the void copy is the record) is offered.
+  if (inv.status !== "void") {
+    row.append(pdfLink("Challan", `/api/v1/invoices/${inv.id}/challan.pdf`));
+    row.append(pdfLink("Packing", `/api/v1/invoices/${inv.id}/packing-list.pdf`));
+    if (can("serial:read")) row.append(pdfLink("Warranty", `/api/v1/invoices/${inv.id}/warranty.pdf`));
+  }
+  return row;
 }
 
 // ───────────────────────── invoices
@@ -248,13 +271,13 @@ async function renderInvoices() {
     el("span", { className: "muted small", textContent: `Next: ${nextNumber.fy} / ${String(nextNumber.next).padStart(4, "0")}` }),
   ]));
 
-  p.append(table(["Number", "Date", "Customer", { label: "Total", num: true }, "Status", "Tax", ""],
+  p.append(table(["Number", "Date", "Customer", { label: "Total", num: true }, "Status", "Tax", "Documents"],
     invoices.map((i) => [
       { node: el("span", { className: "mono", textContent: i.number }) },
       i.date, i.customer_name || "—", num(inr(i.total_paise)),
       { node: el("span", { className: `tag ${i.status === "paid" ? "good" : i.status === "void" ? "bad" : "warn"}`, textContent: i.status }) },
       i.intra_state ? "CGST+SGST" : "IGST",
-      { node: pdfLink(i) },
+      { node: invoiceDocs(i) },
     ])));
 
   if (can("invoice:issue")) p.append(await newInvoiceCard());
@@ -318,15 +341,53 @@ async function newInvoiceCard() {
   return card;
 }
 
+// ───────────────────────── payments & receipts (I11 / I09b)
+async function renderPayments() {
+  const { payments, count } = await api("GET", "/api/v1/payments");
+  const p = $("panel"); p.innerHTML = "";
+  p.append(el("div", { className: "spread" }, [
+    el("h1", { textContent: "Payments" }),
+    el("span", { className: "muted small", textContent: `${count} recorded` }),
+  ]));
+
+  if (!payments.length) {
+    p.append(el("p", { className: "muted", textContent: "No payments have been recorded yet." }));
+    return;
+  }
+
+  p.append(table(
+    ["Receipt no.", "Date", "Invoice", "Customer", { label: "Amount", num: true }, "Mode", "Reference", ""],
+    payments.map((pay) => [
+      { node: el("span", { className: "mono", textContent: pay.receipt_no || "—" }) },
+      pay.date,
+      { node: el("span", { className: "mono", textContent: pay.invoice_number || "—" }) },
+      pay.customer_name || "—",
+      num(inr(pay.amount_paise)),
+      { node: el("span", { className: "tag", textContent: String(pay.mode || "").toUpperCase() }) },
+      pay.ref_no || "—",
+      { node: pdfLink("Receipt", `/api/v1/payments/${pay.id}/receipt.pdf`) },
+    ]),
+  ));
+
+  p.append(el("div", { className: "notice", textContent:
+    "A receipt shows the balance as it stood WHEN THAT PAYMENT WAS TAKEN, not as it stands today — so "
+    + "reprinting the first of two instalments still shows the balance that remained. Payments recorded "
+    + "before receipt numbering was added carry no receipt number and say so on the face of the document." }));
+}
+
 // ───────────────────────── customers
 async function renderCustomers() {
   const { customers } = await api("GET", "/api/v1/customers");
   const p = $("panel"); p.innerHTML = "";
   p.append(el("h1", { textContent: "Customers" }));
-  p.append(table(["Name", "Type", "GSTIN", "State", "Phone"],
+  p.append(table(["Name", "Type", "GSTIN", "State", "Phone", "Documents"],
     customers.map((c) => [c.legal_name, c.type,
       { node: el("span", { className: "mono", textContent: c.gstin || "—" }) },
-      `${c.state_code} ${c.stateName || ""}`, c.phone || "—"])));
+      `${c.state_code} ${c.stateName || ""}`, c.phone || "—",
+      // Defaults to the current financial year to date; the endpoint takes
+      // ?from=&to= for any other window.
+      { node: can("report:read") ? pdfLink("Statement", `/api/v1/customers/${c.id}/statement.pdf`) : "" },
+    ])));
 
   if (can("customer:write")) {
     const card = el("div", { className: "card" });
@@ -403,12 +464,17 @@ async function renderSerials() {
     counts.append(el("span", { className: `tag ${k === "in_stock" ? "good" : k === "written_off" ? "bad" : ""}`, textContent: `${k.replace("_", " ")}: ${v}` })));
   p.append(counts, el("div", { style: "height:1rem" }));
 
-  p.append(table(["Serial", "Product", "Status", "Customer", "Warranty ends"],
+  p.append(table(["Serial", "Product", "Status", "Customer", "Warranty ends", ""],
     serials.slice(0, 200).map((s) => [
       { node: el("span", { className: "mono", textContent: s.serial_no }) },
       s.product_name || "—",
       { node: el("span", { className: `tag ${s.status === "delivered" ? "good" : s.status === "in_stock" ? "" : "warn"}`, textContent: s.status.replace("_", " ") }) },
-      s.customer_name || "—", s.warranty_end || "—"])));
+      s.customer_name || "—", s.warranty_end || "—",
+      // Reprintable for any unit — including one that was never sold, which
+      // comes back stamped SPECIMEN rather than refused, because the support
+      // desk sometimes needs to show a customer what the cover would have been.
+      { node: pdfLink("Warranty", `/api/v1/warranty/${encodeURIComponent(s.serial_no)}/pdf`) },
+    ])));
 }
 
 // ───────────────────────── audit

@@ -208,6 +208,11 @@ const ensureSchema = () => (schemaReady ||= (async () => {
   // A stale table of password hashes and TOTP secrets that nothing reads is
   // still a set of working credentials sitting in every backup (B04).
   await pool.query("DROP TABLE IF EXISTS staff_token");
+  // I09b — receipts became numbered documents when the receipt PDF landed. A
+  // database created before that has payments without the column, and they keep
+  // working: the receipt PDF prints them as unnumbered and says so, rather than
+  // back-filling numbers that were never issued to anybody.
+  await addColumns("payment", { receipt_no: "TEXT" });
 })());
 
 // `changes` is kept as the name because ~2 call sites read it and the shape is

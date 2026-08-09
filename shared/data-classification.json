@@ -255,6 +255,7 @@
             "amount_paise": "internal",
             "mode": "internal",
             "ref_no": "sensitive",
+            "receipt_no": "internal",
             "notes": "internal",
             "created_at": "internal"
           }
@@ -414,6 +415,32 @@
         "lifecycle": {
           "fields": {
             "*": "internal"
+          }
+        },
+        "documents": {
+          "note": "J13 issuance register. Records THAT a letter was issued and the SHA-256 of the bytes issued — never the letter itself and never a compensation figure. routes/letters.js strips every field in MONEY_FIELDS before writing here and names what it withheld in redactedParams, so a salary reaches the printed page and nothing else.",
+          "fields": {
+            "id": "internal",
+            "docNo": "internal",
+            "kind": "internal",
+            "kindLabel": "internal",
+            "series": "internal",
+            "fy": "internal",
+            "employeeId": "internal",
+            "employeeCode": "internal",
+            "employeeName": "sensitive",
+            "issuedAt": "internal",
+            "issuedOn": "internal",
+            "issuedById": "internal",
+            "issuedByEmail": "sensitive",
+            "sha256": "internal",
+            "bytes": "internal",
+            "params": "sensitive",
+            "redactedParams": "internal",
+            "revokedAt": "internal",
+            "revokedReason": "internal",
+            "revokedByEmail": "sensitive",
+            "updatedAt": "internal"
           }
         },
         "audit": {
