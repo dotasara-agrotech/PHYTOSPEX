@@ -249,6 +249,15 @@ jobs:
           echo "total site: ${total} kB"
           test "$total" -lt 800 || { echo "FAIL: site over the 800 kB budget"; exit 1; }
 
+      # K22 — structural accessibility. Runs on the BUILT pages, next to the
+      # payload and SEO budgets, because the same argument applies: a promise
+      # that is measurable should be measured on every PR rather than audited
+      # once. Deliberately not a full WCAG audit — see the script's header for
+      # what it does and does not claim.
+      - name: Structural accessibility (K22)
+        working-directory: ${{ github.workspace }}
+        run: node scripts/ops/check-a11y.js --ci
+
       - name: Every page must carry a canonical + hreflang
         working-directory: website
         run: |

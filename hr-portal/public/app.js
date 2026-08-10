@@ -158,29 +158,50 @@ const TABS = [
   { id: "accounts", label: "Accounts", show: () => ACCOUNTS.canManage, render: renderAccounts },
 ];
 
+// R09 — the URL is the state. A click only changes the hash; the router below
+// is the single thing that opens a tab, which is what keeps Back, Forward and a
+// pasted link behaving identically to a click.
+let ROUTE = null;
+let VISIBLE_TABS = [];
+
 function buildTabs() {
   const nav = $("tabs");
   nav.innerHTML = "";
-  const active = TABS.filter((t) => t.show());
-  active.forEach((t, i) => {
+  VISIBLE_TABS = TABS.filter((t) => t.show());
+  VISIBLE_TABS.forEach((t, i) => {
     const b = el("button", { textContent: t.label, type: "button" });
+    b.dataset.tab = t.id;
     b.setAttribute("aria-selected", String(i === 0));
-    b.onclick = () => {
-      [...nav.children].forEach((c) => {
-        c.setAttribute("aria-selected", "false");
-        c.setAttribute("tabindex", "-1");
-      });
-      b.setAttribute("aria-selected", "true");
-      b.setAttribute("tabindex", "0");
-      open(t).then(() => $("panel").focus());
-    };
+    b.onclick = () => ROUTE.go(t.id);
     nav.append(b);
   });
   // R05 — roving tabindex, arrow-key movement, and focus into the panel when a
   // tab is activated. Without it the strip is one Tab press per tab before a
   // keyboard user reaches any content.
   UI.wireTablist(nav, $("panel"));
-  if (active.length) open(active[0]);
+
+  if (!ROUTE) ROUTE = UI.router(onRoute);
+  ROUTE.start();
+}
+
+/** The only place a tab is opened. */
+async function onRoute({ view, id }) {
+  if (!VISIBLE_TABS.length) return;
+  const tab = VISIBLE_TABS.find((t) => t.id === view) || VISIBLE_TABS[0];
+  // An unknown or absent view is normalised in the URL rather than silently
+  // ignored, so the address bar always describes what is actually showing.
+  if (tab.id !== view) return ROUTE.go(tab.id, { replace: true });
+
+  const nav = $("tabs");
+  [...nav.children].forEach((c) => {
+    const on = c.dataset.tab === tab.id;
+    c.setAttribute("aria-selected", String(on));
+    c.setAttribute("tabindex", on ? "0" : "-1");
+  });
+
+  peopleView.id = tab.id === "people" ? id : null;
+  await open(tab);
+  $("panel").focus();
 }
 
 /* R08 — a panel that fails must not become a dead end.
@@ -224,14 +245,13 @@ function linkButton(label, onClick) {
 
 // ─────────────────────────────── people ───────────────────────────────
 //
-// J18 — the People tab is a list AND a record. `peopleView` is the only state
-// it keeps: which of the two is showing. It lives here rather than in the URL
-// because deep linking is R09; when that lands, this variable is what it
-// replaces.
+// J18 — the People tab is a list AND a record. R09 moved the choice into the
+// URL: `#/people` is the list, `#/people/<id>` is one person. `peopleView` is
+// now just the router's decision cached for the renderer, never set directly.
 let peopleView = { id: null };
 
-const openEmployee = (id) => { peopleView.id = id; renderPeople(); };
-const closeEmployee = () => { peopleView.id = null; renderPeople(); };
+const openEmployee = (id) => ROUTE.go(`people/${encodeURIComponent(id)}`);
+const closeEmployee = () => ROUTE.go("people");
 
 async function renderPeople() {
   if (peopleView.id) return renderEmployee(peopleView.id);
