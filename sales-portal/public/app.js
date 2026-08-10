@@ -143,32 +143,54 @@ async function start() {
 }
 
 // ───────────────────────── tabs
+// R09 — `id` is the URL slug. Stable: it appears in links people paste to each
+// other, so renaming one breaks their bookmarks.
 const TABS = [
-  { label: "Overview", show: () => true, render: renderOverview },
-  { label: "Invoices", show: () => can("invoice:read"), render: renderInvoices },
-  { label: "Payments", show: () => can("payment:read"), render: renderPayments },
-  { label: "Customers", show: () => can("customer:read"), render: renderCustomers },
-  { label: "Products", show: () => can("product:read"), render: renderProducts },
-  { label: "Inventory", show: () => can("serial:read"), render: renderSerials },
-  { label: "Audit", show: () => can("audit:read"), render: renderAudit },
+  { id: "overview", label: "Overview", show: () => true, render: renderOverview },
+  { id: "invoices", label: "Invoices", show: () => can("invoice:read"), render: renderInvoices },
+  { id: "payments", label: "Payments", show: () => can("payment:read"), render: renderPayments },
+  { id: "customers", label: "Customers", show: () => can("customer:read"), render: renderCustomers },
+  { id: "products", label: "Products", show: () => can("product:read"), render: renderProducts },
+  { id: "inventory", label: "Inventory", show: () => can("serial:read"), render: renderSerials },
+  { id: "audit", label: "Audit", show: () => can("audit:read"), render: renderAudit },
 ];
+// R09 — a click only changes the hash; onRoute is the single thing that opens a
+// tab, so Back, Forward and a pasted link all behave exactly like a click.
+let ROUTE = null;
+let VISIBLE_TABS = [];
+
 function buildTabs() {
   const nav = $("tabs"); nav.innerHTML = "";
-  const active = TABS.filter((t) => t.show());
-  active.forEach((t, i) => {
+  VISIBLE_TABS = TABS.filter((t) => t.show());
+  VISIBLE_TABS.forEach((t, i) => {
     const b = el("button", { type: "button", textContent: t.label });
+    b.dataset.tab = t.id;
     b.setAttribute("aria-selected", String(i === 0));
-    b.onclick = () => {
-      [...nav.children].forEach((c) => { c.setAttribute("aria-selected", "false"); c.setAttribute("tabindex", "-1"); });
-      b.setAttribute("aria-selected", "true");
-      b.setAttribute("tabindex", "0");
-      open(t).then(() => $("panel").focus());
-    };
+    b.onclick = () => ROUTE.go(t.id);
     nav.append(b);
   });
   // R05 — see the HR portal: roving tabindex + arrow keys + focus into the panel.
   UI.wireTablist(nav, $("panel"));
-  if (active.length) open(active[0]);
+
+  if (!ROUTE) ROUTE = UI.router(onRoute);
+  ROUTE.start();
+}
+
+async function onRoute({ view }) {
+  if (!VISIBLE_TABS.length) return;
+  const tab = VISIBLE_TABS.find((t) => t.id === view) || VISIBLE_TABS[0];
+  // Normalise an unknown or absent view in the URL rather than ignoring it, so
+  // the address bar always describes what is actually on screen.
+  if (tab.id !== view) return ROUTE.go(tab.id, { replace: true });
+
+  const nav = $("tabs");
+  [...nav.children].forEach((c) => {
+    const on = c.dataset.tab === tab.id;
+    c.setAttribute("aria-selected", String(on));
+    c.setAttribute("tabindex", on ? "0" : "-1");
+  });
+  await open(tab);
+  $("panel").focus();
 }
 /* R08 — see the HR portal. A failed panel states what went wrong and offers a
  * retry; the loading state is a skeleton rather than the word "Loading". */
@@ -456,7 +478,7 @@ async function newInvoiceCard() {
     try {
       const r = await api("POST", "/api/v1/invoices", draft());
       UI.toast(`Issued ${r.invoice.number} — ${inr(r.invoice.total_paise)}`, "good", { timeout: 9000 });
-      renderInvoices();
+      ROUTE.go("invoices");
     } catch (e) { err(msg, e); issue.disabled = false; }
   };
 

@@ -482,11 +482,56 @@
     return { select, tabs };
   }
 
+  // ── hash router (R09) ───────────────────────────────────────────────────
+  /**
+   * The URL becomes the state.
+   *
+   * Before this, every portal kept "which tab is showing" in a JS variable, so
+   * nobody could bookmark the audit trail, send a colleague a link to an
+   * invoice, or press Back. Three separate portals, one missing feature.
+   *
+   * Deliberately hash-based rather than History API paths: these are static
+   * files served by three different servers (Express twice, a hand-rolled
+   * node:http router once), and path routing would need every one of them to
+   * rewrite unknown paths to index.html. A hash costs nothing and never reaches
+   * the server — which also means a deep link cannot leak a record id into a
+   * server access log.
+   *
+   * `#/invoices` -> { view: "invoices", id: null }
+   * `#/people/abc-123` -> { view: "people", id: "abc-123" }
+   *
+   * The click handlers call go(); ONLY the router opens anything. Keeping that
+   * one-way avoids the classic double-render where a click renders and then the
+   * hashchange renders again.
+   */
+  function router(onRoute) {
+    const parse = () => {
+      const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+      let decoded;
+      try { decoded = parts.map(decodeURIComponent); } catch { decoded = parts; }
+      return { view: decoded[0] || null, id: decoded[1] || null, parts: decoded };
+    };
+
+    const go = (path, { replace = false } = {}) => {
+      const target = "#/" + String(path).replace(/^#?\/?/, "");
+      if (location.hash === target) { onRoute(parse()); return; }
+      if (replace) {
+        history.replaceState(null, "", target);
+        onRoute(parse());
+      } else {
+        location.hash = target;   // fires hashchange, which routes
+      }
+    };
+
+    window.addEventListener("hashchange", () => onRoute(parse()));
+    return { parse, go, start: () => onRoute(parse()) };
+  }
+
   global.UI = {
     el, attrs, text,
     toast, modal, alert: alert_, confirm: confirm_, prompt: prompt_, KEEP_OPEN,
     notice, tag, emptyState, skeleton,
     dataTable, table,
-    wireTablist,
+    wireTablist, router,
   };
 })(window);

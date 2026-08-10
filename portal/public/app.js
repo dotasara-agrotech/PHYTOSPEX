@@ -57,7 +57,8 @@ function startApp() {
   $("nav-team").hidden = !(staffMe && (staffMe.role === "admin" || staffMe.role === "superadmin"));
   setupOrgFilter();
   if (!started) { wireApp(); started = true; }
-  show("overview");
+  if (!ROUTE) ROUTE = UI.router(onRoute);
+  ROUTE.start();
   if (!ticker) ticker = setInterval(autoRefresh, 15000);
 }
 
@@ -236,11 +237,38 @@ let scanRows = [];
 // ---------- nav ----------
 const views = ["overview", "scans", "growers", "devices", "analytics", "fleetlearning", "ops", "team"];
 const titles = { overview: "Overview", scans: "Scans", growers: "Growers", devices: "Fleet", analytics: "Analytics", fleetlearning: "Fleet learning", ops: "Ops", team: "Team" };
+// R09 — the URL is the state. `show()` paints a view; only the router calls it,
+// and everything that used to call show() directly now changes the hash. That
+// is what makes Back work and makes a scan link shareable — which matters most
+// here, because "look at this reading" is a message advisory staff actually
+// send each other.
+let ROUTE = null;
+
 function show(view) {
   views.forEach((v) => { $("view-" + v).hidden = v !== view; });
-  document.querySelectorAll("#nav button").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
+  document.querySelectorAll("#nav button").forEach((a) => {
+    const on = a.dataset.view === view;
+    a.classList.toggle("active", on);
+    // aria-current is the accessible counterpart of the .active class.
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
   $("page-title").textContent = titles[view];
   render(view);
+}
+
+/** The only place a view is opened. */
+function onRoute({ view, id }) {
+  const target = views.includes(view) ? view : "overview";
+  if (target !== view) return ROUTE.go(target, { replace: true });
+  if (target === "scans" && id) {
+    // Paint the section first, then load the one scan into it.
+    views.forEach((v) => { $("view-" + v).hidden = v !== "scans"; });
+    document.querySelectorAll("#nav button").forEach((a) => a.classList.toggle("active", a.dataset.view === "scans"));
+    $("page-title").textContent = titles.scans;
+    showScanDetail(id);
+    return;
+  }
+  show(target);
 }
 
 async function render(view) {
@@ -258,7 +286,7 @@ async function render(view) {
 
 // Wire one-time listeners once the panel is live.
 function wireApp() {
-  document.querySelectorAll("#nav button").forEach((a) => a.addEventListener("click", () => show(a.dataset.view)));
+  document.querySelectorAll("#nav button").forEach((a) => a.addEventListener("click", () => ROUTE.go(a.dataset.view)));
   $("refresh").addEventListener("click", () => { const a = document.querySelector("#nav button.active"); if (a) render(a.dataset.view); });
   $("logout").addEventListener("click", logout);
   $("export-csv").addEventListener("click", exportCsv);
@@ -396,7 +424,7 @@ document.addEventListener("keydown", async (e) => {
   const key = e.key.toLowerCase();
   if (key === "j" || e.key === "ArrowDown") { e.preventDefault(); moveCursor(1); }
   else if (key === "k" || e.key === "ArrowUp") { e.preventDefault(); moveCursor(-1); }
-  else if (e.key === "Enter" && current) { e.preventDefault(); showScanDetail(current.id); }
+  else if (e.key === "Enter" && current) { e.preventDefault(); ROUTE.go(`scans/${encodeURIComponent(current.id)}`); }
   else if (key === "a" && current) { e.preventDefault(); if (await reviewScan(current.id, "accepted")) renderScans(); }
   else if (key === "f" && current) { e.preventDefault(); if (await reviewScan(current.id, "flagged")) renderScans(); }
   else if (key === "x" && current) { e.preventDefault(); if (await reviewScan(current.id, "excluded")) renderScans(); }
@@ -490,7 +518,7 @@ async function showScanDetail(id) {
         </div>
         <div class="sectionhead">Recommendations</div>${recs || '<p class="muted">—</p>'}${leaf}</div>
     </div>`;
-  $("back").addEventListener("click", renderScans);
+  $("back").addEventListener("click", () => ROUTE.go("scans"));
   // G10 — the same three decisions available from the queue, for when the
   // reviewer has opened the reading to judge it properly.
   for (const [id, state] of [["rev-accept", "accepted"], ["rev-flag", "flagged"], ["rev-exclude", "excluded"]]) {
@@ -499,7 +527,7 @@ async function showScanDetail(id) {
   }
 }
 function wireScanClicks(viewId) {
-  document.querySelectorAll("#" + viewId + " tr.click").forEach((tr) => tr.addEventListener("click", () => { show("scans"); showScanDetail(tr.dataset.id); }));
+  document.querySelectorAll("#" + viewId + " tr.click").forEach((tr) => tr.addEventListener("click", () => ROUTE.go(`scans/${encodeURIComponent(tr.dataset.id)}`)));
 }
 
 // ---------- growers ----------
