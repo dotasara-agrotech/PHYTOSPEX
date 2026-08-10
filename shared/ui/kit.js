@@ -420,10 +420,73 @@
       opts,
     );
 
+  // ── tablist (R05) ───────────────────────────────────────────────────────
+  /**
+   * Upgrade an already-built strip of tab buttons into a real tablist.
+   *
+   * Two things this fixes that `aria-selected` alone does not:
+   *
+   *   • ROVING TABINDEX. Without it, a keyboard user presses Tab once per tab
+   *     just to get past the navigation — eight presses on the grower portal
+   *     before reaching any content. With it the strip is ONE tab stop and the
+   *     arrows move between tabs, which is what the WAI-ARIA pattern specifies
+   *     and what screen-reader users expect.
+   *
+   *   • FOCUS FOLLOWS ACTIVATION. Selecting a tab rebuilds the panel, and
+   *     without moving focus the user is left on a button whose content has
+   *     changed underneath them, with no announcement. Focus goes to the panel,
+   *     which is labelled by the tab that opened it.
+   *
+   * @param nav    the element containing the tab buttons
+   * @param panel  the element the tabs swap content into
+   * @param onPick optional callback(index, button) after activation
+   */
+  function wireTablist(nav, panel, onPick) {
+    const tabs = [...nav.querySelectorAll("button")];
+    if (!tabs.length) return;
+    attrs(nav, { role: "tablist" });
+    if (panel) attrs(panel, { role: "tabpanel", tabindex: "-1" });
+
+    const select = (i, { focusPanel = true } = {}) => {
+      tabs.forEach((t, j) => {
+        const on = j === i;
+        attrs(t, { role: "tab", "aria-selected": String(on), tabindex: on ? "0" : "-1" });
+      });
+      if (panel && tabs[i]) {
+        if (!tabs[i].id) tabs[i].id = `k-tab-${i}-${Math.random().toString(36).slice(2, 7)}`;
+        attrs(panel, { "aria-labelledby": tabs[i].id });
+        // Focus AFTER the caller has rebuilt the panel, not before.
+        if (focusPanel) setTimeout(() => panel.focus(), 0);
+      }
+      if (onPick) onPick(i, tabs[i]);
+    };
+
+    tabs.forEach((t, i) => {
+      attrs(t, { role: "tab", "aria-selected": String(t.getAttribute("aria-selected") === "true"), tabindex: "-1" });
+      t.addEventListener("keydown", (e) => {
+        const last = tabs.length - 1;
+        let next = null;
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") next = i === last ? 0 : i + 1;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = i === 0 ? last : i - 1;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = last;
+        if (next == null) return;
+        e.preventDefault();
+        tabs[next].focus();
+        tabs[next].click();
+      });
+    });
+
+    const current = Math.max(0, tabs.findIndex((t) => t.getAttribute("aria-selected") === "true"));
+    select(current, { focusPanel: false });
+    return { select, tabs };
+  }
+
   global.UI = {
     el, attrs, text,
     toast, modal, alert: alert_, confirm: confirm_, prompt: prompt_, KEEP_OPEN,
     notice, tag, emptyState, skeleton,
     dataTable, table,
+    wireTablist,
   };
 })(window);

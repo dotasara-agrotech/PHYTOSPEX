@@ -158,14 +158,36 @@ function buildTabs() {
   active.forEach((t, i) => {
     const b = el("button", { type: "button", textContent: t.label });
     b.setAttribute("aria-selected", String(i === 0));
-    b.onclick = () => { [...nav.children].forEach((c) => c.setAttribute("aria-selected", "false")); b.setAttribute("aria-selected", "true"); open(t); };
+    b.onclick = () => {
+      [...nav.children].forEach((c) => { c.setAttribute("aria-selected", "false"); c.setAttribute("tabindex", "-1"); });
+      b.setAttribute("aria-selected", "true");
+      b.setAttribute("tabindex", "0");
+      open(t).then(() => $("panel").focus());
+    };
     nav.append(b);
   });
+  // R05 — see the HR portal: roving tabindex + arrow keys + focus into the panel.
+  UI.wireTablist(nav, $("panel"));
   if (active.length) open(active[0]);
 }
+/* R08 — see the HR portal. A failed panel states what went wrong and offers a
+ * retry; the loading state is a skeleton rather than the word "Loading". */
 async function open(tab) {
-  $("panel").innerHTML = '<p class="muted">Loading…</p>';
-  try { await tab.render(); } catch (e) { err($("panel"), e); }
+  const p = $("panel");
+  p.innerHTML = "";
+  p.append(el("div", { className: "card" }, UI.skeleton(5)));
+  try {
+    await tab.render();
+  } catch (e) {
+    p.innerHTML = "";
+    const retry = el("button", { className: "btn", type: "button", textContent: "Try again" });
+    retry.onclick = () => open(tab);
+    p.append(el("div", { className: "card" }, [
+      el("h2", { textContent: `${tab.label} could not be loaded` }),
+      UI.notice(e.message, "bad"),
+      el("div", { className: "row" }, retry),
+    ]));
+  }
 }
 /* R04 — tables come from the shared kit now.
  *

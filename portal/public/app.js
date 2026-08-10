@@ -67,7 +67,7 @@ function startApp() {
 // entry" bug). Skip the admin "team" view entirely (its data isn't live) and
 // skip any view while a text field / select is focused.
 function autoRefresh() {
-  const a = document.querySelector("#nav a.active");
+  const a = document.querySelector("#nav button.active");
   if (!a) return;
   const view = a.dataset.view;
   if (view === "team") return; // team management — no live polling needed
@@ -238,7 +238,7 @@ const views = ["overview", "scans", "growers", "devices", "analytics", "fleetlea
 const titles = { overview: "Overview", scans: "Scans", growers: "Growers", devices: "Fleet", analytics: "Analytics", fleetlearning: "Fleet learning", ops: "Ops", team: "Team" };
 function show(view) {
   views.forEach((v) => { $("view-" + v).hidden = v !== view; });
-  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
+  document.querySelectorAll("#nav button").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
   $("page-title").textContent = titles[view];
   render(view);
 }
@@ -258,12 +258,12 @@ async function render(view) {
 
 // Wire one-time listeners once the panel is live.
 function wireApp() {
-  document.querySelectorAll("#nav a").forEach((a) => a.addEventListener("click", () => show(a.dataset.view)));
-  $("refresh").addEventListener("click", () => { const a = document.querySelector("#nav a.active"); if (a) render(a.dataset.view); });
+  document.querySelectorAll("#nav button").forEach((a) => a.addEventListener("click", () => show(a.dataset.view)));
+  $("refresh").addEventListener("click", () => { const a = document.querySelector("#nav button.active"); if (a) render(a.dataset.view); });
   $("logout").addEventListener("click", logout);
   $("export-csv").addEventListener("click", exportCsv);
   const of = $("org-filter");
-  if (of) of.addEventListener("change", (e) => { orgFilter = e.target.value; const a = document.querySelector("#nav a.active"); if (a) render(a.dataset.view); });
+  if (of) of.addEventListener("change", (e) => { orgFilter = e.target.value; const a = document.querySelector("#nav button.active"); if (a) render(a.dataset.view); });
 }
 
 // Token-safe CSV download (Bearer header, never the URL) via a blob.
