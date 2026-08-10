@@ -331,18 +331,115 @@ async function newInvoiceCard() {
 
   const msg = el("div");
   const add = el("button", { className: "btn ghost small", type: "button", textContent: "+ line" });
-  add.onclick = addLine;
+  add.onclick = () => { addLine(); schedulePreview(); };
+
+  /* I24 — the live preview.
+   *
+   * It is computed by the SERVER, by the same resolveDraft the issue route
+   * runs. A preview that did the tax arithmetic here in the browser would be a
+   * second implementation of the GST rules, and the first time the two
+   * disagreed the operator would be the last to find out. */
+  const previewBox = el("div", { className: "card", style: "background:var(--cream-muted)" });
+  previewBox.append(el("p", { className: "muted small", textContent: "Fill a line to see the tax split and total." }));
+
+  const draft = () => ({ customerId: cust.value, lines: lines.map((l) => l.get()) });
+  let previewSeq = 0;
+  let latest = null;
+
+  async function runPreview() {
+    const mySeq = ++previewSeq;
+    let r;
+    try {
+      r = await api("POST", "/api/v1/invoices/preview", draft());
+    } catch (e) {
+      if (mySeq !== previewSeq) return; // a newer edit already superseded this
+      latest = null;
+      previewBox.innerHTML = "";
+      // The preview refuses exactly what issuing refuses, so this is the real
+      // objection, surfaced while the operator can still act on it.
+      previewBox.append(el("div", { className: "notice bad", textContent: e.message }));
+      issue.disabled = true;
+      return;
+    }
+    if (mySeq !== previewSeq) return;
+    latest = r;
+    issue.disabled = false;
+    previewBox.innerHTML = "";
+
+    previewBox.append(el("div", { className: "spread" }, [
+      el("strong", { textContent: `${r.customer.legalName}` }),
+      el("span", { className: "tag", textContent: `${r.taxSplit} · place of supply ${r.placeOfSupply}` }),
+    ]));
+
+    previewBox.append(table(
+      ["Description", "HSN", { label: "Qty", num: true }, { label: "Rate", num: true }, { label: "GST%", num: true }, { label: "Taxable", num: true }],
+      r.lines.map((l) => [
+        l.serials.length ? `${l.description}\n${l.serials.join(", ")}` : l.description,
+        l.hsn || "-",
+        num(String(l.qty)), num(inr(l.unitPricePaise)), num(`${l.gstRatePct}%`), num(inr(l.taxablePaise)),
+      ]),
+      { searchable: false, pageSize: 0 },
+    ));
+
+    const t = r.totals;
+    const rows = [["Taxable value", inr(t.taxablePaise)]];
+    if (r.intraState) rows.push(["CGST", inr(t.cgstPaise)], ["SGST", inr(t.sgstPaise)]);
+    else rows.push(["IGST", inr(t.igstPaise)]);
+    if (t.roundOffPaise) rows.push(["Round off", inr(t.roundOffPaise)]);
+    const totalsBox = el("div", { style: "margin-top:.75rem" });
+    for (const [k, v] of rows)
+      totalsBox.append(el("div", { className: "spread small" }, [el("span", { textContent: k }), el("span", { textContent: v })]));
+    totalsBox.append(el("div", { className: "spread", style: "margin-top:.35rem;font-size:1.05rem" }, [
+      el("strong", { textContent: "Total" }), el("strong", { textContent: inr(t.totalPaise) }),
+    ]));
+    totalsBox.append(el("p", { className: "muted small", style: "margin-top:.35rem", textContent: t.amountWords }));
+    previewBox.append(totalsBox);
+
+    previewBox.append(el("p", { className: "muted small", textContent:
+      `Will be issued as ${r.nextNumber.fy} / ${String(r.nextNumber.next).padStart(4, "0")}` }));
+
+    if (r.possibleDuplicates.length) {
+      previewBox.append(el("div", { className: "notice", textContent:
+        `An invoice to this customer for exactly ${inr(t.totalPaise)} was already issued in the last 24 hours — `
+        + `${r.possibleDuplicates.map((d) => `${d.number} on ${d.date}`).join(", ")}. `
+        + "Check this is a genuine repeat order and not a second press." }));
+    }
+  }
+
+  // Debounced: typing a quantity should not fire a request per keystroke.
+  let previewTimer = null;
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(runPreview, 350);
+  }
+  card.addEventListener("input", schedulePreview);
+  card.addEventListener("change", schedulePreview);
+
   const issue = el("button", { className: "btn", type: "button", textContent: "Issue invoice" });
+  issue.disabled = true;
   issue.onclick = async () => {
+    if (!latest) return;
+    // R03 — issuing is irreversible, so the UI acts like it. The confirmation
+    // states the customer, the amount and the tax split, because "Are you
+    // sure?" on its own tells the reader nothing they can check.
+    const okay = await UI.confirm(
+      `${latest.customer.legalName} will be invoiced ${inr(latest.totals.totalPaise)} (${latest.taxSplit}).\n\n`
+      + "An issued invoice cannot be edited or deleted — a correction needs a credit note, which this portal "
+      + "does not have yet. The number is allocated permanently.",
+      { title: "Issue this tax invoice?", confirmLabel: "Issue invoice" },
+    );
+    if (!okay) return;
+
     issue.disabled = true;
     try {
-      const r = await api("POST", "/api/v1/invoices", { customerId: cust.value, lines: lines.map((l) => l.get()) });
-      msg.innerHTML = "";
-      msg.append(el("div", { className: "notice good", textContent: `Issued ${r.invoice.number} — ${inr(r.invoice.total_paise)}` }));
-      setTimeout(renderInvoices, 900);
-    } catch (e) { err(msg, e); } finally { issue.disabled = false; }
+      const r = await api("POST", "/api/v1/invoices", draft());
+      UI.toast(`Issued ${r.invoice.number} — ${inr(r.invoice.total_paise)}`, "good", { timeout: 9000 });
+      renderInvoices();
+    } catch (e) { err(msg, e); issue.disabled = false; }
   };
-  card.append(el("div", { className: "row" }, [add, issue]), msg);
+
+  card.append(el("div", { className: "row" }, [add, issue]), msg, previewBox);
+  schedulePreview();
   return card;
 }
 

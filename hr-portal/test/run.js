@@ -260,6 +260,10 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
 
   // -------------------------------------------------------------- masking
   section("Sensitive-field masking");
+  // The bullet is part of the contract, not an implementation detail: the J18
+  // employee profile detects it to decide whether to tell the reader "some
+  // values are masked" or "you are seeing these in full, and the read was
+  // audited". Change the mask character and that explanation silently inverts.
   await check("manager sees a report's phone MASKED", async () => {
     const r = await call("GET", `/api/v1/employees/${rep.body.employee.id}`, { token: mgrS.token });
     assert.strictEqual(r.status, 200);
