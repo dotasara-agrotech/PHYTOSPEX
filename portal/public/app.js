@@ -1,6 +1,36 @@
 const $ = (id) => document.getElementById(id);
-const C = { good: "#7C8B6A", low: "#C9A227", bad: "#B4573B", info: "#5E7C8B", muted: "#8A8172", sage: "#7C8B6A" };
-const CROP_COLORS = ["#7C8B6A", "#C08457", "#5E7C8B", "#C9A227", "#9A5F34", "#637154", "#8B6A7C"];
+/* R07/R01 — the chart and pill palette is READ FROM THE TOKENS, not restated.
+ *
+ * These used to be hard-coded hex, which made them a second palette living in
+ * JavaScript where scripts/ops/check-design-tokens.js (which reads CSS) could
+ * not see it. It had already drifted: `muted` was still #8A8172, the value R01
+ * replaced in CSS for measuring 2.9–3.3:1 against our backgrounds. So the
+ * stylesheet said one thing and every pill and axis label painted another.
+ *
+ * Reading the computed custom properties fixes both problems at once — one
+ * source of truth, and the values follow the theme, so dark mode needs no
+ * second table here.
+ *
+ * `-ink` variants for anything that is TEXT (pill labels); the plain hue for
+ * fills and chart marks. That distinction is the whole reason the token file
+ * carries both. */
+// `cssToken`, not `token` — this file already has a `token` holding the staff
+// bearer token, and shadowing it here would be a subtle disaster.
+const cssToken = (name, fallback = "") =>
+  (getComputedStyle(document.documentElement).getPropertyValue(name) || fallback).trim();
+
+const C = {
+  get good() { return cssToken("--status-good", "#7C8B6A"); },
+  get low() { return cssToken("--status-low", "#C9A227"); },
+  get bad() { return cssToken("--status-bad", "#B4573B"); },
+  get info() { return cssToken("--status-info", "#5E7C8B"); },
+  get muted() { return cssToken("--ink-muted", "#6a6358"); },
+  get sage() { return cssToken("--sage", "#7C8B6A"); },
+};
+const CROP_COLORS = [
+  "--status-good", "--clay", "--status-info", "--status-low",
+  "--clay-dark", "--sage-dark", "--link",
+].map((t) => cssToken(t));
 
 const scoreColor = (s) => (s >= 75 ? C.good : s >= 60 ? "#93A06F" : s >= 45 ? C.low : C.bad);
 const levelColor = (l) => (l === "Optimal" ? C.good : l === "Low" ? C.bad : (l === "High" || l === "Marginal") ? C.low : C.muted);

@@ -58,7 +58,7 @@
    A real dialog, replacing alert()/confirm()/prompt(). */
 .k-backdrop {
   position: fixed; inset: 0; z-index: 50;
-  background: rgba(58, 52, 43, 0.38);
+  background: var(--scrim);
   display: flex; align-items: center; justify-content: center;
   padding: var(--s-4);
   animation: k-fade 120ms ease-out;
@@ -188,3 +188,17 @@ th.k-sortable button:focus-visible {
 }
 .k-skip:focus { top: var(--s-2); }
 @media (prefers-reduced-motion: reduce) { .k-skip { transition: none; } }
+
+/* ── R07 — reduced motion, globally ───────────────────────────────────────
+   The kit already disables its own toast, skeleton and backdrop animations
+   under prefers-reduced-motion. This extends the courtesy to whatever the
+   portals animate themselves, which is the point of the media query: a user who
+   has asked the OS for less movement should not have to ask each application. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

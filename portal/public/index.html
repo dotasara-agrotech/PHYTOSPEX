@@ -1,8 +1,8 @@
 <!doctype html>
-<!-- data-theme="light-only" opts out of the shared dark tokens until R07: this
-     portal's stylesheet still carries light-only assumptions, and a
-     half-converted dark mode is worse than none. -->
-<html lang="en" data-theme="light-only">
+<!-- R07 — dark mode follows the OS via prefers-color-scheme. The opt-out
+     `data-theme="light-only"` that sat here is gone; the attribute still works
+     as an escape hatch (see shared/ui/tokens.css) but nothing sets it now. -->
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />

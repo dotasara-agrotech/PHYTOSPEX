@@ -46,11 +46,18 @@ const ratio = (a, b) => {
 
 // --- parse the canonical :root block ---------------------------------------
 const sharedSrc = fs.readFileSync(SHARED, "utf8");
-// Only the FIRST :root — the dark-mode block below it deliberately redefines
-// the same names, and comparing against it would be meaningless.
+// The light palette is the FIRST :root; the dark-mode block below redefines the
+// same names for a different set of surfaces.
 const rootBlock = sharedSrc.slice(sharedSrc.indexOf(":root {"), sharedSrc.indexOf("@media"));
 const tokens = {};
 for (const m of rootBlock.matchAll(/^\s*(--[a-z0-9-]+)\s*:\s*([^;]+);/gim)) tokens[m[1]] = m[2].trim();
+
+// R07 — dark mode gets measured too. It shipped with no gate at all, which is
+// precisely how the light palette drifted in the first place: a theme nothing
+// checks is a theme that quietly goes under AA.
+const darkBlock = sharedSrc.slice(sharedSrc.indexOf("@media"));
+const darkTokens = {};
+for (const m of darkBlock.matchAll(/^\s*(--[a-z0-9-]+)\s*:\s*([^;]+);/gim)) darkTokens[m[1]] = m[2].trim();
 
 // Literal colour tokens only — the aliases are `var(--x)` and the type/space
 // scales are not colours.
@@ -133,6 +140,20 @@ for (const t of TEXT_TOKENS) {
   const line = results.map((x) => x.r.toFixed(2)).join(" / ");
   if (worst.r < AA) fail(`${t} ${fg} → ${line}  (worst ${worst.r.toFixed(2)} on ${worst.s}, needs ${AA})`);
   else ok(`${t} ${fg} → ${line}`);
+}
+
+console.log("\nContrast — dark mode (same rule, dark surfaces)");
+{
+  const darkColour = (t) => (/^#[0-9a-f]{6}$/i.test(darkTokens[t] || "") ? darkTokens[t] : colourTokens[t]);
+  for (const t of TEXT_TOKENS) {
+    const fg = darkColour(t);
+    if (!fg) { fail(`${t} resolves to no colour in dark mode`); continue; }
+    const results = SURFACES.map((s) => ({ s, r: ratio(fg, darkColour(s)) }));
+    const worst = results.reduce((a, b) => (a.r < b.r ? a : b));
+    const line = results.map((x) => x.r.toFixed(2)).join(" / ");
+    if (worst.r < AA) fail(`dark ${t} ${fg} → ${line}  (worst ${worst.r.toFixed(2)} on ${worst.s}, needs ${AA})`);
+    else ok(`${t} ${fg} → ${line}`);
+  }
 }
 
 // The decorative hues must NOT be mistaken for text colours. Assert the pairing

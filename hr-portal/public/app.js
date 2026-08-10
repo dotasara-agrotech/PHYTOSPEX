@@ -201,7 +201,10 @@ async function onRoute({ view, id }) {
 
   peopleView.id = tab.id === "people" ? id : null;
   await open(tab);
-  $("panel").focus();
+  // preventScroll: focusing the panel would otherwise scroll it to the top
+  // of the viewport and push the header off screen on every tab change.
+  $("panel").focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 /* R08 — a panel that fails must not become a dead end.
