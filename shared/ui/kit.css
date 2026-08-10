@@ -153,3 +153,38 @@ th.k-sortable button:focus-visible {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+
+/* ── R05 — accessibility baseline ─────────────────────────────────────────
+   Applies to all three portals, because kit.css is loaded by all three.
+
+   The rule that motivates this block: several portal stylesheets set
+   `outline: none` on :focus (the grower portal's .org-filter, for one), which
+   removes the only cue a keyboard user has about where they are. :focus-visible
+   is the right hook — it fires for keyboard focus and stays out of the way for
+   a mouse click. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--sage-dark);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* Tab strips are a tablist: one tab stop for the whole strip, arrows to move
+   between tabs. Without the roving tabindex a keyboard user has to press Tab
+   once per tab to get past the navigation. */
+[role="tablist"] [role="tab"][aria-selected="false"] { }
+
+/* A panel that receives focus programmatically on tab change must not then
+   show a focus ring as though the user had tabbed to it. */
+[role="tabpanel"]:focus { outline: none; }
+[role="tabpanel"]:focus-visible { outline: 2px solid var(--sage-dark); outline-offset: 4px; }
+
+/* Skip link — the first tab stop on every portal, hidden until focused. */
+.k-skip {
+  position: absolute; left: var(--s-2); top: -3rem; z-index: 70;
+  background: var(--cream); color: var(--ink);
+  border: 1px solid var(--hairline); border-radius: var(--radius-sm);
+  padding: var(--s-2) var(--s-4); font-size: var(--step-small);
+  transition: top 120ms ease-out;
+}
+.k-skip:focus { top: var(--s-2); }
+@media (prefers-reduced-motion: reduce) { .k-skip { transition: none; } }

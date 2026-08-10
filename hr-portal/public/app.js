@@ -166,19 +166,46 @@ function buildTabs() {
     const b = el("button", { textContent: t.label, type: "button" });
     b.setAttribute("aria-selected", String(i === 0));
     b.onclick = () => {
-      [...nav.children].forEach((c) => c.setAttribute("aria-selected", "false"));
+      [...nav.children].forEach((c) => {
+        c.setAttribute("aria-selected", "false");
+        c.setAttribute("tabindex", "-1");
+      });
       b.setAttribute("aria-selected", "true");
-      open(t);
+      b.setAttribute("tabindex", "0");
+      open(t).then(() => $("panel").focus());
     };
     nav.append(b);
   });
+  // R05 — roving tabindex, arrow-key movement, and focus into the panel when a
+  // tab is activated. Without it the strip is one Tab press per tab before a
+  // keyboard user reaches any content.
+  UI.wireTablist(nav, $("panel"));
   if (active.length) open(active[0]);
 }
 
+/* R08 — a panel that fails must not become a dead end.
+ *
+ * This used to replace the whole panel with a red box: the user lost their
+ * place, lost any form input, and had no way to try again short of reloading.
+ * Now the failure states what went wrong and offers a retry, and the loading
+ * state is a skeleton of the shape that is coming rather than the word
+ * "Loading". */
 async function open(tab) {
-  $("panel").innerHTML = '<p class="muted">Loading…</p>';
-  try { await tab.render(); }
-  catch (e) { $("panel").innerHTML = ""; $("panel").append(el("div", { className: "notice bad", textContent: e.message })); }
+  const p = $("panel");
+  p.innerHTML = "";
+  p.append(el("div", { className: "card" }, UI.skeleton(5)));
+  try {
+    await tab.render();
+  } catch (e) {
+    p.innerHTML = "";
+    const retry = el("button", { className: "btn", type: "button", textContent: "Try again" });
+    retry.onclick = () => open(tab);
+    p.append(el("div", { className: "card" }, [
+      el("h2", { textContent: `${tab.label} could not be loaded` }),
+      UI.notice(e.message, "bad"),
+      el("div", { className: "row" }, retry),
+    ]));
+  }
 }
 
 /* R04 — tables come from the shared kit. Same signature, so the call sites
