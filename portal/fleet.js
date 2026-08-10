@@ -97,7 +97,17 @@ function safeOutcomeSummary() {
 // Build the whole model from the scan store.
 function trainFleetModel(trigger = "manual") {
   const t0 = Date.now();
-  const scans = db.allScans();
+  // G10 — a scan a reviewer has EXCLUDED is not training data.
+  //
+  // Everything that arrives used to be folded in here, which meant a drifting
+  // sensor or a probe that never made soil contact quietly became "normal for
+  // this region" — and the regional baseline is what the next grower's reading
+  // is judged against. Excluding is admin-only for that reason (see the review
+  // route), and the count is published in the model so the exclusion is visible
+  // rather than a silent narrowing of the data.
+  const allScans = db.allScans();
+  const scans = allScans.filter((s) => !s.review || s.review.state !== "excluded");
+  const excludedScans = allScans.length - scans.length;
   const geo = scans.filter((s) => s.lat != null && s.lon != null);
 
   // Regions (by geo cell), each with an all-crop baseline + per-crop breakdown.
@@ -118,7 +128,8 @@ function trainFleetModel(trigger = "manual") {
   const history = ((prev && prev.history) || []).slice(-19);
   history.push({
     trainedAt: new Date().toISOString(), trigger,
-    scanCount: scans.length, geotagged: geo.length, regions: regions.length, durationMs: Date.now() - t0,
+    scanCount: scans.length, geotagged: geo.length, regions: regions.length,
+    excludedScans, durationMs: Date.now() - t0,
   });
 
   const model = {
@@ -126,6 +137,9 @@ function trainFleetModel(trigger = "manual") {
     trainedAt: new Date().toISOString(),
     scanCount: scans.length,
     geotaggedCount: geo.length,
+    // How many reviewed-out scans this model deliberately does NOT contain.
+    // Published so a shrinking sample count has a visible cause (G10).
+    excludedScans,
     gridSize: GRID_DEG,
     minSamples: MIN_SAMPLES,
     regions,

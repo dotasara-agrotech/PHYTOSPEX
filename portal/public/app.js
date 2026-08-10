@@ -225,6 +225,14 @@ let scanFilter = null;
 let started = false;
 let ticker = null;
 
+// G10 — review-workspace state. `reviewFilter` is applied SERVER-side, because
+// the triage queue is "everything nobody has vouched for yet" and a client-side
+// filter would only ever filter the page it happens to be holding. `cursor` is
+// the keyboard selection.
+let reviewFilter = "unreviewed";
+let scanCursor = 0;
+let scanRows = [];
+
 // ---------- nav ----------
 const views = ["overview", "scans", "growers", "devices", "analytics", "fleetlearning", "ops", "team"];
 const titles = { overview: "Overview", scans: "Scans", growers: "Growers", devices: "Fleet", analytics: "Analytics", fleetlearning: "Fleet learning", ops: "Ops", team: "Team" };
@@ -302,21 +310,154 @@ async function renderOverview() {
 }
 
 // ---------- scans ----------
+// ── G10 — the scan review workspace ────────────────────────────────────────
+//
+// This is the advisory team's daily job, and it used to be a list with a back
+// button. The queue defaults to `unreviewed` because that is the actual task:
+// everything nobody has looked at yet.
+//
+// Why review exists at all: fleet.js folds every scan into the REGIONAL
+// BASELINES, and those baselines are what the next grower's reading is judged
+// against. A drifting sensor or a probe that never touched soil silently
+// becomes "normal for this region". Excluding a scan is the one action here
+// with teeth — fleet.js honours it — which is why it is admin-only server-side.
+
+const REVIEW_TONES = { unreviewed: "", accepted: "good", flagged: "low", excluded: "bad" };
+
+const reviewPill = (r) => {
+  const st = (r && r.state) || "unreviewed";
+  const c = { unreviewed: C.muted, accepted: C.good, flagged: C.low, excluded: C.bad }[st] || C.muted;
+  return `<span class="pill" style="background:${c}22;color:${c}" title="${esc((r && r.note) || "")}">${st}</span>`;
+};
+
+/** Apply a review decision, asking for a reason where one is required. */
+async function reviewScan(id, state) {
+  let note = null;
+  if (state === "flagged" || state === "excluded") {
+    // The server refuses these without a reason, so ask for it here rather
+    // than letting the request bounce.
+    note = await UI.prompt(
+      state === "excluded"
+        ? "Why should this scan be kept out of the regional baselines?"
+        : "What looks wrong with this scan?",
+      {
+        title: state === "excluded" ? "Exclude from fleet learning" : "Flag this scan",
+        multiline: true, required: true,
+        placeholder: state === "excluded" ? "e.g. probe never made soil contact" : "e.g. nitrogen reading implausible for this plot",
+        confirmLabel: state === "excluded" ? "Exclude" : "Flag",
+      });
+    if (note == null) return false;
+  }
+  try {
+    const r = await fetch(withOrg(`/api/v1/scans/${encodeURIComponent(id)}/review`), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ state, note }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { UI.toast(body.message || `Could not save the review (HTTP ${r.status}).`, "bad"); return false; }
+    UI.toast(
+      body.retrained
+        ? `Marked ${state}. The fleet baselines are being retrained without it.`
+        : `Marked ${state}.`,
+      "good");
+    return true;
+  } catch (e) { UI.toast(e.message, "bad"); return false; }
+}
+
+/** Move the keyboard cursor and keep the highlighted row in view. */
+function moveCursor(delta) {
+  if (!scanRows.length) return;
+  scanCursor = Math.max(0, Math.min(scanRows.length - 1, scanCursor + delta));
+  paintCursor();
+}
+function paintCursor() {
+  const trs = document.querySelectorAll("#view-scans tbody tr");
+  trs.forEach((tr, i) => {
+    const on = i === scanCursor;
+    tr.style.background = on ? "var(--cream-muted)" : "";
+    tr.style.boxShadow = on ? "inset 3px 0 0 var(--sage)" : "";
+    if (on) tr.scrollIntoView({ block: "nearest" });
+  });
+}
+
+// One listener for the life of the page. It does nothing unless the scans view
+// is showing and focus is not in a field — otherwise typing "a" in the org
+// filter would accept a scan.
+document.addEventListener("keydown", async (e) => {
+  if ($("view-scans").hidden) return;
+  if (document.querySelector(".k-backdrop")) return;           // a dialog owns the keyboard
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!scanRows.length) return;
+
+  const current = scanRows[scanCursor];
+  const key = e.key.toLowerCase();
+  if (key === "j" || e.key === "ArrowDown") { e.preventDefault(); moveCursor(1); }
+  else if (key === "k" || e.key === "ArrowUp") { e.preventDefault(); moveCursor(-1); }
+  else if (e.key === "Enter" && current) { e.preventDefault(); showScanDetail(current.id); }
+  else if (key === "a" && current) { e.preventDefault(); if (await reviewScan(current.id, "accepted")) renderScans(); }
+  else if (key === "f" && current) { e.preventDefault(); if (await reviewScan(current.id, "flagged")) renderScans(); }
+  else if (key === "x" && current) { e.preventDefault(); if (await reviewScan(current.id, "excluded")) renderScans(); }
+});
+
 async function renderScans() {
-  const [scans, stats] = await Promise.all([api("/api/v1/scans"), api("/api/v1/stats")]);
+  const q = reviewFilter ? `?review=${encodeURIComponent(reviewFilter)}` : "";
+  const [scans, stats] = await Promise.all([api("/api/v1/scans" + q), api("/api/v1/stats")]);
+  // Counts come from the unfiltered set so the queue can show how much is left.
+  const allScans = reviewFilter ? await api("/api/v1/scans") : scans;
+  const counts = { unreviewed: 0, accepted: 0, flagged: 0, excluded: 0 };
+  allScans.forEach((s) => { counts[(s.review && s.review.state) || "unreviewed"]++; });
+
   const crops = Object.keys(stats.byCrop || {});
-  const chips = ['<span class="chip ' + (scanFilter ? "" : "on") + '" data-crop="">All</span>']
+  scanRows = scans.filter((s) => !scanFilter || s.crop === scanFilter);
+  scanCursor = Math.min(scanCursor, Math.max(0, scanRows.length - 1));
+
+  const stateChips = [["unreviewed", "To review"], ["accepted", "Accepted"], ["flagged", "Flagged"], ["excluded", "Excluded"], ["", "All"]]
+    .map(([v, label]) => `<span class="chip ${reviewFilter === v ? "on" : ""}" data-review="${v}">${label}${v ? ` (${counts[v]})` : ""}</span>`).join("");
+  const cropChips = ['<span class="chip ' + (scanFilter ? "" : "on") + '" data-crop="">All crops</span>']
     .concat(crops.map((c) => `<span class="chip ${scanFilter === c ? "on" : ""}" data-crop="${esc(c)}">${esc(c)}</span>`)).join("");
-  const rows = scans.filter((s) => !scanFilter || s.crop === scanFilter).map((s) => `<tr class="click" data-id="${s.id}">
+
+  const rows = scanRows.map((s) => `<tr class="click" data-id="${s.id}">
     <td>${fmtDate(s.capturedAt)}</td><td>${esc(s.crop) || "—"}</td><td>${esc(s.plot) || "—"}</td><td>${esc(s.deviceSerial) || "—"}</td>
-    <td>${esc(s.headline)}</td><td>${dot(s.score)}</td></tr>`).join("");
+    <td>${esc(s.headline)}</td><td>${dot(s.score)}</td><td>${reviewPill(s.review)}</td>
+    <td class="rev-actions">
+      <button class="btn ghost small" data-act="accepted" data-id="${s.id}" title="Accept (a)">✓</button>
+      <button class="btn ghost small" data-act="flagged" data-id="${s.id}" title="Flag (f)">⚑</button>
+      <button class="btn ghost small" data-act="excluded" data-id="${s.id}" title="Exclude from fleet learning (x)">⊘</button>
+    </td></tr>`).join("");
+
+  const empty = reviewFilter === "unreviewed"
+    ? "Nothing left to review. Every scan has been looked at."
+    : "No scans match this filter.";
+
   $("view-scans").innerHTML = `
-    <div class="filters">${chips}</div>
-    <div class="card wide"><div class="tablewrap"><table>
-      <thead><tr><th>Date</th><th>Crop</th><th>Plot</th><th>Device</th><th>Summary</th><th>Score</th></tr></thead>
-      <tbody>${rows}</tbody></table></div>${scans.length ? "" : '<p class="empty">No scans yet — sync one from the app.</p>'}</div>`;
-  document.querySelectorAll("#view-scans .chip").forEach((c) => c.addEventListener("click", () => { scanFilter = c.dataset.crop || null; renderScans(); }));
+    <div class="filters">${stateChips}</div>
+    <div class="filters">${cropChips}</div>
+    <div class="card wide">
+      <div class="tablewrap"><table>
+        <thead><tr><th>Date</th><th>Crop</th><th>Plot</th><th>Device</th><th>Summary</th><th>Score</th><th>Review</th><th></th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      ${scanRows.length ? "" : `<p class="empty">${empty}</p>`}
+      <p class="muted small" style="margin-top:10px">
+        <strong>j</strong>/<strong>k</strong> move · <strong>Enter</strong> open ·
+        <strong>a</strong> accept · <strong>f</strong> flag · <strong>x</strong> exclude.
+        Excluding keeps a scan out of the regional baselines other growers are compared against — admin only.
+      </p>
+    </div>`;
+
+  document.querySelectorAll("#view-scans .chip[data-crop]").forEach((c) =>
+    c.addEventListener("click", () => { scanFilter = c.dataset.crop || null; scanCursor = 0; renderScans(); }));
+  document.querySelectorAll("#view-scans .chip[data-review]").forEach((c) =>
+    c.addEventListener("click", () => { reviewFilter = c.dataset.review; scanCursor = 0; renderScans(); }));
+  document.querySelectorAll("#view-scans .rev-actions button").forEach((b) =>
+    b.addEventListener("click", async (ev) => {
+      ev.stopPropagation();                       // do not also open the detail
+      if (await reviewScan(b.dataset.id, b.dataset.act)) renderScans();
+    }));
   wireScanClicks("view-scans");
+  paintCursor();
 }
 
 async function showScanDetail(id) {
@@ -338,9 +479,24 @@ async function showScanDetail(id) {
         ${loc}
         <div class="sectionhead">Soil readings</div>${params || '<p class="muted">—</p>'}${spectrum}</div>
       <div class="card"><h2>Score ${dot(s.score)}</h2>
+        <div class="sectionhead">Review</div>
+        <div class="row"><span class="lbl">State</span><span>${reviewPill(s.review)}</span></div>
+        ${s.review && s.review.by ? `<div class="row"><span class="lbl">By</span><span>${esc(s.review.by)} · ${fmtDay(s.review.at)}</span></div>` : ""}
+        ${s.review && s.review.note ? `<div class="rec"><div class="r">${esc(s.review.note)}</div></div>` : ""}
+        <div class="row" style="border:0;gap:8px">
+          <button class="btn ghost small" id="rev-accept">Accept</button>
+          <button class="btn ghost small" id="rev-flag">Flag</button>
+          <button class="btn ghost small danger" id="rev-exclude">Exclude</button>
+        </div>
         <div class="sectionhead">Recommendations</div>${recs || '<p class="muted">—</p>'}${leaf}</div>
     </div>`;
   $("back").addEventListener("click", renderScans);
+  // G10 — the same three decisions available from the queue, for when the
+  // reviewer has opened the reading to judge it properly.
+  for (const [id, state] of [["rev-accept", "accepted"], ["rev-flag", "flagged"], ["rev-exclude", "excluded"]]) {
+    const b = $(id);
+    if (b) b.addEventListener("click", async () => { if (await reviewScan(s.id, state)) showScanDetail(s.id); });
+  }
 }
 function wireScanClicks(viewId) {
   document.querySelectorAll("#" + viewId + " tr.click").forEach((tr) => tr.addEventListener("click", () => { show("scans"); showScanDetail(tr.dataset.id); }));

@@ -256,6 +256,99 @@ const call = async (method, url, { token, body } = {}) => {
     assert.ok(r && (r.candidates || r.matched !== undefined), "identify() should return candidates");
   });
 
+  // ── G10 — scan review, and the one state that has teeth ────────────────
+  //
+  // The point of this feature is not the badge on a row. It is that fleet.js
+  // used to fold EVERY scan into the regional baselines, so a drifting sensor
+  // silently became "normal for this region" — and that baseline is what the
+  // next grower's reading is judged against. So the assertion that matters is
+  // the fourth one: excluding a scan actually removes it from the model.
+  console.log("\nScan review (G10)");
+
+  const fleet = require("../fleet.js");
+  let scanId = null;
+
+  await check("a fresh scan starts unreviewed, not silently vouched for", async () => {
+    const ing = await call("POST", "/api/v1/scans", {
+      body: { crop: "Wheat", score: 62, result: { headline: "Nitrogen low", lat: 31.7, lon: 76.5, parameters: [{ key: "Nitrogen", value: 180, unit: "kg/ha", level: "Low" }] } },
+    });
+    assert.strictEqual(ing.status, 201);
+    scanId = ing.body.id;
+
+    const list = await call("GET", "/api/v1/scans", { token: staffTok });
+    const row = list.body.find((s) => s.id === scanId);
+    assert.ok(row, "the scan must appear in the staff list");
+    assert.strictEqual(row.review.state, "unreviewed",
+      "absent review must read as unreviewed — never as accepted, which would claim a human checked it");
+  });
+
+  await check("flagging without a reason is refused", async () => {
+    const r = await call("POST", `/api/v1/scans/${scanId}/review`, { token: staffTok, body: { state: "flagged" } });
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.body.error, "note_required");
+  });
+
+  await check("an unknown state is refused", async () => {
+    const r = await call("POST", `/api/v1/scans/${scanId}/review`, { token: staffTok, body: { state: "looks-fine" } });
+    assert.strictEqual(r.status, 400);
+  });
+
+  await check("accepting records who and when, and does not retrain", async () => {
+    const r = await call("POST", `/api/v1/scans/${scanId}/review`, { token: staffTok, body: { state: "accepted" } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.scan.review.state, "accepted");
+    assert.ok(r.body.scan.review.by, "the reviewer must be recorded");
+    assert.ok(r.body.scan.review.at, "and when");
+    assert.strictEqual(r.body.retrained, false,
+      "accepting changes no number in the model, so it must not spend a retrain");
+  });
+
+  await check("★ EXCLUDING a scan removes it from the fleet baselines", async () => {
+    const before = fleet.trainFleetModel("test");
+    const countBefore = before.scanCount;
+
+    const r = await call("POST", `/api/v1/scans/${scanId}/review`, {
+      token: staffTok, body: { state: "excluded", note: "Probe never made soil contact — reading is not real." },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.retrained, true, "an exclusion changes the training set, so it must retrain");
+
+    const after = fleet.trainFleetModel("test");
+    assert.strictEqual(after.scanCount, countBefore - 1, "the excluded scan must leave the training set");
+    assert.strictEqual(after.excludedScans, 1, "and the model must say how many it is deliberately missing");
+  });
+
+  await check("restoring an excluded scan puts it back", async () => {
+    const r = await call("POST", `/api/v1/scans/${scanId}/review`, {
+      token: staffTok, body: { state: "accepted" },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.retrained, true, "leaving the excluded state changes the set too");
+    const after = fleet.trainFleetModel("test");
+    assert.strictEqual(after.excludedScans, 0);
+  });
+
+  await check("the queue can be filtered to what nobody has looked at", async () => {
+    await call("POST", "/api/v1/scans", { body: { crop: "Maize", score: 40, result: { headline: "Untouched" } } });
+    const unreviewed = await call("GET", "/api/v1/scans?review=unreviewed", { token: staffTok });
+    assert.strictEqual(unreviewed.status, 200);
+    assert.ok(unreviewed.body.every((s) => s.review.state === "unreviewed"));
+    assert.ok(!unreviewed.body.some((s) => s.id === scanId), "the accepted scan must be out of the queue");
+
+    const accepted = await call("GET", "/api/v1/scans?review=accepted", { token: staffTok });
+    assert.ok(accepted.body.some((s) => s.id === scanId));
+  });
+
+  await check("reviewing is refused on a scan that does not exist", async () => {
+    const r = await call("POST", "/api/v1/scans/no-such-scan/review", { token: staffTok, body: { state: "accepted" } });
+    assert.strictEqual(r.status, 404);
+  });
+
+  await check("an anonymous caller cannot review anything", async () => {
+    const r = await call("POST", `/api/v1/scans/${scanId}/review`, { body: { state: "accepted" } });
+    assert.ok(r.status === 401 || r.status === 403, `expected a refusal, got ${r.status}`);
+  });
+
   console.log("\nTransport hardening");
   await check("security headers are set", async () => {
     const r = await call("GET", "/healthz");
