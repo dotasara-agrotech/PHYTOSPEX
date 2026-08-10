@@ -1,0 +1,155 @@
+/*
+ * R02/R03/R04 — styles for the shared component kit.
+ *
+ * Loaded after a portal's own stylesheet, so it can rely on the shared tokens
+ * and on the portal's base type. Everything here is namespaced `k-` so it can
+ * never collide with the three portals' existing class names, which were
+ * written independently and do overlap with each other.
+ *
+ * No colour is declared literally. If you need one that is not a token, the
+ * token file is where it goes — scripts/ops/check-design-tokens.js will fail
+ * this file otherwise, which is deliberate.
+ */
+
+/* ── toasts (R03) ─────────────────────────────────────────────────────────
+   Bottom-right on desktop, full width along the bottom on a phone, where a
+   corner toast is easy to miss and awkward to dismiss one-handed. */
+.k-toasts {
+  position: fixed;
+  z-index: 60;
+  right: var(--s-4);
+  bottom: var(--s-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  max-width: min(26rem, calc(100vw - 2 * var(--s-4)));
+  pointer-events: none;
+}
+@media (max-width: 34rem) {
+  .k-toasts { left: var(--s-4); right: var(--s-4); max-width: none; }
+}
+.k-toast {
+  pointer-events: auto;
+  background: var(--cream);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--ink-muted);
+  border-radius: var(--radius-sm);
+  padding: var(--s-3) var(--s-4);
+  font-size: var(--step-small);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  gap: var(--s-3);
+  align-items: flex-start;
+  animation: k-toast-in 140ms ease-out;
+}
+.k-toast.good { border-left-color: var(--status-good-ink); }
+.k-toast.bad { border-left-color: var(--status-bad-ink); }
+.k-toast.warn { border-left-color: var(--status-warn-ink); }
+.k-toast p { margin: 0; flex: 1; }
+.k-toast button {
+  background: none; border: 0; cursor: pointer; font: inherit; line-height: 1;
+  color: var(--ink-muted); padding: 0 var(--s-1); min-width: var(--s-6);
+}
+.k-toast button:hover { color: var(--ink); }
+@keyframes k-toast-in { from { opacity: 0; transform: translateY(var(--s-2)); } }
+
+/* ── modal (R03) ──────────────────────────────────────────────────────────
+   A real dialog, replacing alert()/confirm()/prompt(). */
+.k-backdrop {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(58, 52, 43, 0.38);
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--s-4);
+  animation: k-fade 120ms ease-out;
+}
+@keyframes k-fade { from { opacity: 0; } }
+.k-modal {
+  background: var(--cream);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  width: 100%; max-width: 30rem;
+  max-height: calc(100vh - 2 * var(--s-8));
+  overflow-y: auto;
+  padding: var(--s-6);
+}
+.k-modal h2 { margin: 0 0 var(--s-3); font-size: var(--step-h3); font-weight: var(--weight-heading); }
+.k-modal .k-modal-body { font-size: var(--step-small); color: var(--ink); margin-bottom: var(--s-4); }
+.k-modal .k-modal-body p { margin: 0 0 var(--s-2); }
+.k-modal .k-modal-body > :last-child { margin-bottom: 0; }
+.k-modal label { display: block; font-size: var(--step-tiny); color: var(--ink-muted); margin-bottom: var(--s-3); }
+.k-modal textarea, .k-modal input {
+  display: block; width: 100%; margin-top: var(--s-1); font: inherit;
+  color: var(--ink); background: var(--cream-muted);
+  border: 1px solid var(--hairline); border-radius: var(--radius-sm);
+  padding: var(--s-2) var(--s-3); min-height: var(--tap);
+}
+.k-modal-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end; }
+
+/* ── empty & loading states (R08 foundation) ──────────────────────────────── */
+.k-empty {
+  text-align: center; padding: var(--s-8) var(--s-4);
+  color: var(--ink-muted); font-size: var(--step-small);
+}
+.k-empty strong { display: block; color: var(--ink); font-weight: var(--weight-ui); margin-bottom: var(--s-1); }
+.k-skeleton { display: flex; flex-direction: column; gap: var(--s-2); }
+.k-skeleton span {
+  display: block; height: 1rem; border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--cream-muted), var(--beige-alt), var(--cream-muted));
+  background-size: 200% 100%;
+  animation: k-shimmer 1.1s linear infinite;
+}
+@keyframes k-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .k-skeleton span { animation: none; }
+  .k-toast { animation: none; }
+  .k-backdrop { animation: none; }
+}
+
+/* ── data table (R04) ─────────────────────────────────────────────────────── */
+.k-table-tools {
+  display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3);
+  align-items: center; margin-bottom: var(--s-3);
+}
+.k-table-tools input[type="search"] {
+  flex: 1 1 12rem; min-width: 0; max-width: 22rem;
+  font: inherit; font-size: var(--step-small); color: var(--ink);
+  background: var(--cream-muted); border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm); padding: var(--s-2) var(--s-3); min-height: var(--tap);
+}
+.k-count { font-size: var(--step-tiny); color: var(--ink-muted); margin-left: auto; }
+/* The truncation warning. It is a --status-warn-ink border rather than a quiet
+   caption on purpose: a table that is hiding rows should look like one. */
+.k-count.k-capped { color: var(--status-warn-ink); }
+
+.k-table-scroll { overflow-x: auto; }
+th.k-sortable button {
+  background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+  color: inherit; letter-spacing: inherit; text-transform: inherit;
+  display: inline-flex; align-items: center; gap: var(--s-1);
+}
+th.k-sortable button:hover { color: var(--ink); }
+th.k-sortable button::after { content: "↕"; opacity: 0.35; font-size: 0.9em; }
+th[aria-sort="ascending"] button::after { content: "↑"; opacity: 1; }
+th[aria-sort="descending"] button::after { content: "↓"; opacity: 1; }
+
+.k-pager { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-top: var(--s-3); }
+.k-pager .k-page-info { font-size: var(--step-tiny); color: var(--ink-muted); }
+.k-pager button[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+/* Focus must always be visible — several portal rules remove outlines. */
+.k-modal :focus-visible,
+.k-table-tools :focus-visible,
+.k-pager :focus-visible,
+.k-toast :focus-visible,
+th.k-sortable button:focus-visible {
+  outline: 2px solid var(--sage-dark);
+  outline-offset: 2px;
+}
+
+/* Screen-reader-only, for the aria-live region that announces table changes. */
+.k-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}

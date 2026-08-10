@@ -673,6 +673,30 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(r.status, 409);
     assert.strictEqual(r.body.error, "invalid_transition");
   });
+  await check("the serial list endpoint returns rows and status counts", async () => {
+    // This endpoint had no test at all, and the Inventory tab is its only
+    // caller. `await all(...).forEach(...)` parses as `await (all(...).forEach())`
+    // — .forEach on a Promise — so every request 500'd.
+    const r = await call("GET", "/api/v1/serials", { token: store });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(Array.isArray(r.body.serials) && r.body.serials.length, "must return serials");
+    assert.strictEqual(typeof r.body.count, "number");
+    assert.ok(r.body.statusCounts && typeof r.body.statusCounts.in_stock === "number",
+      "status counts must be computed, not undefined");
+    const sum = Object.values(r.body.statusCounts).reduce((a, b) => a + b, 0);
+    assert.strictEqual(sum, r.body.count, "counts must add up to the rows returned");
+  });
+
+  await check("the serial list filters by status and by query", async () => {
+    const all_ = await call("GET", "/api/v1/serials", { token: store });
+    const inStock = await call("GET", "/api/v1/serials?status=in_stock", { token: store });
+    assert.strictEqual(inStock.status, 200);
+    assert.ok(inStock.body.serials.every((s) => s.status === "in_stock"));
+    assert.ok(inStock.body.serials.length <= all_.body.serials.length);
+    const q = await call("GET", "/api/v1/serials?q=PHY-000", { token: store });
+    assert.ok(q.body.serials.every((s) => s.serial_no.includes("PHY-000")));
+  });
+
   await check("viewer cannot change serial state", async () => {
     assert.strictEqual((await call("POST", "/api/v1/serials/PHY-0001/status", { token: viewer, body: { status: "quarantine" } })).status, 403);
   });

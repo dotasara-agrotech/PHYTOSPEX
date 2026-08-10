@@ -1,0 +1,429 @@
+/*
+ * R02/R03/R04 — the shared component kit for the three staff portals.
+ *
+ * Plain functions on `window.UI`. No framework, no build step, no CDN: the
+ * portals run under `script-src 'self'`, which is a security property rather
+ * than a taste, so the kit lives within it too.
+ *
+ * WHY THIS EXISTS
+ * Each portal grew its own `el`, its own `table`, and its own idea of how to
+ * report an error. The three had drifted the same way the palette had, and two
+ * of the resulting behaviours were bad enough to be worth naming:
+ *
+ *   • The sales portal's inventory rendered `serials.slice(0, 200)` and said
+ *     nothing. A store with 250 units showed 200 and told nobody which 50 were
+ *     missing. `UI.dataTable` cannot do that — the row count is always stated,
+ *     and a server-side cap is announced in --status-warn-ink.
+ *
+ *   • A revocation reason — an audited action — was collected with `prompt()`.
+ *     `UI.prompt` is a real dialog: labelled, escapable, focus-trapped, and it
+ *     returns null on cancel so the caller can tell "cancelled" from "empty".
+ *
+ * Everything here is namespaced `k-` in the DOM so it cannot collide with the
+ * portals' existing class names.
+ */
+(function (global) {
+  "use strict";
+
+  // ── elements ────────────────────────────────────────────────────────────
+  /** el("div", { className: "x" }, [child, "text"]) */
+  function el(tag, props, kids) {
+    const n = Object.assign(document.createElement(tag), props || {});
+    for (const k of [].concat(kids == null ? [] : kids)) {
+      if (k == null || k === false) continue;
+      n.append(k);
+    }
+    return n;
+  }
+
+  /** Set attributes Object.assign cannot reach (aria-*, data-*, role). */
+  function attrs(node, map) {
+    for (const [k, v] of Object.entries(map)) {
+      if (v == null) node.removeAttribute(k);
+      else node.setAttribute(k, String(v));
+    }
+    return node;
+  }
+
+  const text = (s) => document.createTextNode(s == null ? "" : String(s));
+
+  // ── toasts (R03) ────────────────────────────────────────────────────────
+  let toastHost = null;
+  function toastLayer() {
+    if (!toastHost) {
+      toastHost = el("div", { className: "k-toasts" });
+      // polite, not assertive: a success confirmation should not interrupt a
+      // screen reader mid-sentence. Errors raise it to assertive below.
+      attrs(toastHost, { role: "status", "aria-live": "polite" });
+      document.body.append(toastHost);
+    }
+    return toastHost;
+  }
+
+  /**
+   * A transient message. Returns a dismiss function.
+   * `kind` is one of "" | "good" | "warn" | "bad". Errors persist until
+   * dismissed — an error that vanishes before it is read is not a report.
+   */
+  function toast(message, kind = "", { timeout } = {}) {
+    const host = toastLayer();
+    attrs(host, { "aria-live": kind === "bad" ? "assertive" : "polite" });
+    const node = el("div", { className: `k-toast ${kind}`.trim() });
+    const close = () => { node.remove(); if (!host.childElementCount) attrs(host, { "aria-live": "polite" }); };
+    const btn = el("button", { type: "button", textContent: "×", title: "Dismiss" });
+    btn.setAttribute("aria-label", "Dismiss notification");
+    btn.onclick = close;
+    node.append(el("p", { textContent: message }), btn);
+    host.append(node);
+    const ms = timeout != null ? timeout : (kind === "bad" ? 0 : 5000);
+    if (ms > 0) setTimeout(close, ms);
+    return close;
+  }
+
+  // ── modal (R03) ─────────────────────────────────────────────────────────
+  let openModals = 0;
+
+  /**
+   * A focus-trapped, escapable dialog. Resolves with whatever `actions`
+   * returns, or `null` if dismissed.
+   *
+   * Focus handling is the whole reason this is not twenty lines: the element
+   * that opened the dialog must get focus back when it closes, or a keyboard
+   * user is dumped at the top of the document.
+   */
+  function modal({ title, body, actions = [], size, dismissible = true } = {}) {
+    return new Promise((resolve) => {
+      const opener = document.activeElement;
+      const backdrop = el("div", { className: "k-backdrop" });
+      const box = el("div", { className: "k-modal" });
+      if (size) box.style.maxWidth = size;
+      const titleId = `k-modal-title-${++openModals}`;
+      attrs(box, { role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, tabindex: "-1" });
+
+      const h = el("h2", { textContent: title || "" });
+      h.id = titleId;
+      box.append(h);
+
+      const bodyBox = el("div", { className: "k-modal-body" });
+      if (typeof body === "string") bodyBox.append(el("p", { textContent: body }));
+      else if (body) bodyBox.append(body);
+      box.append(bodyBox);
+
+      let settled = false;
+      const close = (value) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("keydown", onKey, true);
+        backdrop.remove();
+        if (opener && typeof opener.focus === "function") opener.focus();
+        resolve(value);
+      };
+
+      const actionRow = el("div", { className: "k-modal-actions" });
+      for (const a of actions) {
+        const b = el("button", {
+          type: "button",
+          className: `btn${a.variant === "ghost" ? " ghost" : ""}`,
+          textContent: a.label,
+        });
+        if (a.danger) b.classList.add("danger");
+        b.onclick = async () => {
+          // An action may validate and refuse to close by returning UI.KEEP_OPEN.
+          const v = a.onClick ? await a.onClick({ close, box }) : a.value;
+          if (v !== KEEP_OPEN) close(v === undefined ? a.value : v);
+        };
+        actionRow.append(b);
+      }
+      box.append(actionRow);
+      backdrop.append(box);
+
+      function onKey(e) {
+        if (e.key === "Escape" && dismissible) { e.stopPropagation(); close(null); return; }
+        if (e.key !== "Tab") return;
+        // Trap: cycle focus inside the dialog.
+        const focusables = box.querySelectorAll(
+          'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+      document.addEventListener("keydown", onKey, true);
+
+      if (dismissible) backdrop.onclick = (e) => { if (e.target === backdrop) close(null); };
+
+      document.body.append(backdrop);
+      const firstField = box.querySelector("input, textarea, select");
+      (firstField || box).focus();
+    });
+  }
+
+  /** Returned from an action's onClick to validate without closing. */
+  const KEEP_OPEN = Symbol("keep-open");
+
+  /** Replaces alert(). Resolves when acknowledged. */
+  const alert_ = (message, { title = "Notice" } = {}) =>
+    modal({ title, body: message, actions: [{ label: "OK", value: true }] });
+
+  /**
+   * Replaces confirm(). Resolves true/false.
+   * A destructive action gets a red button and a deliberately non-default
+   * label — "OK" on a dialog that deletes something tells the reader nothing.
+   */
+  const confirm_ = (message, { title = "Are you sure?", confirmLabel = "Confirm", danger = false } = {}) =>
+    modal({
+      title,
+      body: message,
+      actions: [
+        { label: "Cancel", variant: "ghost", value: false },
+        { label: confirmLabel, value: true, danger },
+      ],
+    }).then((v) => v === true);
+
+  /**
+   * Replaces prompt(). Resolves with the string, or null if cancelled —
+   * the caller can distinguish "cancelled" from "submitted empty".
+   * `required` refuses to close on an empty value rather than returning "".
+   */
+  function prompt_(label, { title = "", value = "", required = false, multiline = false, placeholder = "", confirmLabel = "Save" } = {}) {
+    const field = multiline
+      ? el("textarea", { rows: 3, value, placeholder })
+      : el("input", { type: "text", value, placeholder });
+    const error = el("p", { className: "k-sr" });
+    const wrap = el("label", { textContent: label }, [field, error]);
+    return modal({
+      title: title || label,
+      body: wrap,
+      actions: [
+        { label: "Cancel", variant: "ghost", value: null },
+        {
+          label: confirmLabel,
+          onClick: () => {
+            const v = field.value.trim();
+            if (required && !v) {
+              error.className = "";
+              error.textContent = "This is required.";
+              error.style.color = "var(--status-bad-ink)";
+              field.focus();
+              return KEEP_OPEN;
+            }
+            return v;
+          },
+        },
+      ],
+    });
+  }
+
+  // ── small pieces ────────────────────────────────────────────────────────
+  const notice = (message, kind = "") =>
+    el("div", { className: `notice ${kind}`.trim(), textContent: message });
+
+  const tag = (label, tone = "") =>
+    el("span", { className: `tag ${tone}`.trim(), textContent: label });
+
+  /** An empty state that says what would go here and, ideally, offers the action. */
+  function emptyState({ title, message, action } = {}) {
+    const box = el("div", { className: "k-empty" });
+    if (title) box.append(el("strong", { textContent: title }));
+    if (message) box.append(text(message));
+    if (action) box.append(el("div", { style: "margin-top:1rem" }, action));
+    return box;
+  }
+
+  const skeleton = (rows = 4) =>
+    el("div", { className: "k-skeleton" },
+      Array.from({ length: rows }, (_, i) =>
+        el("span", { style: `width:${[100, 82, 91, 70, 88][i % 5]}%` })));
+
+  // ── data table (R04) ────────────────────────────────────────────────────
+  /** Normalise a cell to { node, sortValue, searchText }. */
+  function cell(c) {
+    if (c == null) return { node: text(""), sortValue: "", searchText: "" };
+    if (typeof c === "object" && !(c instanceof Node)) {
+      const node = c.node != null ? c.node : text(c.text);
+      const s = c.text != null ? String(c.text) : (c.node && c.node.textContent) || "";
+      return { node, sortValue: c.value != null ? c.value : s, searchText: s };
+    }
+    if (c instanceof Node) return { node: c, sortValue: c.textContent || "", searchText: c.textContent || "" };
+    return { node: text(c), sortValue: c, searchText: String(c) };
+  }
+
+  const collator = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base" });
+
+  /**
+   * A table that cannot silently hide rows.
+   *
+   * @param columns  [{ label, align, num, mono, sortable, width }]
+   * @param rows     array of cell arrays. A cell may be a string, a Node, or
+   *                 { text, node, value } — `value` drives sorting when the
+   *                 display text would sort wrongly (dates, money, status).
+   * @param opts.pageSize   rows per page; 0 disables paging
+   * @param opts.searchable adds a filter box
+   * @param opts.total      the TRUE row count when the caller has already been
+   *                        limited server-side. If it exceeds rows.length the
+   *                        table says so, loudly, instead of pretending.
+   * @param opts.empty      { title, message, action } when there is nothing
+   * @param opts.caption    accessible description of what the table holds
+   */
+  function dataTable(columns, rows, opts = {}) {
+    const {
+      pageSize = 25, searchable = rows.length > 10, total = null,
+      empty = {}, caption = null, zebra = false,
+    } = opts;
+
+    const host = el("div", { className: "k-table" });
+    const live = el("div", { className: "k-sr" });
+    attrs(live, { role: "status", "aria-live": "polite" });
+
+    const normalised = rows.map((r) => r.map(cell));
+    let filtered = normalised;
+    let page = 0;
+    let sortCol = null;
+    let sortDir = 1;
+
+    // --- tools row
+    const tools = el("div", { className: "k-table-tools" });
+    const count = el("span", { className: "k-count" });
+    let search = null;
+    if (searchable) {
+      search = el("input", { type: "search", placeholder: "Filter…" });
+      search.setAttribute("aria-label", "Filter rows");
+      search.oninput = () => { page = 0; apply(); };
+      tools.append(search);
+    }
+    tools.append(count);
+    if (searchable || total != null) host.append(tools);
+
+    const scroll = el("div", { className: "k-table-scroll" });
+    const table = el("table");
+    if (caption) {
+      const cap = el("caption", { className: "k-sr", textContent: caption });
+      table.append(cap);
+    }
+    const thead = el("thead");
+    const headRow = el("tr");
+    columns.forEach((c, i) => {
+      const th = el("th", { className: [c.num || c.align === "right" ? "num" : "", c.sortable !== false ? "k-sortable" : ""].filter(Boolean).join(" ") });
+      if (c.width) th.style.width = c.width;
+      if (c.sortable === false) {
+        th.append(text(c.label));
+      } else {
+        const b = el("button", { type: "button", textContent: c.label });
+        b.onclick = () => {
+          if (sortCol === i) sortDir = -sortDir;
+          else { sortCol = i; sortDir = 1; }
+          page = 0;
+          apply();
+        };
+        th.append(b);
+      }
+      headRow.append(th);
+    });
+    thead.append(headRow);
+    const tbody = el("tbody");
+    table.append(thead, tbody);
+    scroll.append(table);
+    host.append(scroll);
+
+    // --- pager
+    const pager = el("div", { className: "k-pager" });
+    const info = el("span", { className: "k-page-info" });
+    const prev = el("button", { type: "button", className: "btn ghost small", textContent: "← Previous" });
+    const next = el("button", { type: "button", className: "btn ghost small", textContent: "Next →" });
+    prev.onclick = () => { if (page > 0) { page--; apply(); } };
+    next.onclick = () => { if ((page + 1) * pageSize < filtered.length) { page++; apply(); } };
+    pager.append(prev, next, info);
+
+    function apply() {
+      const q = search ? search.value.trim().toLowerCase() : "";
+      filtered = q
+        ? normalised.filter((r) => r.some((c) => c.searchText.toLowerCase().includes(q)))
+        : normalised;
+
+      if (sortCol != null) {
+        filtered = filtered.slice().sort((a, b) => {
+          const x = a[sortCol] ? a[sortCol].sortValue : "";
+          const y = b[sortCol] ? b[sortCol].sortValue : "";
+          if (typeof x === "number" && typeof y === "number") return (x - y) * sortDir;
+          return collator.compare(String(x), String(y)) * sortDir;
+        });
+      }
+      headRow.querySelectorAll("th").forEach((th, i) =>
+        attrs(th, { "aria-sort": sortCol === i ? (sortDir === 1 ? "ascending" : "descending") : null }));
+
+      const paged = pageSize > 0 ? filtered.slice(page * pageSize, (page + 1) * pageSize) : filtered;
+
+      tbody.innerHTML = "";
+      for (const [ri, r] of paged.entries()) {
+        const tr = el("tr");
+        if (zebra && ri % 2) tr.style.background = "var(--cream-muted)";
+        r.forEach((c, i) => {
+          const col = columns[i] || {};
+          const td = el("td", { className: [col.num || col.align === "right" ? "num" : "", col.mono ? "mono" : ""].filter(Boolean).join(" ") });
+          td.append(c.node);
+          tr.append(td);
+        });
+        tbody.append(tr);
+      }
+
+      // --- the count. This is the whole point of the component.
+      const shown = paged.length;
+      const of = filtered.length;
+      let msg;
+      if (!normalised.length) msg = "No rows";
+      else if (q) msg = `${of} of ${normalised.length} match "${search.value.trim()}"`;
+      else msg = pageSize > 0 && of > pageSize
+        ? `Showing ${page * pageSize + 1}–${page * pageSize + shown} of ${of}`
+        : `${of} row${of === 1 ? "" : "s"}`;
+
+      // A server-side cap is never left implicit.
+      const capped = total != null && total > normalised.length;
+      if (capped) msg += ` · ${total - normalised.length} more not loaded`;
+      count.className = `k-count${capped ? " k-capped" : ""}`;
+      count.textContent = msg;
+      live.textContent = msg;
+
+      const pages = pageSize > 0 ? Math.ceil(filtered.length / pageSize) : 1;
+      pager.style.display = pages > 1 ? "" : "none";
+      prev.disabled = page === 0;
+      next.disabled = page >= pages - 1;
+      info.textContent = `Page ${page + 1} of ${pages}`;
+
+      emptyBox.style.display = filtered.length ? "none" : "";
+      scroll.style.display = filtered.length ? "" : "none";
+    }
+
+    const emptyBox = emptyState({
+      title: empty.title || "Nothing to show",
+      message: empty.message || (searchable ? "No row matches this filter." : ""),
+      action: empty.action,
+    });
+    host.append(emptyBox, pager, live);
+    apply();
+
+    host.refresh = apply;
+    return host;
+  }
+
+  /**
+   * Legacy shape: table(["A","B"], [[cell, cell]]) → element.
+   * The three portals each have a helper with roughly this signature, so this
+   * exists to make adoption a rename rather than a rewrite. It routes into
+   * dataTable, which means even an untouched call site gets the row count.
+   */
+  const table = (headers, rows, opts) =>
+    dataTable(
+      headers.map((h) => (typeof h === "string" ? { label: h } : { label: h.label, num: h.num })),
+      rows,
+      opts,
+    );
+
+  global.UI = {
+    el, attrs, text,
+    toast, modal, alert: alert_, confirm: confirm_, prompt: prompt_, KEEP_OPEN,
+    notice, tag, emptyState, skeleton,
+    dataTable, table,
+  };
+})(window);

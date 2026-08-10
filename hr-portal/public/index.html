@@ -11,6 +11,9 @@
     <!-- R01 — shared tokens first; style.css consumes them. -->
     <link rel="stylesheet" href="/shared/tokens.css" />
     <link rel="stylesheet" href="/style.css" />
+    <!-- R02/R03/R04 — shared component kit, after style.css so its `k-`
+         namespaced rules can build on the portal's base type. -->
+    <link rel="stylesheet" href="/shared/kit.css" />
   </head>
   <body>
     <header>
@@ -97,6 +100,9 @@
       <div id="panel"></div>
     </main>
 
+    <!-- The kit defines window.UI and must load before app.js uses it. Both
+         are same-origin, so `script-src 'self'` is satisfied unchanged. -->
+    <script src="/shared/kit.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

@@ -167,14 +167,16 @@ async function open(tab) {
   $("panel").innerHTML = '<p class="muted">Loading…</p>';
   try { await tab.render(); } catch (e) { err($("panel"), e); }
 }
-const table = (headers, rows) => {
-  const t = el("table");
-  t.append(el("thead", {}, el("tr", {}, headers.map((h) =>
-    el("th", { textContent: typeof h === "string" ? h : h.label, className: h.num ? "num" : "" })))));
-  t.append(el("tbody", {}, rows.map((cells) => el("tr", {}, cells.map((c) =>
-    el("td", { className: c && c.num ? "num" : "" }, c && c.node ? c.node : String(c ?? "")))))));
-  return el("div", { className: "scroll" }, t);
-};
+/* R04 — tables come from the shared kit now.
+ *
+ * The signature is unchanged, so every call site below reads as it did, but the
+ * kit's table states its row count, filters, sorts and pages. That is what
+ * removes the defect this portal shipped with: renderSerials rendered
+ * `serials.slice(0, 200)` and said nothing, so a store with 250 units showed
+ * 200 and never told anyone which 50 were missing.
+ *
+ * `opts` passes through to UI.dataTable — { pageSize, searchable, empty, total }. */
+const table = (headers, rows, opts) => UI.table(headers, rows, opts);
 const num = (node) => ({ num: true, node: typeof node === "string" ? document.createTextNode(node) : node });
 
 // ───────────────────────── overview
@@ -243,7 +245,10 @@ function pdfLink(label, url) {
       window.open(blob, "_blank");
       // Revoke once the new tab has had time to load it.
       setTimeout(() => URL.revokeObjectURL(blob), 60_000);
-    } catch (e) { alert(e.message); } finally { a.textContent = label; }
+      // R03 — a toast, not alert(). The refusals this surfaces are explanatory
+      // ("this invoice is void", "no serials to warrant") and deserve to be
+      // readable and copyable rather than trapped in a modal OK box.
+    } catch (e) { UI.toast(e.message, "bad"); } finally { a.textContent = label; }
   };
   return a;
 }
@@ -464,8 +469,10 @@ async function renderSerials() {
     counts.append(el("span", { className: `tag ${k === "in_stock" ? "good" : k === "written_off" ? "bad" : ""}`, textContent: `${k.replace("_", " ")}: ${v}` })));
   p.append(counts, el("div", { style: "height:1rem" }));
 
+  // R04 — every unit, paged. This used to be `serials.slice(0, 200)` with no
+  // indication that anything had been dropped.
   p.append(table(["Serial", "Product", "Status", "Customer", "Warranty ends", ""],
-    serials.slice(0, 200).map((s) => [
+    serials.map((s) => [
       { node: el("span", { className: "mono", textContent: s.serial_no }) },
       s.product_name || "—",
       { node: el("span", { className: `tag ${s.status === "delivered" ? "good" : s.status === "in_stock" ? "" : "warn"}`, textContent: s.status.replace("_", " ") }) },
@@ -474,7 +481,14 @@ async function renderSerials() {
       // comes back stamped SPECIMEN rather than refused, because the support
       // desk sometimes needs to show a customer what the cover would have been.
       { node: pdfLink("Warranty", `/api/v1/warranty/${encodeURIComponent(s.serial_no)}/pdf`) },
-    ])));
+    ]), {
+      pageSize: 50,
+      searchable: true,
+      empty: {
+        title: "No units in inventory",
+        message: "Serials arrive from the end-of-line test import, or can be added from the production line (I06).",
+      },
+    }));
 }
 
 // ───────────────────────── audit
