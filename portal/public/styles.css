@@ -1,9 +1,24 @@
-:root {
-  --beige: #F3ECE0; --cream: #FBF7F0; --cream-muted: #F0E8DA;
-  --sage: #7C8B6A; --sage-dark: #556047; --clay: #C08457;
-  --ink: #3A342B; --muted: #8A8172; --hair: #D9CDB8;
-  --good: #7C8B6A; --low: #C9A227; --bad: #B4573B; --info: #5E7C8B;
-}
+/* Grower / advisory portal UI — "Soil & Sage".
+ *
+ * R01: the palette is no longer declared here. It comes from
+ * /shared/tokens.css, linked ahead of this file in index.html, so this portal,
+ * the sales and HR portals and the public website share one definition.
+ * Redeclaring any of those tokens below will fail
+ * scripts/ops/check-design-tokens.js in CI — that is the point of the check.
+ *
+ * This portal had drifted furthest, and adoption fixes four measured problems:
+ *   --muted     #8A8172 → #6a6358   the old value measured 2.9–3.3:1, under AA
+ *                                   for every caption on the screen
+ *   --bad       #B4573B → #8f3a22   3.68–4.50:1, under AA as the text it is
+ *                                   used for (.danger, .login-error)
+ *   --sage-dark #556047 → #637154   the other three properties' value
+ *   --hair / --muted                kept working as aliases; the canonical
+ *                                   names are --hairline / --ink-muted
+ *
+ * Still outstanding, deliberately left for R05: `.btn` puts --cream text on a
+ * --sage background, which measures 3.42:1. Fixing it means changing the button
+ * colour, which is a visual decision rather than a token move.
+ */
 * { box-sizing: border-box; }
 /* The HTML `hidden` attribute must win over the display rules below (e.g.
    .app{display:grid} / .login-overlay{display:flex}) so JS can show/hide views. */

@@ -160,6 +160,11 @@ app.get("/api/v1/health", (req, res) =>
   }),
 );
 
+// R01 — the shared design tokens and component kit. Served from shared/ui so
+// the three portals cannot drift apart again. The path works unchanged in the
+// container: the image is /app plus /shared, so __dirname/../shared resolves
+// there exactly as it does in the repo.
+app.use("/shared", express.static(path.join(__dirname, "..", "shared", "ui"), { maxAge: 0 }));
 app.use(express.static(path.join(__dirname, "public"), { maxAge: 0 }));
 
 // ---------------------------------------------------------------------------

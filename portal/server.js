@@ -453,6 +453,11 @@ outcomes.registerOutcomeRoutes(app, { requireAuth, requireStaff, anyAuth, visibl
 // --- Disease/pest catalog (Phase D): grounds the AI leaf check with curated treatments ---
 pests.registerPestRoutes(app, { anyAuth });
 
+// R01 — the shared design tokens and component kit. Served from shared/ui so
+// the three portals cannot drift apart again. The path works unchanged in the
+// container: the image is /app plus /shared, so __dirname/../shared resolves
+// there exactly as it does in the repo.
+app.use("/shared", express.static(path.join(__dirname, "..", "shared", "ui"), { maxAge: 0 }));
 app.use(express.static(path.join(__dirname, "public")));
 
 // --- listen (HTTP or HTTPS) ---

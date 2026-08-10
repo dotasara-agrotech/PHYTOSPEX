@@ -80,6 +80,20 @@ jobs:
       - name: Every persisted field is classified (D08) + residency (D11)
         run: node scripts/ops/check-classification.js --ci
 
+  # R01 — the design-token gate. Runs on ANY change, like the classification
+  # check and for the same reason: the failure it guards against is somebody
+  # adding a colour to one property, which can happen in any diff. It also
+  # re-measures every text token against every surface, so a palette edit that
+  # dips under WCAG AA fails here rather than shipping.
+  design-tokens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: One palette, consumed everywhere, AA-clean (R01)
+        run: node scripts/ops/check-design-tokens.js --ci
+
   # B02/B04 — the shared identity spine. It has its own job because it is the one
   # place a bug reaches EVERY staff portal at once: the TOTP implementation, the
   # QR encoder staff scan to enrol, the secret encryption and the shared account
