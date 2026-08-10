@@ -259,6 +259,23 @@ module.exports = {
   getScan(id) {
     return read().scans.find((s) => s.id === id);
   },
+  /**
+   * G10 — record a staff review decision on a scan.
+   *
+   * `review` is absent on every scan captured before this existed, and absent
+   * means "not yet looked at". That is deliberate: back-filling them to
+   * `accepted` would claim a human had checked thousands of readings nobody has
+   * ever seen, and the whole point of the state is to be honest about which
+   * data has been vouched for.
+   */
+  reviewScan(id, review) {
+    const d = read();
+    const s = d.scans.find((x) => x.id === id);
+    if (!s) return null;
+    s.review = { ...(s.review || {}), ...review };
+    write(d);
+    return s;
+  },
   // Detach a grower's scans from their identity (erasure keeps the soil data for
   // aggregate baselines but drops the personal link + geolocation).
   anonymizeUserScans(userId) {

@@ -10,6 +10,9 @@
   <!-- R01 — shared tokens first; styles.css consumes them. -->
   <link rel="stylesheet" href="/shared/tokens.css" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- R02/R03 — shared component kit, for the dialogs and toasts the G10
+       review workspace uses. -->
+  <link rel="stylesheet" href="/shared/kit.css" />
 </head>
 <body>
   <!-- Staff sign-in gate (shown until a valid staff token is present) -->
@@ -127,6 +130,9 @@
       </main>
     </div>
   </div>
+  <!-- Defines window.UI; must load before app.js. Same origin, so
+       `script-src 'self'` is satisfied unchanged. -->
+  <script src="/shared/kit.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

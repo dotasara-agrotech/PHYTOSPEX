@@ -249,16 +249,95 @@ app.post("/api/v1/scans", optionalAuth, (req, res) => {
 const summary = (s) => ({
   id: s.id, capturedAt: s.capturedAt, deviceSerial: s.deviceSerial,
   crop: s.crop, score: s.score, headline: s.headline, plot: s.plot, lat: s.lat, lon: s.lon,
+  // G10 — absent means nobody has looked at it yet. See db.reviewScan.
+  review: s.review || { state: "unreviewed" },
 });
 
 // --- scans: read (staff only, org-scoped) ---
-app.get("/api/v1/scans", requireStaff, (req, res) => res.json(visibleScans(req).map(summary)));
+app.get("/api/v1/scans", requireStaff, (req, res) => {
+  let rows = visibleScans(req).map(summary);
+  // G10 — the triage queue is "everything nobody has vouched for yet", so the
+  // filter has to be server-side; a client-side one would only filter the page
+  // it happens to be holding.
+  const state = String(req.query.review || "").trim();
+  if (state) rows = rows.filter((s) => s.review.state === state);
+  const crop = String(req.query.crop || "").trim();
+  if (crop) rows = rows.filter((s) => (s.crop || "None") === crop);
+  res.json(rows);
+});
 app.get("/api/v1/scans/:id", requireStaff, (req, res) => {
   const s = db.getScan(req.params.id);
   // Hide cross-org scans (404, not 403, so their existence isn't leaked).
   if (!s || (req.staff.role !== "superadmin" && s.orgId !== req.staff.orgId))
     return res.status(404).json({ error: "not_found" });
   res.json(s);
+});
+
+/**
+ * G10 — record a review decision on a scan.
+ *
+ * WHY THIS EXISTS AT ALL. Every scan that arrives is folded into the regional
+ * baselines by fleet.js, and those baselines are what the next grower's reading
+ * is compared against. A sensor with drift, a probe that never made proper soil
+ * contact, a test scan taken on somebody's desk — all of it silently becomes
+ * "normal for this region". Until now there was no way to say otherwise.
+ *
+ * So `excluded` is the state that matters: it is the only one with teeth, and
+ * fleet.js honours it. `accepted` and `flagged` are bookkeeping for the humans.
+ *
+ * WHO MAY DO WHAT. Any staff member may accept or flag — that is the daily job.
+ * Excluding is admin-only, because it changes the baseline every other grower's
+ * advice is measured against, and one person's opinion of one reading should
+ * not quietly move the model for a whole region.
+ */
+const REVIEW_STATES = ["unreviewed", "accepted", "flagged", "excluded"];
+const MODEL_AFFECTING = new Set(["excluded"]);
+
+app.post("/api/v1/scans/:id/review", requireStaff, (req, res) => {
+  const s = db.getScan(req.params.id);
+  // Same 404-not-403 rule as the read route: a cross-org scan's existence is
+  // not something to confirm.
+  if (!s || (req.staff.role !== "superadmin" && s.orgId !== req.staff.orgId))
+    return res.status(404).json({ error: "not_found" });
+
+  const b = req.body || {};
+  const state = String(b.state || "").trim();
+  if (!REVIEW_STATES.includes(state))
+    return res.status(400).json({ error: "invalid", message: `state must be one of ${REVIEW_STATES.join(", ")}.` });
+
+  const note = String(b.note || "").trim();
+  // A flag or an exclusion is a claim that the data is wrong. An unexplained
+  // one is not reviewable by the next person and not defensible later.
+  if ((state === "flagged" || state === "excluded") && !note)
+    return res.status(400).json({
+      error: "note_required",
+      message: `Marking a scan ${state} needs a reason — the next person has to be able to tell whether the judgement still holds.`,
+    });
+
+  const wasExcluded = (s.review || {}).state === "excluded";
+  const willExclude = MODEL_AFFECTING.has(state);
+  if ((willExclude || wasExcluded) && !["admin", "superadmin"].includes(req.staff.role))
+    return res.status(403).json({
+      error: "forbidden",
+      message: "Excluding a scan from the fleet baselines, or restoring one, is an admin decision — "
+        + "it changes the reference every other grower's advice is compared against.",
+    });
+
+  const updated = db.reviewScan(s.id, {
+    state,
+    note: note || null,
+    by: req.staff.email || req.staff.id,
+    at: new Date().toISOString(),
+  });
+
+  db.logEvent("scan.reviewed", `A ${s.crop || "soil"} scan was marked ${state}`, s.orgId,
+    { scanId: s.id, state, by: req.staff.email || req.staff.id, deviceSerial: s.deviceSerial });
+
+  // Only retrain when the decision actually changes the training set. Accepting
+  // a scan does not move a single number, so it should not spend the cycles.
+  if (willExclude !== wasExcluded) fleet.requestTrain("review");
+
+  res.json({ scan: summary(updated), retrained: willExclude !== wasExcluded });
 });
 
 app.get("/api/v1/stats", requireStaff, (req, res) => {
