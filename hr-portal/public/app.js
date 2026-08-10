@@ -187,8 +187,31 @@ async function open(tab) {
  * `opts` passes through to UI.dataTable — { pageSize, searchable, empty }. */
 const table = (headers, rows, opts) => UI.table(headers, rows, opts);
 
+/** A text button that reads as a link. Used where a row opens a detail view. */
+function linkButton(label, onClick) {
+  const b = el("button", { type: "button", textContent: label });
+  b.style.cssText = "background:none;border:0;padding:0;font:inherit;color:var(--link);cursor:pointer;text-align:left;text-decoration:underline";
+  b.onclick = onClick;
+  return b;
+}
+
 // ─────────────────────────────── people ───────────────────────────────
+//
+// J18 — the People tab is a list AND a record. `peopleView` is the only state
+// it keeps: which of the two is showing. It lives here rather than in the URL
+// because deep linking is R09; when that lands, this variable is what it
+// replaces.
+let peopleView = { id: null };
+
+const openEmployee = (id) => { peopleView.id = id; renderPeople(); };
+const closeEmployee = () => { peopleView.id = null; renderPeople(); };
+
 async function renderPeople() {
+  if (peopleView.id) return renderEmployee(peopleView.id);
+  return renderPeopleList();
+}
+
+async function renderPeopleList() {
   const { employees, count } = await api("GET", "/api/v1/employees");
   const p = $("panel"); p.innerHTML = "";
 
@@ -205,7 +228,9 @@ async function renderPeople() {
     ["Code", "Name", "Designation", "Department", "Phone", "Status"],
     employees.map((e) => [
       el("span", { className: "mono", textContent: esc(e.empCode) }),
-      esc(e.name),
+      // J18 — the name opens the person's record. A button rather than a link
+      // because there is no URL to go to yet: deep linking arrives with R09.
+      { node: linkButton(e.name, () => openEmployee(e.id)), text: e.name },
       esc(e.designation || "—"),
       esc(e.department || "—"),
       el("span", { className: "mono", textContent: esc(e.phone || "—") }),
@@ -252,6 +277,225 @@ async function renderPeople() {
     };
     form.append(el("div", { className: "row" }, save), msg);
     p.append(form);
+  }
+}
+
+// ─────────────────────── J18 — one person's record ────────────────────
+//
+// Everything on this screen comes from endpoints that ALREADY existed and were
+// already scoped: /employees/:id, /leave, /leave/balances?employeeId=,
+// /attendance?employeeId=, /assets, /letters/register?employeeId= and
+// /lifecycle. Each re-checks `visibleTo` server-side and masks sensitive fields
+// for anyone who is neither HR admin nor the subject. So this page adds a view,
+// not a permission — there is no new way to reach data here.
+//
+// Sections load independently and fail independently. A manager can read their
+// report's attendance but not the document register; that must render the page
+// minus one card, not an error where the page should be (R08).
+
+/** Fetch that resolves to null instead of throwing, for optional sections. */
+const soft = (url) => api("GET", url).catch(() => null);
+
+/** A labelled block of key/value pairs. */
+function detailGrid(pairs) {
+  const grid = el("div", { className: "grid two" });
+  for (const [label, value] of pairs) {
+    if (value == null) continue;
+    const box = el("div", { style: "margin-bottom:.4rem" });
+    box.append(el("div", { className: "muted", style: "font-size:.7rem;letter-spacing:.06em;text-transform:uppercase", textContent: label }));
+    box.append(value instanceof Node ? value : el("div", { textContent: String(value) }));
+    grid.append(box);
+  }
+  return grid;
+}
+
+function section(title, node, { note = null } = {}) {
+  const card = el("div", { className: "card" });
+  card.append(el("h2", { textContent: title }));
+  if (note) card.append(el("p", { className: "muted small", textContent: note }));
+  card.append(node);
+  return card;
+}
+
+async function renderEmployee(id) {
+  const p = $("panel");
+  p.innerHTML = "";
+  p.append(el("div", { className: "card" }, UI.skeleton(5)));
+
+  let rec;
+  try {
+    rec = await api("GET", `/api/v1/employees/${id}`);
+  } catch (e) {
+    p.innerHTML = "";
+    const back = el("button", { className: "btn ghost small", type: "button", textContent: "← Back to People" });
+    back.onclick = closeEmployee;
+    p.append(el("div", { className: "row" }, back), UI.notice(e.message, "bad"));
+    return;
+  }
+
+  const emp = rec.employee;
+  const reports = rec.reports || [];
+
+  // Everything else is optional — a role may legitimately be refused any of it.
+  const [leave, balances, attendance, assetsRes, docs, lifecycle] = await Promise.all([
+    soft("/api/v1/leave"),
+    soft(`/api/v1/leave/balances?employeeId=${encodeURIComponent(emp.id)}`),
+    soft(`/api/v1/attendance?employeeId=${encodeURIComponent(emp.id)}`),
+    soft("/api/v1/assets"),
+    can("letter:read") ? soft(`/api/v1/letters/register?employeeId=${encodeURIComponent(emp.id)}`) : Promise.resolve(null),
+    can("lifecycle:read") ? soft("/api/v1/lifecycle") : Promise.resolve(null),
+  ]);
+
+  p.innerHTML = "";
+
+  // --- header -------------------------------------------------------------
+  const back = el("button", { className: "btn ghost small", type: "button", textContent: "← Back to People" });
+  back.onclick = closeEmployee;
+  p.append(el("div", { className: "row", style: "margin-bottom:.75rem" }, back));
+
+  const statusTone = emp.status === "active" ? "good" : emp.status === "exited" ? "bad" : "warn";
+  p.append(el("div", { className: "spread" }, [
+    el("div", {}, [
+      el("h1", { textContent: emp.name, style: "margin-bottom:.2rem" }),
+      el("div", { className: "muted small", textContent:
+        [emp.designation, emp.department, emp.location].filter(Boolean).join(" · ") || "No role recorded" }),
+    ]),
+    el("div", { className: "row" }, [
+      el("span", { className: "mono", textContent: emp.empCode || "—" }),
+      el("span", { className: `tag ${statusTone}`, textContent: emp.status }),
+      el("span", { className: "tag", textContent: (emp.employmentType || "").replace("_", " ") || "—" }),
+    ]),
+  ]));
+
+  // --- employment ---------------------------------------------------------
+  const manager = emp.managerId
+    ? linkButton("View manager", () => openEmployee(emp.managerId))
+    : el("div", { className: "muted", textContent: "—" });
+
+  p.append(section("Employment", detailGrid([
+    ["Employee code", emp.empCode || "—"],
+    ["Work email", emp.workEmail || "—"],
+    ["Designation", emp.designation || "—"],
+    ["Department", emp.department || "—"],
+    ["Joined on", emp.joinedOn || "—"],
+    [emp.exitedOn ? "Exited on" : "Location", emp.exitedOn || emp.location || "—"],
+    ["Reports to", manager],
+    ["Employment type", (emp.employmentType || "").replace("_", " ") || "—"],
+  ])));
+
+  // --- personal (masked unless self or HR admin) ---------------------------
+  const personal = [
+    ["Personal email", emp.personalEmail],
+    ["Phone", emp.phone],
+    ["Date of birth", emp.dob],
+    ["Address", emp.address],
+    ["Emergency contact", emp.emergencyContact],
+  ].filter(([, v]) => v);
+  // The server masks by replacing characters with bullets, so their presence is
+  // how the client knows to explain why a field looks like that.
+  const masked = personal.some(([, v]) => String(v).includes("•"));
+  if (personal.length) {
+    p.append(section("Personal", detailGrid(personal), {
+      note: masked
+        ? "Some values are masked. Full personal data is visible only to HR admins and to the person themselves — and every unmasked read is written to the audit trail."
+        : "You are seeing these in full. This read has been recorded in the audit trail.",
+    }));
+  }
+  p.append(UI.notice(
+    "Aadhaar, PAN, bank and salary are not shown because this service does not store them — "
+    + "field-level encryption (J08) and managed keys (B10) must land first.",
+  ));
+
+  // --- direct reports ------------------------------------------------------
+  if (reports.length) {
+    p.append(section(`Direct reports (${reports.length})`,
+      el("div", { className: "row" },
+        reports.map((r) => linkButton(r.name, () => openEmployee(r.id))))));
+  }
+
+  // --- leave ---------------------------------------------------------------
+  if (balances || leave) {
+    const box = el("div");
+    if (balances && balances.balances) {
+      box.append(table(["Type", "Entitlement", "Used", "Remaining"],
+        balances.balances.map((b) => [esc(b.name), String(b.entitlement), String(b.used), String(b.remaining)]),
+        { searchable: false, pageSize: 0 }));
+    }
+    const mine = leave && leave.requests ? leave.requests.filter((r) => r.employeeId === emp.id) : [];
+    box.append(el("div", { style: "height:.75rem" }));
+    box.append(table(["Type", "Dates", "Days", "Status"],
+      mine.map((r) => [
+        esc(r.typeCode), `${r.from} → ${r.to}`, String(r.days),
+        el("span", { className: `tag ${{ approved: "good", rejected: "bad", pending: "warn" }[r.status] || ""}`, textContent: r.status }),
+      ]),
+      { pageSize: 10, empty: { title: "No leave requests", message: "Nothing has been applied for." } }));
+    p.append(section("Leave", box));
+  }
+
+  // --- attendance ----------------------------------------------------------
+  if (attendance && attendance.records) {
+    const s = attendance.summary || {};
+    const box = el("div");
+    box.append(el("p", { className: "muted small", textContent:
+      `${s.days || 0} day(s) recorded · ${Math.round((s.totalMinutes || 0) / 60)}h total${s.openRecord ? " · currently checked in" : ""}` }));
+    box.append(table(["Date", "In", "Out", "Minutes"],
+      attendance.records.map((r) => [
+        r.date,
+        r.checkIn ? new Date(r.checkIn).toLocaleTimeString() : "—",
+        r.checkOut ? new Date(r.checkOut).toLocaleTimeString() : "—",
+        r.minutesWorked == null ? "—" : String(r.minutesWorked),
+      ]),
+      { pageSize: 10, empty: { title: "No attendance recorded", message: "This person has not checked in yet." } }));
+    p.append(section("Attendance", box));
+  }
+
+  // --- assets --------------------------------------------------------------
+  if (assetsRes && assetsRes.assets) {
+    const held = assetsRes.assets.filter((a) => a.assignedTo === emp.id && !a.returnedAt);
+    p.append(section("Assets held", table(
+      ["Tag", "Kind", "Model / serial", "Status"],
+      held.map((a) => [
+        el("span", { className: "mono", textContent: esc(a.tag) }),
+        esc((a.kind || "").replace("_", " ")),
+        el("span", { className: "mono", textContent: esc(a.serial || a.model || "—") }),
+        el("span", { className: `tag ${a.status === "assigned" ? "warn" : "good"}`, textContent: (a.status || "").replace("_", " ") }),
+      ]),
+      { searchable: false, pageSize: 0, empty: { title: "No assets issued", message: "Nothing is currently assigned to this person." } },
+    ), { note: "Outstanding assets block an offboarding from being completed." }));
+  }
+
+  // --- documents issued (J17) ---------------------------------------------
+  if (docs && docs.documents) {
+    p.append(section("Documents issued", table(
+      ["Number", "Document", "Issued", "By"],
+      docs.documents.map((d) => [
+        el("span", { className: "mono", textContent: esc(d.docNo) }),
+        el("span", {}, [
+          el("span", { textContent: esc(d.kindLabel) }),
+          ...(d.revokedAt ? [el("span", { className: "tag bad", textContent: "revoked" })] : []),
+        ]),
+        new Date(d.issuedAt).toLocaleDateString(),
+        esc(d.issuedByEmail || "—"),
+      ]),
+      { pageSize: 10, empty: { title: "No documents issued", message: "Letters and certificates issued to this person will appear here." } },
+    ), { note: "The register keeps a fingerprint of each issued file, never the file or any salary figure it stated." }));
+  }
+
+  // --- lifecycle -----------------------------------------------------------
+  if (lifecycle && lifecycle.workflows) {
+    const mine = lifecycle.workflows.filter((w) => w.employeeId === emp.id);
+    if (mine.length) {
+      const box = el("div");
+      for (const wf of mine) {
+        box.append(el("div", { className: "spread" }, [
+          el("strong", { textContent: wf.kind }),
+          el("span", { className: `tag ${wf.status === "complete" ? "good" : "warn"}`, textContent: `${wf.status} · ${wf.openItems} open` }),
+        ]));
+        const done = wf.items.filter((i) => i.done).length;
+        box.append(el("p", { className: "muted small", textContent: `${done} of ${wf.items.length} items ticked` }));
+      }
+      p.append(section("Joiner / leaver", box, { note: "Manage these on the Joiners & leavers tab." }));
+    }
   }
 }
 
