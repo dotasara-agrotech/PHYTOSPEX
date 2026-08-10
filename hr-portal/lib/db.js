@@ -24,7 +24,7 @@ const EMPTY = {
   attendance: [],
   assets: [],
   lifecycle: [],
-  // J13 — the ISSUANCE REGISTER for letters and certificates. It records that a
+  // J17 — the ISSUANCE REGISTER for letters and certificates. It records that a
   // document was issued, to whom, by whom, under what number, and the SHA-256 of
   // the bytes that were issued. It does NOT record what the letter said. An
   // offer letter states a salary, and salary is a restricted field this service
@@ -332,7 +332,7 @@ module.exports = {
     return l;
   },
 
-  // ---------- document register (J13) ----------
+  // ---------- document register (J17) ----------
   // Append-only in practice: a letter that was issued was issued, and unissuing
   // it is a revocation entry, not a deletion.
   allDocuments: () => read().documents,

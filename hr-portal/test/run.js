@@ -466,7 +466,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
   // lib/letters.js: a letter may PRINT a salary and the portal must never STORE
   // one. Everything else here is ordinary, but that assertion is the reason
   // this feature was allowed to coexist with the PII boundary above.
-  section("Letters & certificates (J13)");
+  section("Letters & certificates (J17)");
 
   /** Fetch a PDF (or the JSON error that came instead of one). */
   const pdfCall = async (method, url, { token, body } = {}) => {

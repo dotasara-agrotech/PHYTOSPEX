@@ -1,4 +1,4 @@
-// I09b — the commercial documents other than the tax invoice.
+// I23 — the commercial documents other than the tax invoice.
 //
 // Challan, packing list, warranty certificate, receipt and statement of account.
 // The rendering lives in lib/salesDocs.js; this file is the part that decides

@@ -929,14 +929,14 @@ function makeStaff(email, role, password = "staff-password-1234") {
     }
   });
 
-  // ───────────────────────────────────── commercial documents (I09b)
+  // ───────────────────────────────────── commercial documents (I23)
   //
   // These are READ-ONLY document generators. The properties worth asserting are
   // not "a PDF came back" but: the challan reprints the number that dispatch
   // actually allocated, a document for a cancelled sale is refused, a warranty
   // certificate for an unsold unit is visibly a specimen, and a receipt shows
   // the balance AS AT that payment rather than as at today.
-  section("Commercial documents (I09b)");
+  section("Commercial documents (I23)");
 
   const asPdf = async (url, token) => {
     const r = await call("GET", url, { token, raw: true });

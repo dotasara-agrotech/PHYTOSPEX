@@ -22,7 +22,7 @@ There is no default password — that is the failure `B01` exists to kill.
 | **J03** | Attendance & check-in |
 | **J04** | Leave: apply, approve, balances |
 | **J11** | Asset assignment, including demo device serials |
-| **J13** | Letters & certificates — 11 templates, issued as numbered PDFs with a hash-verified register |
+| **J17** | Letters & certificates — 11 templates, issued as numbered PDFs with a hash-verified register |
 | **B01** | Hashed/file bootstrap credential; forced first-login password change |
 | **B02** | Mandatory TOTP MFA with recovery codes and replay protection |
 | **B03** | Audited admin MFA reset — kills the target's sessions, forces re-enrolment |
@@ -77,7 +77,7 @@ append-only sink outside this service's trust boundary — Cloud Logging with a
 retention lock — which is `B09` proper. Do not mistake this for the finished
 control.
 
-## Letters & certificates (J13)
+## Letters & certificates (J17)
 
 `POST /api/v1/letters/:kind` renders a document and streams it back as a PDF.
 Eleven templates:
@@ -170,9 +170,9 @@ with a `501` naming its blockers rather than 404-ing:
 
 ```
 lib/    db.js  pii.js  rbac.js  audit.js  auth.js  totp.js  ratelimit.js
-        letters.js                         ← J13 document templates
+        letters.js                         ← J17 document templates
 routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
-        letters.js                         ← J13 issue / register / verify / revoke
+        letters.js                         ← J17 issue / register / verify / revoke
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
 test/   run.js                             ← 85 checks, security-first
 ```

@@ -54,7 +54,7 @@ The suite defaults to that container; CI supplies its own via `DB_URL`.
 | **I06** | Bulk serial import (all-or-nothing) |
 | **I08** ★★ | **GST tax invoice with gapless per-FY numbering** |
 | **I09** | Invoice PDF |
-| **I09b** | Commercial document set — challan, packing/parts list, warranty certificate, receipt, statement |
+| **I23** | Commercial document set — challan, packing/parts list, warranty certificate, receipt, statement |
 | **I11** | Payments, receivables aging, numbered receipts |
 | **I12** | Dispatch, delivery, warranty lookup |
 | **I14** | GST summary (partial — a CA hand-off, not a filed return) |
@@ -95,7 +95,7 @@ issuing. Only `owner` can void, and only an unpaid invoice.
 | `store` | serial inventory, imports, dispatch |
 | `viewer` | read-only |
 
-## Commercial documents (I09b)
+## Commercial documents (I23)
 
 `GET /api/v1/documents` lists what can be printed and, as usual, what cannot.
 
@@ -183,10 +183,10 @@ The portal refuses rather than doing the wrong thing quietly:
 ```
 lib/    db.js  money.js  numbering.js  auth.js  rbac.js  audit.js  http.js
         pdf.js                               ← re-exports shared/pdf
-        salesDocs.js                         ← I09b renderers
+        salesDocs.js                         ← I23 renderers
 routes/ staff.js  catalog.js  customers.js  serials.js
         invoices.js  invoicePdf.js  payments.js  dispatch.js
-        documents.js                         ← I09b endpoints
+        documents.js                         ← I23 endpoints
 public/ index.html  app.js  style.css        ← vanilla, CSP-safe
 test/   run.js                               ← 97 checks
 ```
