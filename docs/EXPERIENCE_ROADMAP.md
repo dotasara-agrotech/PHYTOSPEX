@@ -71,7 +71,7 @@ phases further down.
 | **R06** | Responsive layout + density | A card-stack breakpoint for every data table; a comfortable/compact toggle for inventory and audit screens | R02 | M | ⬜ |
 | **R07** | Dark mode & reduced motion | `prefers-color-scheme` and `prefers-reduced-motion` honoured. The tokens are already structured for it | R01 | S | ⬜ |
 | **R08** | Loading, empty and error states | Skeletons instead of "Loading…", per-card error surfaces with retry, and form state preserved across a failed submit. Kills finding #6 | R02 | M | ✅ |
-| **R09** | Deep links & history | Hash routing (`#/invoices/INV-2026-27-0001`), restored scroll position, working back button. Kills finding #4 | R02 | M | ⬜ |
+| **R09** | Deep links & history | Hash routing (`#/invoices/INV-2026-27-0001`), restored scroll position, working back button. Kills finding #4 | R02 | M | ✅ |
 | **R10** | Portal UI in Hindi | The website already ships EN/HI; the staff portals are English-only. Needed before org admins outside the office use them | G08 | M | ⬜ |
 | **R11** | Print stylesheets | Audit trail, receivables, org chart and leave calendar print legibly. Distinct from the PDF generators — this is the browser path | R01 | S | ⬜ |
 | **R12** | Portal performance budget | The bundle-size and render discipline the website already has in CI, applied to the portals | R02 | S | ⬜ |
@@ -152,7 +152,7 @@ The only property a customer sees before they buy. It already carries real CI ga
 | **K19** | Regional locales | Punjabi, Marathi, Telugu on the existing EN/HI scaffolding, with hreflang and locale-aware number and date formatting | K03 | M | ⬜ |
 | **K20** | Public warranty & serial lookup | A farmer or dealer checks cover by serial number, with no login — reading the same source as the sales portal's warranty certificate | I12 | S | ⬜ |
 | **K21** | Case studies & field results | Real measured outcomes with named institutions. The strongest available trust signal for FPO and government buyers | K10 | M | ⬜ |
-| **K22** | Accessibility gate | Extend the existing CI budget philosophy to `pa11y` on every built page, so accessibility regressions fail a PR like a payload regression already does | K09, R05 | S | ⬜ |
+| **K22** | Accessibility gate | Extend the existing CI budget philosophy to `pa11y` on every built page, so accessibility regressions fail a PR like a payload regression already does | K09, R05 | S | ✅ |
 | **K23** | Dealer one-pager | A printable, offline-usable product sheet a field rep can hand over — print stylesheet plus the `K17` PDF | K17, R11 | S | ⬜ |
 
 ---
