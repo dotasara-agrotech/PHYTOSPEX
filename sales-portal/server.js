@@ -32,7 +32,7 @@ require("./routes/invoices").register(router);
 require("./routes/invoicePdf").register(router);
 require("./routes/payments").register(router);
 require("./routes/dispatch").register(router);
-// I09b — challan, packing list, warranty certificate, receipt, statement.
+// I23 — challan, packing list, warranty certificate, receipt, statement.
 // Registered AFTER dispatch so /api/v1/warranty/:serial keeps its own handler
 // and only the /pdf variant lands here.
 require("./routes/documents").register(router);
@@ -85,7 +85,7 @@ router.get("/api/v1/capabilities", (req, res) =>
       I06: "Bulk serial import (all-or-nothing)",
       I08: "GST tax invoice with gapless per-FY numbering",
       I09: "Invoice PDF",
-      "I09b": "Commercial document set — delivery challan, packing/parts list, warranty certificate " +
+      "I23": "Commercial document set — delivery challan, packing/parts list, warranty certificate " +
         "(per invoice or per unit), numbered payment receipt, statement of account with aging. " +
         "All are reads: no number is allocated and no status moves when one is printed.",
       I11: "Payments, receivables aging, numbered receipts",

@@ -248,7 +248,7 @@ function pdfLink(label, url) {
   return a;
 }
 
-/** The document set available against one invoice (I09b). */
+/** The document set available against one invoice (I23). */
 function invoiceDocs(inv) {
   const row = el("div", { className: "row" });
   row.append(pdfLink("Invoice", `/api/v1/invoices/${inv.id}/pdf`));
@@ -341,7 +341,7 @@ async function newInvoiceCard() {
   return card;
 }
 
-// ───────────────────────── payments & receipts (I11 / I09b)
+// ───────────────────────── payments & receipts (I11 / I23)
 async function renderPayments() {
   const { payments, count } = await api("GET", "/api/v1/payments");
   const p = $("panel"); p.innerHTML = "";

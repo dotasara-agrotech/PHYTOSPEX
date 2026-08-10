@@ -70,7 +70,7 @@ app.all(
 );
 
 // NOTE: this blocks the INBOUND vault — the place an employee's Aadhaar, PAN or
-// bank proof would be stored. It is not the same capability as J13 (letters and
+// bank proof would be stored. It is not the same capability as J17 (letters and
 // certificates the company ISSUES), which lives at /api/v1/letters and stores no
 // identity document at all. Keeping the two on separate paths is what lets one
 // ship while the other stays refused.
@@ -94,7 +94,7 @@ app.get("/api/v1/capabilities", (req, res) => {
       J03: "Attendance & check-in",
       J04: "Leave management",
       J11: "Asset assignment (incl. demo device serials)",
-      J13: "Letters & certificates — offer, appointment, internship offer & completion, PPO, " +
+      J17: "Letters & certificates — offer, appointment, internship offer & completion, PPO, " +
         "confirmation, experience, relieving, employment verification, NOC, warning. Issued as " +
         "numbered PDFs, recorded in a register that keeps a SHA-256 rather than the letter, " +
         "because an offer letter states a salary and salary is not storable until J08.",
@@ -113,7 +113,7 @@ app.get("/api/v1/capabilities", (req, res) => {
       J15: { name: "Payroll 4-eyes controls", needs: ["B06", "J05"] },
     },
     caveats: [
-      "Letters (J13) can PRINT a salary but the portal never STORES one, so a letter that carries compensation cannot be regenerated from the register — reissue it with the figure supplied again. That is J08's constraint, not an oversight.",
+      "Letters (J17) can PRINT a salary but the portal never STORES one, so a letter that carries compensation cannot be regenerated from the register — reissue it with the figure supplied again. That is J08's constraint, not an oversight.",
       "Audit chain is tamper-EVIDENT, not tamper-proof: anyone who can write the store can rewrite the chain. B09 proper needs an append-only sink outside this trust boundary.",
       "Auth is local to this service. B04 (central identity) will replace it; until then a leaver must be revoked here AND in every other system — see the offboarding checklist.",
       "No IAP / IP allowlist in front of this service yet (B12).",
@@ -130,7 +130,7 @@ leaveRoutes.register(app, audit, requireAuth);
 attendanceRoutes.register(app, audit, requireAuth);
 assetRoutes.register(app, audit, requireAuth);
 lifecycleRoutes.register(app, audit, requireAuth);
-// J13 — letters & certificates. Note the path: /api/v1/letters, kept clear of
+// J17 — letters & certificates. Note the path: /api/v1/letters, kept clear of
 // the blocked /api/v1/documents* vault above.
 letterRoutes.register(app, audit, requireAuth);
 // B07 — account administration. Superadmin/admin only; the routes re-check.

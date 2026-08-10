@@ -482,7 +482,7 @@ async function renderLifecycle() {
   }
 }
 
-// ─────────────────────── documents & letters (J13) ────────────────────
+// ─────────────────────── documents & letters (J17) ────────────────────
 //
 // The form is built from the server's own template catalogue rather than a
 // hard-coded list, so adding a template in lib/letters.js makes it appear here

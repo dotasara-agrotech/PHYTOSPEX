@@ -1,4 +1,4 @@
-// I09b — the commercial documents that travel with a sale, other than the tax
+// I23 — the commercial documents that travel with a sale, other than the tax
 // invoice itself (that one is routes/invoicePdf.js, and it stays there because
 // rule 46 makes it a different kind of object from everything here).
 //

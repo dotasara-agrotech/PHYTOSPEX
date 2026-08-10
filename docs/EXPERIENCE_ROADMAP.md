@@ -1,0 +1,194 @@
+# Experience Roadmap — interface, usability and feature depth
+
+Forward-looking plan for the four human-facing properties: the **grower/advisory portal**
+(Track G), the **sales & commerce portal** (Track I), the **HR portal** (Track J) and the
+**public website** (Track K), plus a new cross-cutting **Track R — Experience & Interface**.
+
+Companion docs:
+[MASTER_PROGRAM.md](MASTER_PROGRAM.md) (the 260-phase registry — phase IDs are allocated
+there) ·
+[PLATFORM_ROADMAP.md](PLATFORM_ROADMAP.md) (properties and subdomains) ·
+[SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) (read before touching any portal).
+
+Same conventions as the master program: **E** = effort (S days · M 1–2 weeks · L 3–6 weeks ·
+XL 2 months+), **St** = status, **★** = do not defer. IDs are stable — never renumber.
+
+---
+
+## The one hard constraint
+
+> **The login procedure does not change.** Password → mandatory TOTP → session, the forced
+> first-login password change (`B01`), recovery codes (`B03`), step-up re-auth on destructive
+> money and identity operations (`B06`), and the idle/absolute session timeouts (`B08`) all
+> stay exactly as they are. No phase in this document alters the authentication state
+> machine, the session model, or the shape of any auth route.
+
+Two consequences worth stating plainly, because they are the obvious things somebody would
+otherwise propose:
+
+- **`B04` central identity / SSO on `id.dotasaraagrotech.in` is out of scope here.** It is
+  the right long-term move and it is already in the master program, but it *is* a change to
+  how people log in. It does not belong in a UX workstream.
+- **"Remember this device", social login, magic links and passkeys are all excluded** for
+  the same reason, however much they would smooth the daily sign-in.
+
+Everything below is presentation, navigation, information design and features that sit
+*behind* the existing gate.
+
+---
+
+## What this roadmap is responding to
+
+Findings from reading the three portal front-ends and the website. These are the specific
+defects the work below is sized against, not general principles.
+
+| # | Finding | Evidence |
+|---|---|---|
+| 1 | **The palette exists in four copies and has already drifted.** | Grower declares `--sage-dark: #556047`; HR and sales declare `#637154`. Grower calls the divider `--hair`, the others `--hairline`. Grower calls muted text `--muted`, the others `--ink-muted`. Grower has `--low` and `--info`; nobody else does. |
+| 2 | **Tables silently hide data.** | `sales-portal/public/app.js` renders `serials.slice(0, 200)`. A store with 250 units shows 200 and says nothing. Attendance and receivables truncate to 10 the same way. |
+| 3 | **Browser dialogs are used for real decisions.** | Five call sites across the three portals. One of them collects the *reason for revoking an issued document* through `prompt()` — an audited action captured in an unstyled, unlabelled, uncancellable-by-Esc box. |
+| 4 | **No deep links.** | Tab state lives in a JS variable. Nobody can bookmark the audit trail, share a link to an invoice, or use the back button. |
+| 5 | **One media query per portal, no dark mode, no reduced-motion.** | Staff use these on laptops and phones in the field. The HR "Issue a document" two-column grid collapses badly below ~900px. |
+| 6 | **A failed request destroys the screen.** | `open(tab)` replaces the whole panel with a red box on any throw. The user loses their place and their form input, and there is no retry. |
+| 7 | **The website has quality gates the portals do not.** | CI enforces 0 JS, a 12 kB gzipped home page, canonical + hreflang on every page and valid JSON-LD. No portal has a performance, accessibility or visual-regression gate. |
+| 8 | **Documented contrast discipline stops at the website.** | `website/src/styles/tokens.css` records measured ratios (`5.05 / 4.53`) next to its link colours. The portal stylesheets carry no such reasoning. |
+
+---
+
+## Track R — Experience & Interface
+
+Cross-cutting. This track is what makes the four properties feel like one company's work
+rather than four separate projects, and it is a prerequisite for most of the per-portal
+phases further down.
+
+| ID | Phase | Delivers | Dep | E | St |
+|---|---|---|---|---|---|
+| **R01** ★ | Shared design tokens | One `shared/ui/tokens.css` consumed by all three portals and the website; the four drifted copies deleted; a CI check that fails a PR declaring a portal-local palette | — | S | ⬜ |
+| **R02** ★ | Shared component kit | `table` · `card` · `field` · `tag` · `notice` · `modal` · `toast` · `emptyState` · `skeleton`, as plain functions. Zero dependencies, no build step, CSP-safe under `script-src 'self'` — the same constraints the portals already work under | R01 | M | ⬜ |
+| **R03** ★ | Retire `alert` / `prompt` / `confirm` | An accessible modal (focus trap, `Esc`, `aria-modal`, labelled) and a toast queue. Destructive actions get a typed confirmation, not an OK button | R02 | S | ⬜ |
+| **R04** ★ | Data table primitive | Server-side `?limit=&cursor=` pagination contract, plus sticky headers, column sort, text filter, and an explicit **"showing 200 of 247"**. Kills finding #2 outright | R02 | M | ⬜ |
+| **R05** ★ | Accessibility baseline (WCAG 2.2 AA) | Roving tabindex on tab strips, focus moved to the panel on change, visible focus rings, every input labelled, `aria-live` on async results, contrast audit with ratios recorded in the token file. Gated by `pa11y`/`axe` in CI | R02 | M | ⬜ |
+| **R06** | Responsive layout + density | A card-stack breakpoint for every data table; a comfortable/compact toggle for inventory and audit screens | R02 | M | ⬜ |
+| **R07** | Dark mode & reduced motion | `prefers-color-scheme` and `prefers-reduced-motion` honoured. The tokens are already structured for it | R01 | S | ⬜ |
+| **R08** | Loading, empty and error states | Skeletons instead of "Loading…", per-card error surfaces with retry, and form state preserved across a failed submit. Kills finding #6 | R02 | M | ⬜ |
+| **R09** | Deep links & history | Hash routing (`#/invoices/INV-2026-27-0001`), restored scroll position, working back button. Kills finding #4 | R02 | M | ⬜ |
+| **R10** | Portal UI in Hindi | The website already ships EN/HI; the staff portals are English-only. Needed before org admins outside the office use them | G08 | M | ⬜ |
+| **R11** | Print stylesheets | Audit trail, receivables, org chart and leave calendar print legibly. Distinct from the PDF generators — this is the browser path | R01 | S | ⬜ |
+| **R12** | Portal performance budget | The bundle-size and render discipline the website already has in CI, applied to the portals | R02 | S | ⬜ |
+| **R13** | Visual regression harness | Screenshot the key screen of each portal in CI and diff on every PR, so a token change cannot quietly break a layout | R01, C03 | M | ⬜ |
+
+---
+
+## Track G — Grower / Advisory portal
+
+The daily-use tool for advisory staff. Its eight views (`overview`, `scans`, `growers`,
+`devices`, `analytics`, `fleetlearning`, `ops`, `team`) are feature-complete in outline and
+thin in workflow: a scan list with a back button is a viewer, not a workspace.
+
+| ID | Phase | Delivers | Dep | E | St |
+|---|---|---|---|---|---|
+| **G10** ★ | Scan review workspace | The actual daily job: a triage queue, split view of spectrum and recommendation, keyboard shortcuts (`j`/`k` to move, `a`/`r` to accept or flag), and bulk action on a selection. This is the single highest-leverage screen in the portal | R02, R04 | L | ⬜ |
+| **G11** | Saved views & filters | Crop, date range, org, device and status filters that persist per user and survive a reload | R09 | M | ⬜ |
+| **G12** | Map view | Scans and devices plotted geographically — the question "where is this happening" currently has no answer in the UI | G05 | M | ⬜ |
+| **G13** | Device health timeline | Per-serial history in one view: calibration, firmware, faults, scan volume. Links across to the sales portal's serial record (`I05`) | G05 | M | ⬜ |
+| **G14** | Advisory diff & provenance | When a recommendation changes, show what changed and which source drove it. Advisory output is the product; its changes should be legible | H01 | M | ⬜ |
+| **G15** | Bulk grower import + dedupe | CSV in, with a merge/dedupe review step before anything is written | R04 | M | ⬜ |
+| **G16** | Notification centre | Device offline, calibration due, failed scan batch, anomaly — in-app first, email later | R02 | M | ⬜ |
+| **G17** | Export on every table | CSV/XLSX from any list view, honouring the active filter | R04 | S | ⬜ |
+| **G18** | Command palette | `⌘K` to jump straight to a grower, serial, scan or org by ID. The fastest possible navigation for people who already know what they want | R09 | S | ⬜ |
+
+---
+
+## Track I — Sales & Commerce portal
+
+The revenue surface. The data model underneath is strong; the interface exposes it as flat
+tables and one irreversible form.
+
+| ID | Phase | Delivers | Dep | E | St |
+|---|---|---|---|---|---|
+| **I24** ★ | Invoice builder rebuild | Line editor with a **running tax preview** (CGST/SGST vs IGST resolved live from place of supply), product search, draft autosave, duplicate-invoice guard, and a full confirm step. Issuing is irreversible by design — the UI should act like it | R02, R03 | L | ⬜ |
+| **I25** ★ | Customer 360 | One page per customer: contact, invoices, payments, balance, serials owned, warranty status, statement. Today these are five separate lookups | R09 | M | ⬜ |
+| **I26** | Dashboard rebuild | Aged receivables chart, monthly revenue trend, top customers, stock cover, next invoice number — replacing three KPI tiles and a ten-row table | R04 | M | ⬜ |
+| **I27** | Serial timeline | `in_stock → allocated → dispatched → delivered → warranty` as a visual history per unit, with the documents issued at each step | R02 | M | ⬜ |
+| **I28** | Global search | One box: serial, invoice number, GSTIN, customer name, phone | R09 | M | ⬜ |
+| **I29** | Bulk actions | Multi-select invoices → print, dispatch, or record payment. The warehouse ships in batches; the UI makes them work one at a time | R04 | M | ⬜ |
+| **I30** | Document theming | Logo upload, signature image, per-document footer notes and bank details, previewed live. The document set is otherwise text-only | I23 | S | ⬜ |
+| **I31** | Send documents to the customer | Email/WhatsApp delivery of invoice, receipt and statement, with a delivery log. Currently every document is downloaded and forwarded by hand | I23, K13 | M | ⬜ |
+| **I32** | Connectivity-tolerant dispatch | The warehouse has poor signal. Queue dispatch scans locally and sync when the connection returns, with explicit pending state — never a silent failure on a screen that moves stock | I12 | L | ⬜ |
+
+---
+
+## Track J — HR portal
+
+Highest-sensitivity property, so every phase here inherits the PII boundary in
+`hr-portal/lib/pii.js`: restricted fields stay refused until `J08` lands, and no UI
+convenience is allowed to route around that.
+
+| ID | Phase | Delivers | Dep | E | St |
+|---|---|---|---|---|---|
+| **J18** ★ | Employee profile page | A per-person view — profile, leave, attendance, assets, documents issued — replacing a flat table with no detail screen. Masking rules follow the existing RBAC scope exactly | R02, R09 | M | ⬜ |
+| **J19** | Org chart visualisation | `GET /api/v1/employees/org-chart` already returns the tree and the UI never draws it. Render it, make it navigable, print it (`R11`) | R02 | S | ⬜ |
+| **J20** | Leave calendar & holiday calendar | Team availability, clash detection, and the holiday calendar the leave engine currently lacks — day-counting is whole-day and holiday-blind today | J04 | M | ⬜ |
+| **J21** | Manager dashboard | Pending approvals, team attendance, upcoming absence, open onboarding items — the manager's landing page, which does not exist | R02 | M | ⬜ |
+| **J22** | Batch document issue | Issue one letter to many employees (policy acknowledgement, induction), one register entry per person | J17, R04 | M | ⬜ |
+| **J23** | Letter template editor | Let HR edit letter copy without a deploy, with the legally-loaded clauses locked and every change versioned and audited. Templates are code today | J17 | L | ⬜ |
+| **J24** | Onboarding checklist UX | Owners, due dates, progress and nudges on the joiner/leaver workflow, which is currently a plain tick-list | J02 | M | ⬜ |
+
+> Employee self-service is **`J13`** in the master program and is deliberately not restated
+> here — it is gated on payroll (`J05`/`J06`), not on interface work.
+
+---
+
+## Track K — Public website
+
+The only property a customer sees before they buy. It already carries real CI gates —
+0 JS shipped, 12 kB gzipped home page, canonical + hreflang everywhere, valid JSON-LD — and
+**those budgets are a constraint on this track, not a suggestion.**
+
+| ID | Phase | Delivers | Dep | E | St |
+|---|---|---|---|---|---|
+| **K17** ★ | Product page depth | Full spec tables, side-by-side comparison, and a downloadable spec-sheet PDF generated from the same catalogue record the page renders from — reusing `shared/pdf`, so the sheet cannot drift from the page | K04 | M | ⬜ |
+| **K18** | Scroll-driven "how it works" | The spectrum explainer as a CSS-only scroll narrative. **Must not break the 0-JS budget** — if it cannot be done without script, the budget wins and the design changes | K02, R07 | M | ⬜ |
+| **K19** | Regional locales | Punjabi, Marathi, Telugu on the existing EN/HI scaffolding, with hreflang and locale-aware number and date formatting | K03 | M | ⬜ |
+| **K20** | Public warranty & serial lookup | A farmer or dealer checks cover by serial number, with no login — reading the same source as the sales portal's warranty certificate | I12 | S | ⬜ |
+| **K21** | Case studies & field results | Real measured outcomes with named institutions. The strongest available trust signal for FPO and government buyers | K10 | M | ⬜ |
+| **K22** | Accessibility gate | Extend the existing CI budget philosophy to `pa11y` on every built page, so accessibility regressions fail a PR like a payload regression already does | K09, R05 | S | ⬜ |
+| **K23** | Dealer one-pager | A printable, offline-usable product sheet a field rep can hand over — print stylesheet plus the `K17` PDF | K17, R11 | S | ⬜ |
+
+---
+
+## Suggested sequence
+
+**Wave 1 — foundation (about 3 weeks).** `R01` → `R02` → `R03` → `R04`.
+Nothing else in this document is cheap until these exist, and `R04` alone removes the
+silently-truncated tables that are currently the most likely source of a real operational
+mistake.
+
+**Wave 2 — the daily jobs (about 5 weeks, parallel).**
+`G10` (scan workspace) · `I24` (invoice builder) · `J18` (employee profile).
+One flagship screen per portal, each the thing its users touch most. Run them in parallel —
+they share the Wave 1 kit and touch different services.
+
+**Wave 3 — quality gates (about 2 weeks).** `R05` → `R08` → `R09`, then `K22`.
+Accessibility, error handling and deep links, plus the gate that stops them regressing.
+
+**Wave 4 — depth and reach.** `I25` · `I26` · `J19`–`J21` · `G11`–`G13` · `K17` · `K19`.
+
+**Wave 5 — polish and the long tail.** `R06` · `R07` · `R10`–`R13` · everything remaining.
+
+---
+
+## Standing rules for this track
+
+1. **The login flow is untouched.** Stated at the top; repeated here because it is the one
+   constraint that invalidates a phase rather than merely delaying it.
+2. **No build step, no framework, no CDN.** The portals are vanilla JS under
+   `script-src 'self'`. That is a security property, not an aesthetic one, and the component
+   kit must live within it.
+3. **The UI hides what a role cannot do; the server refuses it.** Every screen added here
+   re-checks nothing and assumes nothing — RBAC stays server-enforced, exactly as now.
+4. **Honest empty and blocked states.** The portals already report blocked capabilities by
+   name with the phase that blocks them. New screens keep that: a missing feature says why,
+   and never looks like an absent menu item.
+5. **A gate, once earned, is permanent.** The website's payload budget and the data
+   classification check are not negotiable against a nicer interface.

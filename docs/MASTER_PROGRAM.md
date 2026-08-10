@@ -23,6 +23,11 @@ so it can be referenced in tickets, commits and reviews.
 
 **Priority marker:** ★ = on the critical path or a legal/safety gate. Do not defer these.
 
+> **Track R — Experience & Interface** is specified separately in
+> [EXPERIENCE_ROADMAP.md](EXPERIENCE_ROADMAP.md), together with the interface and
+> feature-depth phases that extend Tracks G, I, J and K. It is cross-cutting and does
+> not alter the authentication flow.
+
 > **Standing design rule — product-agnostic by construction.** PHYTOSPEX is the *first*
 > product, never a hard-coded one. Products, HSN codes, GST rates, warranty terms, spec
 > sheets and web pages are **data**. Adding ENTOVE, OJAS or any future device must be a
@@ -375,6 +380,7 @@ records.
 | **I20** | Multi-currency & export sales | International invoicing and compliance | Q07 | L | ⬜ |
 | **I21** | Purchase orders & vendor bills | Procurement side of the ledger | I01 | M | ⬜ |
 | **I22** | Sales CRM & pipeline | Lead → opportunity → close tracking | K05 | M | ⬜ |
+| **I23** | Commercial document set | Delivery challan, packing/parts list, warranty certificate, statement of account | I09, I12 | M | ✅ |
 
 ## Track J — HR Portal
 
@@ -398,6 +404,7 @@ records.
 | **J14** | Training & compliance tracking | Security/POSH/safety training records | J01 | M | ⬜ |
 | **J15** ★ | Payroll 4-eyes & step-up controls | Maker-checker before money moves | B06, J05 | M | ⬜ |
 | **J16** | Employee DPDP rights handling | Access/correction/erasure for staff data | D09, J08 | M | ⬜ |
+| **J17** | Letters & certificates | Offer, appointment, internship, PPO, experience, relieving, NOC, warning — numbered PDFs + issuance register | J01 | M | ✅ |
 
 <div style="page-break-before: always;"></div>
 

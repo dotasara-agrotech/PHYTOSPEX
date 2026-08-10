@@ -9,7 +9,8 @@ Companion docs:
 [SALES_PORTAL_ROADMAP.md](SALES_PORTAL_ROADMAP.md) (commerce detail) ·
 [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) (**all** security, read before building any portal) ·
 [COMMERCIAL_ROADMAP.md](COMMERCIAL_ROADMAP.md) (PHYTOSPEX product phases) ·
-[SECURITY_HARDENING.md](SECURITY_HARDENING.md) (device/firmware only).
+[SECURITY_HARDENING.md](SECURITY_HARDENING.md) (device/firmware only) ·
+[EXPERIENCE_ROADMAP.md](EXPERIENCE_ROADMAP.md) (interface, usability and feature depth across the portals and website — Track R).
 
 > **Design rule adopted across the platform: everything is PRODUCT-AGNOSTIC.**
 > PHYTOSPEX is the *first* product, not a hard-coded one. Products, HSN codes, GST rates,
