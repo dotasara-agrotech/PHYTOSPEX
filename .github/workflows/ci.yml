@@ -150,7 +150,7 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: sales-portal/package-lock.json }
       - run: npm ci --omit=dev
         working-directory: sales-portal
-      - name: Tests (97 checks — GST money, gapless numbering, commercial documents, MFA, step-up, sessions)
+      - name: Tests (99 checks — GST money, gapless numbering, commercial documents, MFA, step-up, sessions)
         run: npm test
         working-directory: sales-portal
         env:

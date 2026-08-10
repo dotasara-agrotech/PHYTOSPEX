@@ -63,10 +63,10 @@ phases further down.
 
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
-| **R01** ★ | Shared design tokens | One `shared/ui/tokens.css` consumed by all three portals and the website; the four drifted copies deleted; a CI check that fails a PR declaring a portal-local palette | — | S | ⬜ |
-| **R02** ★ | Shared component kit | `table` · `card` · `field` · `tag` · `notice` · `modal` · `toast` · `emptyState` · `skeleton`, as plain functions. Zero dependencies, no build step, CSP-safe under `script-src 'self'` — the same constraints the portals already work under | R01 | M | ⬜ |
-| **R03** ★ | Retire `alert` / `prompt` / `confirm` | An accessible modal (focus trap, `Esc`, `aria-modal`, labelled) and a toast queue. Destructive actions get a typed confirmation, not an OK button | R02 | S | ⬜ |
-| **R04** ★ | Data table primitive | Server-side `?limit=&cursor=` pagination contract, plus sticky headers, column sort, text filter, and an explicit **"showing 200 of 247"**. Kills finding #2 outright | R02 | M | ⬜ |
+| **R01** ★ | Shared design tokens | One `shared/ui/tokens.css` consumed by all three portals and the website; the four drifted copies deleted; a CI check that fails a PR declaring a portal-local palette | — | S | ✅ |
+| **R02** ★ | Shared component kit | `table` · `card` · `field` · `tag` · `notice` · `modal` · `toast` · `emptyState` · `skeleton`, as plain functions. Zero dependencies, no build step, CSP-safe under `script-src 'self'` — the same constraints the portals already work under | R01 | M | ✅ |
+| **R03** ★ | Retire `alert` / `prompt` / `confirm` | An accessible modal (focus trap, `Esc`, `aria-modal`, labelled) and a toast queue. Destructive actions get a typed confirmation, not an OK button | R02 | S | ✅ |
+| **R04** ★ | Data table primitive | Server-side `?limit=&cursor=` pagination contract, plus sticky headers, column sort, text filter, and an explicit **"showing 200 of 247"**. Kills finding #2 outright | R02 | M | ✅ |
 | **R05** ★ | Accessibility baseline (WCAG 2.2 AA) | Roving tabindex on tab strips, focus moved to the panel on change, visible focus rings, every input labelled, `aria-live` on async results, contrast audit with ratios recorded in the token file. Gated by `pa11y`/`axe` in CI | R02 | M | ⬜ |
 | **R06** | Responsive layout + density | A card-stack breakpoint for every data table; a comfortable/compact toggle for inventory and audit screens | R02 | M | ⬜ |
 | **R07** | Dark mode & reduced motion | `prefers-color-scheme` and `prefers-reduced-motion` honoured. The tokens are already structured for it | R01 | S | ⬜ |
