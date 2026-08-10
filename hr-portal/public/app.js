@@ -181,12 +181,11 @@ async function open(tab) {
   catch (e) { $("panel").innerHTML = ""; $("panel").append(el("div", { className: "notice bad", textContent: e.message })); }
 }
 
-const table = (headers, rows) => {
-  const t = el("table");
-  t.append(el("thead", {}, el("tr", {}, headers.map((h) => el("th", { textContent: h })))));
-  t.append(el("tbody", {}, rows.map((cells) => el("tr", {}, cells.map((c) => el("td", {}, [c]))))));
-  return el("div", { className: "scroll" }, t);
-};
+/* R04 — tables come from the shared kit. Same signature, so the call sites
+ * below read as they did, but every table now states its row count and gains
+ * sorting, filtering and paging once it is long enough to need them.
+ * `opts` passes through to UI.dataTable — { pageSize, searchable, empty }. */
+const table = (headers, rows, opts) => UI.table(headers, rows, opts);
 
 // ─────────────────────────────── people ───────────────────────────────
 async function renderPeople() {
@@ -463,7 +462,7 @@ async function renderLifecycle() {
         const b = el("button", { className: "btn small ghost", textContent: "Done", type: "button" });
         b.onclick = async () => {
           try { await api("POST", `/api/v1/lifecycle/${wf.id}/items/${item.key}`); renderLifecycle(); }
-          catch (e) { alert(e.message); }
+          catch (e) { UI.toast(e.message, "bad"); }
         };
         row.append(b);
       }
@@ -474,7 +473,7 @@ async function renderLifecycle() {
       const done = el("button", { className: "btn", textContent: "Complete workflow", type: "button", style: "margin-top:.75rem" });
       done.onclick = async () => {
         try { await api("POST", `/api/v1/lifecycle/${wf.id}/complete`); renderLifecycle(); }
-        catch (e) { alert(e.message); }
+        catch (e) { UI.toast(e.message, "bad"); }
       };
       card.append(done);
     }
@@ -632,9 +631,11 @@ async function renderLetters() {
       msg.innerHTML = "";
       try {
         const no = await fetchLetter(kindSel.value, collect(), issue);
-        msg.append(el("div", { className: "notice good", textContent: `Issued as ${no}.` }));
-        // Long enough to read the number before the panel refreshes under it.
-        setTimeout(renderLetters, 3000);
+        // R03 — a toast outlives the panel re-render below. The inline notice
+        // this replaces was destroyed by the refresh before it could be read,
+        // so the document number never reached the person who issued it.
+        UI.toast(`Issued as ${no}. The PDF has opened in a new tab.`, "good", { timeout: 9000 });
+        renderLetters();
       } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
     };
 
@@ -660,10 +661,22 @@ async function renderLetters() {
         if (can("letter:issue") && !d.revokedAt) {
           const b = el("button", { className: "btn small ghost", type: "button", textContent: "Revoke" });
           b.onclick = async () => {
-            const reason = prompt("Why is this document being revoked? The reason is recorded.");
-            if (!reason) return;
-            try { await api("POST", `/api/v1/letters/${d.id}/revoke`, { reason }); renderLetters(); }
-            catch (e) { alert(e.message); }
+            // The server refuses a revocation with no reason, so `required`
+            // here matches it rather than letting the request fail. A null
+            // result means cancelled; an empty string can no longer happen.
+            const reason = await UI.prompt("Why is this document being revoked?", {
+              title: `Revoke ${d.docNo}`,
+              multiline: true,
+              required: true,
+              placeholder: "e.g. superseded by a corrected offer",
+              confirmLabel: "Revoke document",
+            });
+            if (reason == null) return;
+            try {
+              await api("POST", `/api/v1/letters/${d.id}/revoke`, { reason });
+              UI.toast(`${d.docNo} revoked. It stays on the register and verification now reports it.`, "good");
+              renderLetters();
+            } catch (e) { UI.toast(e.message, "bad"); }
           };
           actions.append(b);
         }

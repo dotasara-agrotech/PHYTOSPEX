@@ -1,23 +1,17 @@
-/* HR portal UI — same "Soil & Sage" language as the app and the public website,
-   with the WCAG-corrected ink/link values the website established. */
-:root {
-  --beige: #f3ece0;
-  --beige-alt: #eae0cf;
-  --cream: #fbf7f0;
-  --cream-muted: #f0e8da;
-  --sage: #7c8b6a;
-  --sage-dark: #637154;
-  --clay: #c08457;
-  --ink: #3a342b;
-  --ink-muted: #6a6358;
-  --hairline: #d9cdb8;
-  --link: #5c694e;
-  --bad: #8f3a22;
-  --good: #556047;
-  --warn: #9a7a16;
-  --radius: 12px;
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-}
+/* HR portal UI — "Soil & Sage".
+ *
+ * R01: the palette is no longer declared here. It comes from
+ * /shared/tokens.css, linked ahead of this file in index.html, so this portal,
+ * the sales and grower portals and the public website share one definition.
+ * Redeclaring any of those tokens below will fail
+ * scripts/ops/check-design-tokens.js in CI — that is the point of the check.
+ *
+ * Two values changed on adoption, both deliberate:
+ *   --warn  #9a7a16 → #715b16   the old value measured 3.11–3.80:1 on our
+ *                               surfaces, under WCAG AA for the tag text it is
+ *                               used for. The new one measures 5.00–6.13.
+ *   --radius  12px → 14px       matching the app and the website.
+ */
 
 * { box-sizing: border-box; }
 

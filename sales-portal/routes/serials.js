@@ -48,8 +48,11 @@ async function register(router) {
 
     const counts = {};
     for (const s of STATUSES) counts[s] = 0;
-    await all("SELECT status, COUNT(*) AS n FROM serial_unit GROUP BY status")
-      .forEach((r) => { counts[r.status] = r.n; });
+    // The parentheses are load-bearing. `await all(...).forEach(...)` parses as
+    // `await (all(...).forEach(...))` — .forEach called on the Promise, not on
+    // the rows — which threw on every request to this endpoint.
+    for (const r of await all("SELECT status, COUNT(*) AS n FROM serial_unit GROUP BY status"))
+      counts[r.status] = r.n;
 
     json(res, 200, { serials: rows, count: rows.length, statusCounts: counts });
   });
