@@ -785,6 +785,85 @@ function makeStaff(email, role, password = "staff-password-1234") {
   });
 
   // ───────────────────────────────────── payments (I11)
+  // ───────────────────────────────────── invoice preview (I24)
+  //
+  // The preview exists so the operator sees the tax split and the total BEFORE
+  // pressing an irreversible button. That is only worth anything if the preview
+  // and the issue path cannot disagree, which is why they share resolveDraft —
+  // and why the first assertion here is that the two produce the same number.
+  section("Invoice preview (I24)");
+
+  await check("the preview computes exactly what issuing would charge", async () => {
+    await call("POST", "/api/v1/serials/import", {
+      token: store, body: { productId: product.id, units: [{ serialNo: "PHY-3001" }, { serialNo: "PHY-3002" }] },
+    });
+    const draft = { customerId: sameState.id, lines: [{ productId: product.id, qty: 2, serials: ["PHY-3001", "PHY-3002"] }] };
+
+    const pv = await call("POST", "/api/v1/invoices/preview", { token: owner, body: draft });
+    assert.strictEqual(pv.status, 200, JSON.stringify(pv.body));
+    assert.strictEqual(pv.body.taxSplit, "CGST + SGST", "same-state supply must split CGST/SGST");
+
+    const issued = await call("POST", "/api/v1/invoices", { token: owner, body: draft });
+    assert.strictEqual(issued.status, 201, JSON.stringify(issued.body));
+    assert.strictEqual(pv.body.totals.totalPaise, issued.body.invoice.total_paise,
+      "preview total must equal the issued total");
+    assert.strictEqual(pv.body.totals.taxablePaise, issued.body.invoice.taxable_paise);
+    assert.strictEqual(pv.body.totals.cgstPaise, issued.body.invoice.cgst_paise);
+    assert.strictEqual(pv.body.totals.amountWords, issued.body.invoice.amount_words);
+  });
+
+  await check("an inter-state preview reports IGST", async () => {
+    const pv = await call("POST", "/api/v1/invoices/preview", {
+      token: owner, body: { customerId: otherState.id, lines: [{ productId: product.id, qty: 1 }] },
+    });
+    assert.strictEqual(pv.status, 200);
+    assert.strictEqual(pv.body.taxSplit, "IGST");
+    assert.strictEqual(pv.body.intraState, false);
+    assert.ok(pv.body.totals.igstPaise > 0 && pv.body.totals.cgstPaise === 0);
+  });
+
+  await check("previewing writes NOTHING — no invoice, no burnt number", async () => {
+    const before = await dbmod.get("SELECT COUNT(*) AS n FROM invoice");
+    const seqBefore = await dbmod.all("SELECT * FROM sequence ORDER BY name, fy");
+    for (let i = 0; i < 3; i++)
+      await call("POST", "/api/v1/invoices/preview", {
+        token: owner, body: { customerId: sameState.id, lines: [{ productId: product.id, qty: 1 }] },
+      });
+    const after = await dbmod.get("SELECT COUNT(*) AS n FROM invoice");
+    assert.strictEqual(after.n, before.n, "preview must not create an invoice");
+    assert.deepStrictEqual(await dbmod.all("SELECT * FROM sequence ORDER BY name, fy"), seqBefore,
+      "preview must not consume an invoice number");
+  });
+
+  await check("the preview refuses what issuing would refuse, with the same error", async () => {
+    // PHY-3001 was sold by the first check in this section.
+    // (PHY-200x is reserved by the warranty test as its never-sold example.)
+    const body = { customerId: sameState.id, lines: [{ productId: product.id, qty: 1, serials: ["PHY-3001"] }] };
+    const pv = await call("POST", "/api/v1/invoices/preview", { token: owner, body });
+    const iss = await call("POST", "/api/v1/invoices", { token: owner, body });
+    assert.strictEqual(pv.status, iss.status, "preview and issue must agree on the status");
+    assert.strictEqual(pv.body.error, iss.body.error, "and on the error code");
+    assert.ok(["serial_invoiced", "serial_unavailable"].includes(pv.body.error));
+  });
+
+  await check("a same-amount invoice to the same customer today is flagged as a possible duplicate", async () => {
+    const draft = { customerId: sameState.id, lines: [{ productId: product.id, qty: 2 }] };
+    const first = await call("POST", "/api/v1/invoices", { token: owner, body: draft });
+    assert.strictEqual(first.status, 201);
+    const pv = await call("POST", "/api/v1/invoices/preview", { token: owner, body: draft });
+    assert.ok(pv.body.possibleDuplicates.some((d) => d.number === first.body.invoice.number),
+      "the invoice just issued for the same amount must be surfaced");
+  });
+
+  await check("a sales user may PRICE a deal but still cannot issue it", async () => {
+    const body = { customerId: sameState.id, lines: [{ productId: product.id, qty: 1 }] };
+    const pv = await call("POST", "/api/v1/invoices/preview", { token: sales, body });
+    assert.strictEqual(pv.status, 200, "sales has invoice:read, so pricing is allowed");
+    assert.ok(pv.body.totals.totalPaise > 0);
+    const iss = await call("POST", "/api/v1/invoices", { token: sales, body });
+    assert.strictEqual(iss.status, 403, "but issuing stays owner/manager only");
+  });
+
   section("Payments & receivables (I11)");
   await check("sales role cannot record a payment (duties are separated)", async () => {
     const r = await call("POST", `/api/v1/invoices/${inv1.id}/payments`, { token: sales, body: { amountInr: 100 } });

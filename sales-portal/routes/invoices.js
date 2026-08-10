@@ -80,17 +80,28 @@ async function register(router) {
     json(res, 200, { invoice: await hydrate(inv) });
   });
 
-  // --- issue a tax invoice ---
-  router.post("/api/v1/invoices", requireAuth, rbac.require("invoice:issue"), async (req, res) => {
-    const b = req.body || {};
+  /**
+   * I24 — resolve a draft invoice: validate it, snapshot its tax attributes and
+   * compute the totals, WITHOUT writing anything or allocating a number.
+   *
+   * Extracted so `POST /invoices` and `POST /invoices/preview` cannot disagree.
+   * A preview that computes tax with its own copy of the rules is worse than no
+   * preview: it teaches the operator a number that the issued document then
+   * contradicts. There is exactly one implementation, and the preview runs it.
+   *
+   * Returns { ok: true, ... } or { ok: false, status, error, message, extra }
+   * so the caller decides how to respond. Every refusal below is byte-identical
+   * to the one this route returned before the extraction.
+   */
+  async function resolveDraft(b) {
     const seller = await loadSeller();
 
     const customer = await get("SELECT * FROM customer WHERE id = ?", clean(b.customerId));
-    if (!customer) return fail(res, 400, "invalid", "customerId does not match a customer.");
+    if (!customer) return { ok: false, status: 400, error: "invalid", message: "customerId does not match a customer." };
 
     const inputLines = Array.isArray(b.lines) ? b.lines : null;
     if (!inputLines || !inputLines.length)
-      return fail(res, 400, "invalid", "At least one line is required.");
+      return { ok: false, status: 400, error: "invalid", message: "At least one line is required." };
 
     // Place of supply: explicit override (e.g. ship-to differs), else the
     // customer's registered state. Never taken from the client without checking.
@@ -101,36 +112,36 @@ async function register(router) {
     const resolved = [];
     for (const l of inputLines) {
       const product = await get("SELECT * FROM product WHERE id = ? OR sku = ?", clean(l.productId), clean(l.productId));
-      if (!product) return fail(res, 400, "invalid", `Unknown product on a line: ${l.productId}`);
+      if (!product) return { ok: false, status: 400, error: "invalid", message: `Unknown product on a line: ${l.productId}` };
       const qty = Number(l.qty);
       if (!Number.isFinite(qty) || qty <= 0)
-        return fail(res, 400, "invalid", `qty must be positive for ${product.sku}.`);
+        return { ok: false, status: 400, error: "invalid", message: `qty must be positive for ${product.sku}.` };
 
       const unit = l.unitPricePaise != null ? Math.round(Number(l.unitPricePaise))
         : l.unitPriceInr != null ? money.paise(l.unitPriceInr)
         : product.price_paise;
       const discount = l.discountPaise != null ? Math.round(Number(l.discountPaise))
         : l.discountInr != null ? money.paise(l.discountInr) : 0;
-      if (discount < 0) return fail(res, 400, "invalid", "discount cannot be negative.");
+      if (discount < 0) return { ok: false, status: 400, error: "invalid", message: "discount cannot be negative." };
       if (discount > qty * unit)
-        return fail(res, 400, "invalid", `Discount exceeds the line value for ${product.sku}.`);
+        return { ok: false, status: 400, error: "invalid", message: `Discount exceeds the line value for ${product.sku}.` };
 
       // Serials: must exist, belong to this product, and be sellable.
       const serialNos = Array.isArray(l.serials) ? l.serials.map(clean).filter(Boolean) : [];
       const serialRows = [];
       for (const sn of serialNos) {
         const s = await get("SELECT * FROM serial_unit WHERE serial_no = ?", sn);
-        if (!s) return fail(res, 400, "invalid", `Unknown serial ${sn}.`);
+        if (!s) return { ok: false, status: 400, error: "invalid", message: `Unknown serial ${sn}.` };
         if (s.product_id !== product.id)
-          return fail(res, 400, "invalid", `Serial ${sn} is not a ${product.sku}.`);
+          return { ok: false, status: 400, error: "invalid", message: `Serial ${sn} is not a ${product.sku}.` };
         if (!["in_stock", "allocated"].includes(s.status))
-          return fail(res, 409, "serial_unavailable", `Serial ${sn} is ${s.status} and cannot be sold.`);
-        if (s.invoice_id) return fail(res, 409, "serial_invoiced", `Serial ${sn} is already on an invoice.`);
+          return { ok: false, status: 409, error: "serial_unavailable", message: `Serial ${sn} is ${s.status} and cannot be sold.` };
+        if (s.invoice_id) return { ok: false, status: 409, error: "serial_invoiced", message: `Serial ${sn} is already on an invoice.` };
         serialRows.push(s);
       }
       if (serialNos.length && serialNos.length !== qty)
-        return fail(res, 400, "invalid",
-          `${product.sku}: ${serialNos.length} serial(s) given for qty ${qty} — they must match.`);
+        return { ok: false, status: 400, error: "invalid",
+          message: `${product.sku}: ${serialNos.length} serial(s) given for qty ${qty} — they must match.` };
 
       resolved.push({
         product, qty,
@@ -149,6 +160,87 @@ async function register(router) {
       })),
       { intraState },
     );
+
+    return { ok: true, seller, customer, placeOfSupply, intraState, resolved, computed };
+  }
+
+  /**
+   * I24 — price a draft without issuing it.
+   *
+   * A READ: no number is allocated, no row is written, no serial moves. It runs
+   * the same resolveDraft the issue route runs, so what it shows is what will
+   * be issued — including the refusals, which is the point. An operator should
+   * learn that a serial is already sold while they are still editing, not when
+   * they press the irreversible button.
+   *
+   * Gated on invoice:read rather than invoice:issue: a `sales` user may price a
+   * deal for a customer without being able to raise the invoice, which is the
+   * segregation of duties this portal already enforces.
+   */
+  router.post("/api/v1/invoices/preview", requireAuth, rbac.require("invoice:read"), async (req, res) => {
+    let draft;
+    try { draft = await resolveDraft(req.body || {}); }
+    catch (e) { return fail(res, e.status || 500, "preview_failed", e.message); }
+    if (!draft.ok) return fail(res, draft.status, draft.error, draft.message);
+
+    const { customer, computed, intraState, placeOfSupply, resolved } = draft;
+
+    // A near-duplicate is not refused — legitimate repeat orders exist — but it
+    // is surfaced, because the common way to double-bill is to press Issue
+    // twice on a slow connection and never see the first one land.
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const recent = await all(
+      `SELECT number, date, total_paise FROM invoice
+        WHERE customer_id = ? AND status != 'void' AND date >= ? AND total_paise = ?
+        ORDER BY date DESC, number DESC LIMIT 5`,
+      customer.id, since, computed.totalPaise);
+
+    json(res, 200, {
+      preview: true,
+      customer: { id: customer.id, legalName: customer.legal_name, gstin: customer.gstin, stateCode: customer.state_code },
+      placeOfSupply,
+      intraState,
+      taxSplit: intraState ? "CGST + SGST" : "IGST",
+      lines: resolved.map((r, i) => ({
+        description: r.description,
+        hsn: r.hsn,
+        qty: r.qty,
+        unitPricePaise: r.unitPricePaise,
+        discountPaise: r.discountPaise,
+        gstRatePct: r.gstRatePct,
+        taxablePaise: computed.lines[i].taxablePaise,
+        cgstPaise: computed.lines[i].cgstPaise,
+        sgstPaise: computed.lines[i].sgstPaise,
+        igstPaise: computed.lines[i].igstPaise,
+        serials: r.serialRows.map((s) => s.serial_no),
+      })),
+      totals: {
+        taxablePaise: computed.taxablePaise,
+        cgstPaise: computed.cgstPaise,
+        sgstPaise: computed.sgstPaise,
+        igstPaise: computed.igstPaise,
+        roundOffPaise: computed.roundOffPaise,
+        totalPaise: computed.totalPaise,
+        totalInr: money.toRupees(computed.totalPaise),
+        amountWords: computed.amountWords,
+      },
+      // Empty unless the same customer already has a non-void invoice for this
+      // exact amount within the last 24 hours.
+      possibleDuplicates: recent.map((r) => ({ number: r.number, date: r.date, totalPaise: r.total_paise })),
+      nextNumber: await peek("invoice"),
+    });
+  });
+
+  // --- issue a tax invoice ---
+  router.post("/api/v1/invoices", requireAuth, rbac.require("invoice:issue"), async (req, res) => {
+    const b = req.body || {};
+
+    let draft;
+    try { draft = await resolveDraft(b); }
+    catch (e) { return fail(res, e.status || 500, "invalid", e.message); }
+    if (!draft.ok) return fail(res, draft.status, draft.error, draft.message);
+
+    const { seller, customer, placeOfSupply, intraState, resolved, computed } = draft;
 
     const date = clean(b.date) || new Date().toISOString().slice(0, 10);
 

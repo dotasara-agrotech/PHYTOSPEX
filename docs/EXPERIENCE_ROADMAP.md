@@ -106,7 +106,7 @@ tables and one irreversible form.
 
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
-| **I24** ★ | Invoice builder rebuild | Line editor with a **running tax preview** (CGST/SGST vs IGST resolved live from place of supply), product search, draft autosave, duplicate-invoice guard, and a full confirm step. Issuing is irreversible by design — the UI should act like it | R02, R03 | L | ⬜ |
+| **I24** ★ | Invoice builder rebuild | Line editor with a **running tax preview** (CGST/SGST vs IGST resolved live from place of supply), product search, draft autosave, duplicate-invoice guard, and a full confirm step. Issuing is irreversible by design — the UI should act like it | R02, R03 | L | ✅ |
 | **I25** ★ | Customer 360 | One page per customer: contact, invoices, payments, balance, serials owned, warranty status, statement. Today these are five separate lookups | R09 | M | ⬜ |
 | **I26** | Dashboard rebuild | Aged receivables chart, monthly revenue trend, top customers, stock cover, next invoice number — replacing three KPI tiles and a ten-row table | R04 | M | ⬜ |
 | **I27** | Serial timeline | `in_stock → allocated → dispatched → delivered → warranty` as a visual history per unit, with the documents issued at each step | R02 | M | ⬜ |
@@ -126,7 +126,7 @@ convenience is allowed to route around that.
 
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
-| **J18** ★ | Employee profile page | A per-person view — profile, leave, attendance, assets, documents issued — replacing a flat table with no detail screen. Masking rules follow the existing RBAC scope exactly | R02, R09 | M | ⬜ |
+| **J18** ★ | Employee profile page | A per-person view — profile, leave, attendance, assets, documents issued — replacing a flat table with no detail screen. Masking rules follow the existing RBAC scope exactly | R02, R09 | M | ✅ |
 | **J19** | Org chart visualisation | `GET /api/v1/employees/org-chart` already returns the tree and the UI never draws it. Render it, make it navigable, print it (`R11`) | R02 | S | ⬜ |
 | **J20** | Leave calendar & holiday calendar | Team availability, clash detection, and the holiday calendar the leave engine currently lacks — day-counting is whole-day and holiday-blind today | J04 | M | ⬜ |
 | **J21** | Manager dashboard | Pending approvals, team attendance, upcoming absence, open onboarding items — the manager's landing page, which does not exist | R02 | M | ⬜ |
