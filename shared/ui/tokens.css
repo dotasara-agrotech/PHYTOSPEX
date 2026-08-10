@@ -126,6 +126,16 @@
      already used 44px and there is no reason to go backwards on a field device. */
   --tap: 44px;
 
+  /* --- Tints and scrims (R07) ---
+     Translucent fills used for selected states and dialog backdrops. They are
+     tokens rather than literal rgba() because the alpha that reads correctly
+     over a light surface disappears over a dark one — the grower portal had
+     rgba(124,139,106,0.16) hard-coded in two places, which is invisible in dark
+     mode. */
+  --tint-sage: rgba(124, 139, 106, 0.16);
+  --tint-bad: rgba(180, 87, 59, 0.10);
+  --scrim: rgba(58, 52, 43, 0.38);
+
   /* ── Compatibility aliases ───────────────────────────────────────────────
      The three staff portals were written against shorter names. Aliasing here
      rather than rewriting several hundred rules across three stylesheets keeps
@@ -177,6 +187,11 @@
     --status-warn-ink: #d8b85a;
     --status-bad-ink: #d98a72;
     --status-info-ink: #8fa9b6;
+    /* Tints lift rather than darken on a dark surface, and the scrim goes
+       heavier because the dialog behind it is no longer bright. */
+    --tint-sage: rgba(157, 172, 136, 0.22);
+    --tint-bad: rgba(217, 138, 114, 0.16);
+    --scrim: rgba(0, 0, 0, 0.62);
     --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2), 0 8px 24px rgba(0, 0, 0, 0.22);
   }
 }

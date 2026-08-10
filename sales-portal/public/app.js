@@ -190,7 +190,10 @@ async function onRoute({ view }) {
     c.setAttribute("tabindex", on ? "0" : "-1");
   });
   await open(tab);
-  $("panel").focus();
+  // preventScroll: focusing the panel would otherwise scroll it to the top
+  // of the viewport and push the header off screen on every tab change.
+  $("panel").focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 /* R08 — see the HR portal. A failed panel states what went wrong and offers a
  * retry; the loading state is a skeleton rather than the word "Loading". */

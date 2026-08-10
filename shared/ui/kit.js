@@ -456,7 +456,11 @@
         if (!tabs[i].id) tabs[i].id = `k-tab-${i}-${Math.random().toString(36).slice(2, 7)}`;
         attrs(panel, { "aria-labelledby": tabs[i].id });
         // Focus AFTER the caller has rebuilt the panel, not before.
-        if (focusPanel) setTimeout(() => panel.focus(), 0);
+        // preventScroll because focusing a block-level panel scrolls it to the
+        // top of the viewport, which threw the header off screen on every tab
+        // change. Focus still moves for assistive tech; the page just does not
+        // jump under a mouse user who can already see the panel.
+        if (focusPanel) setTimeout(() => panel.focus({ preventScroll: true }), 0);
       }
       if (onPick) onPick(i, tabs[i]);
     };

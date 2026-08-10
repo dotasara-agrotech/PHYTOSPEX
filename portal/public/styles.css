@@ -37,7 +37,7 @@ nav { display: flex; flex-direction: column; gap: 2px; }
 nav button { display: block; width: 100%; text-align: left; background: none; border: 0; font: inherit;
   padding: 10px 12px; border-radius: 12px; font-size: 14px; cursor: pointer; color: var(--muted); }
 nav button:hover { background: var(--cream-muted); color: var(--ink); }
-nav button.active { background: rgba(124,139,106,0.16); color: var(--sage-dark); font-weight: 400; }
+nav button.active { background: var(--tint-sage); color: var(--sage-dark); font-weight: 400; }
 .side-foot { margin-top: auto; font-size: 12px; color: var(--ink); padding-top: 20px; }
 
 .content { display: flex; flex-direction: column; }
@@ -86,7 +86,7 @@ tbody tr.click:hover { background: var(--cream-muted); }
 /* filters */
 .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .chip { border: 1px solid var(--hair); background: var(--cream); border-radius: 20px; padding: 6px 13px; font-size: 13px; cursor: pointer; }
-.chip.on { background: rgba(124,139,106,0.16); border-color: var(--sage); color: var(--sage-dark); }
+.chip.on { background: var(--tint-sage); border-color: var(--sage); color: var(--sage-dark); }
 
 /* detail */
 .detailgrid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
@@ -112,7 +112,7 @@ tbody tr.click:hover { background: var(--cream-muted); }
 .center { text-align: center; justify-content: center; }
 .btn.small { padding: 6px 11px; font-size: 12px; }
 .danger { color: var(--bad); border-color: var(--bad) !important; }
-.danger:hover { background: rgba(180,87,59,0.10); }
+.danger:hover { background: var(--tint-bad); }
 
 /* staff identity + sign-out in the top bar */
 .staffbox { display: flex; align-items: center; gap: 10px; padding-left: 12px; margin-left: 4px; border-left: 1px solid var(--hair); }
@@ -127,7 +127,7 @@ tbody tr.click:hover { background: var(--cream-muted); }
 .login-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   background: var(--beige); padding: 24px; z-index: 20; }
 .login-card { background: var(--cream); border: 1px solid var(--hair); border-radius: 22px; padding: 28px 26px;
-  width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 8px 40px rgba(58,52,43,0.08); }
+  width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow-card); }
 .login-card .brand { margin-bottom: 6px; }
 .login-card label, .stackform label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .login-card input, .stackform input, .stackform select {
@@ -180,6 +180,9 @@ tbody tr.click:hover { background: var(--cream-muted); }
    reason a technically-correct symbol will not read. */
 .enrol-steps { margin: 8px 0 14px; padding-left: 18px; color: var(--muted); }
 .enrol-steps li { margin-bottom: 4px; }
+/* R07 — #fff is correct in dark mode too. Scanners key on quiet-zone contrast,
+   and a tinted or dark QR background is the usual reason a technically valid
+   symbol will not read. This is the one place a literal colour belongs. */
 .qr { width: fit-content; margin: 0 auto 14px; padding: 10px; background: #fff;
       border: 1px solid var(--hair); border-radius: 12px; line-height: 0; }
 .qr svg { display: block; width: 200px; height: 200px; }
