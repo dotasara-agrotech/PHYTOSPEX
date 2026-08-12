@@ -19,6 +19,7 @@ const economics = require("./economics");
 const outcomes = require("./outcomes");
 const pests = require("./pests");
 const loginGuard = require("./ratelimit");
+const { staticMiddleware: staticAssets } = require("../shared/http/static");
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -536,8 +537,14 @@ pests.registerPestRoutes(app, { anyAuth });
 // the three portals cannot drift apart again. The path works unchanged in the
 // container: the image is /app plus /shared, so __dirname/../shared resolves
 // there exactly as it does in the repo.
-app.use("/shared", express.static(path.join(__dirname, "..", "shared", "ui"), { maxAge: 0 }));
-app.use(express.static(path.join(__dirname, "public")));
+// R12 — served through shared/http/static, not express.static, because
+// express.static does not compress: this portal was shipping 115,684 bytes of
+// HTML, CSS and JS that brotli to 31,902. Same module in all three portals, so
+// the delivery headers cannot drift the way the palette once did.
+app.use(staticAssets([
+  { prefix: "/shared/", dir: path.join(__dirname, "..", "shared", "ui") },
+  { prefix: "/", dir: path.join(__dirname, "public") },
+]));
 
 // --- listen (HTTP or HTTPS) ---
 function onListen(scheme) {

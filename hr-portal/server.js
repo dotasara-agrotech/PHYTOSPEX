@@ -18,6 +18,7 @@ const rbac = require("./lib/rbac");
 const totp = require("./lib/totp");
 const { hashPassword } = require("./lib/auth");
 const { loadBootstrapPassword } = require("../shared/identity/password");
+const { staticMiddleware: staticAssets } = require("../shared/http/static");
 
 const authRoutes = require("./routes/auth");
 const employeeRoutes = require("./routes/employees");
@@ -164,8 +165,16 @@ app.get("/api/v1/health", (req, res) =>
 // the three portals cannot drift apart again. The path works unchanged in the
 // container: the image is /app plus /shared, so __dirname/../shared resolves
 // there exactly as it does in the repo.
-app.use("/shared", express.static(path.join(__dirname, "..", "shared", "ui"), { maxAge: 0 }));
-app.use(express.static(path.join(__dirname, "public"), { maxAge: 0 }));
+//
+// R12 — delivery moved off express.static, which never compressed any of it.
+// This portal was shipping 112,370 uncompressed bytes to open a login form.
+// The `no-store, private` above still applies to every /api/ response; it is the
+// stylesheets and scripts, identical for every user and fetched before login,
+// that had no business being uncacheable.
+app.use(staticAssets([
+  { prefix: "/shared/", dir: path.join(__dirname, "..", "shared", "ui") },
+  { prefix: "/", dir: path.join(__dirname, "public") },
+]));
 
 // ---------------------------------------------------------------------------
 // First-run seed. Creates ONE admin account. The password comes from the

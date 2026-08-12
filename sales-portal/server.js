@@ -6,7 +6,6 @@
 //
 // Zero dependencies: node:http + node:sqlite. `npm install` installs nothing.
 const http = require("node:http");
-const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
@@ -21,6 +20,7 @@ const rbac = require("./lib/rbac");
 const audit = require("./lib/audit");
 const money = require("./lib/money");
 const { peek } = require("./lib/numbering");
+const { createStaticHandler } = require("../shared/http/static");
 
 const router = createRouter();
 
@@ -126,21 +126,21 @@ const PUBLIC = path.join(__dirname, "public");
 // the container: the image is /app plus /shared, so __dirname/../shared/ui
 // resolves there exactly as it does in the repo.
 const SHARED_UI = path.join(__dirname, "..", "shared", "ui");
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml" };
-
-async function staticHandler(req, res) {
-  let p = req.path === "/" ? "/index.html" : req.path;
-  if (p.includes("..")) return false;
-  // `/shared/*` is served from shared/ui, everything else from public/.
-  const shared = p.startsWith("/shared/");
-  const root = shared ? SHARED_UI : PUBLIC;
-  const file = path.join(root, shared ? p.slice("/shared".length) : p);
-  if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
-  const body = fs.readFileSync(file);
-  res.writeHead(200, { "content-type": MIME[path.extname(file)] || "application/octet-stream", "cache-control": "no-store" });
-  res.end(body);
-  return true;
-}
+// R12 — this handler used to read the file and write it out with
+// `cache-control: no-store` and no compression. Both were wrong, and the second
+// one was expensive: `no-store` means "do not keep this", so every navigation in
+// the warehouse re-downloaded all 99,341 bytes of the UI over the poor signal
+// that I32 exists to work around. The API responses that carry customer data
+// still say `no-store, private` — see lib/http.js — because there it is correct.
+// The stylesheets and scripts are byte-identical for every user and are fetched
+// before anyone logs in.
+//
+// Still zero npm dependencies: the shared module uses node:zlib and nothing else,
+// so D01 narrows to `pg` exactly as it did before.
+const staticHandler = createStaticHandler([
+  { prefix: "/shared/", dir: SHARED_UI },
+  { prefix: "/", dir: PUBLIC },
+]);
 
 const handler = createServerHandler(router, {
   staticHandler,
