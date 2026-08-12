@@ -84,6 +84,13 @@ export const en = {
   "products.lede":
     "We build one device at a time, properly. Everything here is designed for Indian field conditions and priced for Indian buyers.",
   "products.specs": "Specifications",
+  // K17 — the spec sheet is generated from this same catalogue record at build
+  // time, so it can never contradict the page above it.
+  "products.specSheet": "Download spec sheet (PDF)",
+  // Shown only on the Hindi page: the sheet is English, because the base-14 PDF
+  // fonts cannot represent Devanagari. See src/pages/products/[slug].pdf.ts.
+  "products.specSheetEnglish": "The spec sheet is in English.",
+  "products.compare": "Compare products",
   "products.whatItDoes": "What it does",
   "products.status": "Status",
 

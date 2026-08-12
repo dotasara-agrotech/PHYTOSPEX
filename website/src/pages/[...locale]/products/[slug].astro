@@ -89,7 +89,19 @@ const schema = [
         {product.benefitKeys.map((key) => <li>{t(key as any)}</li>)}
       </ul>
 
-      <h2>{t("products.specs")}</h2>
+      <div class="product__specsHead">
+        <h2>{t("products.specs")}</h2>
+        {/* K17 — the same catalogue record, rendered as a printable sheet at
+            build time by src/pages/products/[slug].pdf.ts. It is a real file in
+            dist/, so it costs the page nothing and needs no JavaScript. The
+            link is locale-independent because the sheet itself is English. */}
+        <p class="product__sheet">
+          <a class="btn btn--ghost" href={`/products/${product.slug}.pdf`} download>
+            {t("products.specSheet")}
+          </a>
+          {locale !== "en" && <span class="small muted">{t("products.specSheetEnglish")}</span>}
+        </p>
+      </div>
       <div class="grid grid--3">
         {
           product.specs.map((group) => (
@@ -134,6 +146,26 @@ const schema = [
 
   .eyebrow a:hover {
     color: var(--link);
+  }
+
+  .product__specsHead {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-4);
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .product__specsHead h2 {
+    margin-bottom: 0;
+  }
+
+  .product__sheet {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    align-items: center;
+    margin: 0;
   }
 
   .product__head {
