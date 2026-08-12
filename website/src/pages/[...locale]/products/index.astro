@@ -11,6 +11,32 @@ export function getStaticPaths() {
 const locale = localeFrom(Astro.params.locale);
 const t = useTranslations(locale);
 const products = getProducts();
+
+/**
+ * K17 — the comparison table.
+ *
+ * It renders only when there are at least two products, because a side-by-side
+ * comparison of one device is furniture, not information. Today the catalog has
+ * a single published record, so this section is absent; adding ENTOVE or OJAS to
+ * products.ts brings it into existence with no change here, which is the same
+ * product-agnostic rule the cards above already follow.
+ *
+ * The rows are the UNION of every spec label across the products compared, so a
+ * device with a spec the others lack still gets its row — with "—" against the
+ * ones that do not have it, rather than the row being dropped and the
+ * difference hidden.
+ */
+const comparable = products.length > 1 ? products : [];
+const compareRows = comparable.length
+  ? [...new Set(comparable.flatMap((p) => p.specs.flatMap((g) => g.rows.map((r) => r.labelKey))))].map(
+      (labelKey) => ({
+        labelKey,
+        values: comparable.map(
+          (p) => p.specs.flatMap((g) => g.rows).find((r) => r.labelKey === labelKey)?.value ?? "—",
+        ),
+      }),
+    )
+  : [];
 ---
 
 <Base locale={locale} path="/products" title={t("products.title")} description={t("products.lede")}>
@@ -39,10 +65,76 @@ const products = getProducts();
           ))
         }
       </div>
+
+      {
+        comparable.length > 1 && (
+          <>
+            <h2>{t("products.compare")}</h2>
+            <div class="compare__scroll">
+              <table class="compare">
+                <thead>
+                  <tr>
+                    <th scope="col">{t("products.specs")}</th>
+                    {comparable.map((p) => (
+                      <th scope="col">{p.name}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {compareRows.map((row) => (
+                    <tr>
+                      <th scope="row">{t(row.labelKey as any)}</th>
+                      {row.values.map((v) => (
+                        <td>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )
+      }
     </div>
   </section>
   <CtaBand locale={locale} />
 </Base>
+
+<style>
+  /* A comparison table is wide by nature. It scrolls inside its own box rather
+     than pushing the page sideways — the same rule R06 applied to the portals. */
+  .compare__scroll {
+    overflow-x: auto;
+  }
+
+  .compare {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--step-small);
+  }
+
+  .compare th,
+  .compare td {
+    text-align: left;
+    padding: var(--s-2) var(--s-3);
+    border-bottom: 1px solid var(--hairline);
+    vertical-align: top;
+  }
+
+  .compare thead th {
+    font-weight: var(--weight-ui);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    font-size: var(--step-tiny);
+    color: var(--ink-muted);
+  }
+
+  .compare tbody th {
+    font-weight: var(--weight-body);
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+</style>
 
 <style>
   .products__grid {

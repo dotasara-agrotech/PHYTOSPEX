@@ -84,6 +84,9 @@ export const hi: Record<keyof typeof en, string> = {
   "products.lede":
     "हम एक बार में एक ही यंत्र बनाते हैं, ठीक से। यहाँ सब कुछ भारतीय खेत की परिस्थितियों के लिए बनाया गया है।",
   "products.specs": "तकनीकी विवरण",
+  "products.specSheet": "स्पेसिफिकेशन शीट डाउनलोड करें (PDF)",
+  "products.specSheetEnglish": "स्पेसिफिकेशन शीट अंग्रेज़ी में है।",
+  "products.compare": "उत्पादों की तुलना करें",
   "products.whatItDoes": "यह क्या करता है",
   "products.status": "स्थिति",
 
