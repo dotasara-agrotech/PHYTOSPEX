@@ -94,6 +94,29 @@ jobs:
       - name: One palette, consumed everywhere, AA-clean (R01)
         run: node scripts/ops/check-design-tokens.js --ci
 
+  # R12 — the portal performance budget, and the delivery path it measures.
+  #
+  # Runs on ANY change, like the classification and design-token gates, and for
+  # the same reason: the shared component kit is charged to all three portals, so
+  # a diff that touches only shared/ui moves every portal's number at once.
+  #
+  # Two things are checked because two different things went wrong. The budget
+  # script bounds what the portals ship — kit.js grew 43% across R02–I25 with
+  # nothing watching. The delivery suite pins HOW it ships: all three portals
+  # served their UI uncompressed, and the sales portal sent `no-store` on its
+  # stylesheets, so a warehouse on poor signal re-downloaded 99 kB per navigation.
+  portal-budget:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: First-load payload, raw JS and request count are within budget (R12)
+        run: node scripts/ops/check-portal-budget.js --ci
+      # node:zlib and node:http only — no dependency, so this runs on a bare
+      # checkout and the sales portal's one-package rule (D01) is untouched.
+      - name: Assets are compressed, cacheable and traversal-proof (42 checks)
+        run: node shared/http/test/run.js
   # B02/B04 — the shared identity spine. It has its own job because it is the one
   # place a bug reaches EVERY staff portal at once: the TOTP implementation, the
   # QR encoder staff scan to enrol, the secret encryption and the shared account

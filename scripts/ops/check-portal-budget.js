@@ -1,0 +1,219 @@
+#!/usr/bin/env node
+/**
+ * R12 — the performance budget for the three staff portals.
+ *
+ * WHY THIS EXISTS. The website has had hard CI budgets since K09: zero JS, 12 kB
+ * gzipped home page, 800 kB total. The portals had none, and it showed. Measured
+ * across the six commits from R02 to I25, with nothing watching:
+ *
+ *   shared/ui/kit.js     17,984 -> 25,813 bytes  (+43%)
+ *   shared/ui/kit.css     6,947 -> 12,467 bytes  (+79%)
+ *   portal/app.js        33,039 -> 48,969 bytes  (+48%)
+ *   hr-portal/app.js     22,374 -> 53,510 bytes  (+139%)
+ *   sales-portal/app.js  17,481 -> 39,587 bytes  (+126%)
+ *
+ * None of that growth was wrong on its own — it bought a component kit, dialogs,
+ * a real data table, keyboard access and dark mode. The problem is that no number
+ * anywhere said when it would stop being worth it, and the shared kit is a cost
+ * every portal pays whether or not it uses the part that grew.
+ *
+ * WHAT IT MEASURES. Two different costs, because they have different causes:
+ *
+ *   1. Wire bytes (brotli). What a phone in a field actually downloads. Since
+ *      R12 the portals compress, so brotli is the honest number rather than raw.
+ *   2. Raw JavaScript. Parse and compile time scales with source bytes, not with
+ *      compressed bytes, so a 4 kB brotli saving that adds 20 kB of source is not
+ *      a win on a cheap Android device. This is the "render discipline" half.
+ *
+ * Plus the blocking request count, which on a poor connection can outweigh both:
+ * six round trips before first paint is the current shape, and a seventh should
+ * be a decision somebody makes on purpose.
+ *
+ * HOW ASSETS ARE DISCOVERED. By parsing each portal's index.html for the
+ * stylesheets and scripts it actually loads — not from a hard-coded file list.
+ * A budget you can dodge by adding a fourth stylesheet is not a budget.
+ *
+ * Run: node scripts/ops/check-portal-budget.js [--ci]
+ */
+const fs = require("fs");
+const path = require("path");
+const zlib = require("zlib");
+
+const ROOT = path.join(__dirname, "..", "..");
+const SHARED_UI = path.join(ROOT, "shared", "ui");
+
+// ---------------------------------------------------------------------------
+// The budgets.
+//
+// Each was set from the measurement above with deliberate headroom — roughly one
+// more phase's worth of growth — so that crossing one is a conversation rather
+// than a surprise. Raising a number here is allowed. Raising it without saying
+// what the bytes bought is not.
+// ---------------------------------------------------------------------------
+const BUDGETS = {
+  // Per-portal first load: everything index.html pulls in, plus index.html.
+  wire: 36 * 1024,       // 36,864 B — worst portal today 31,902 (13% headroom)
+  rawJs: 90 * 1024,      // 92,160 B — worst portal today 79,323 (14% headroom)
+  // Subresources only — the navigation request itself is not negotiable. Every
+  // portal loads 5 today (three stylesheets, two scripts), so this allows one
+  // more and then wants a conversation.
+  blockingRequests: 6,
+};
+
+// The shared kit is charged to all three portals at once, so it gets its own
+// ceiling as well as counting toward each portal's total.
+const SHARED_BUDGETS = {
+  "kit.js": 28 * 1024,   // 28,672 B — today 25,813 (11% headroom)
+  "kit.css": 14 * 1024,  // 14,336 B — today 12,467 (15% headroom)
+  "tokens.css": 10 * 1024, // 10,240 B — today 8,717 (17% headroom)
+};
+
+const PORTALS = [
+  { name: "portal", label: "grower/advisory" },
+  { name: "hr-portal", label: "HR" },
+  { name: "sales-portal", label: "sales & commerce" },
+];
+
+const brotli = (buf) =>
+  zlib.brotliCompressSync(buf, {
+    params: {
+      [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+      [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length,
+    },
+  }).length;
+
+const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
+
+let failures = 0;
+const problems = [];
+const fail = (msg) => { failures++; problems.push(msg); };
+
+/**
+ * The stylesheets and scripts a shell page loads, in document order.
+ * Deliberately ignores anything with an explicit `defer`/`async` for the
+ * blocking count, but still charges its bytes — deferring a script does not make
+ * it free, it only stops it blocking paint.
+ */
+function referencedAssets(html) {
+  const out = [];
+  for (const m of html.matchAll(/<link\b([^>]*)>/gi)) {
+    const attrs = m[1];
+    if (!/rel\s*=\s*["']?stylesheet/i.test(attrs)) continue;
+    const href = attrs.match(/href\s*=\s*["']([^"']+)["']/i);
+    if (href) out.push({ url: href[1], kind: "css", blocking: true });
+  }
+  for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
+    const attrs = m[1];
+    const src = attrs.match(/src\s*=\s*["']([^"']+)["']/i);
+    if (!src) continue; // inline script — its bytes are already in index.html
+    const deferred = /\sdefer\b/i.test(attrs) || /\sasync\b/i.test(attrs);
+    out.push({ url: src[1], kind: "js", blocking: !deferred });
+  }
+  return out;
+}
+
+/** Map a URL as written in the HTML onto a file on disk. */
+function resolveAsset(url, portalDir) {
+  if (/^(https?:)?\/\//i.test(url)) return { external: true };
+  const clean = url.split("?")[0].split("#")[0];
+  if (clean.startsWith("/shared/")) return { file: path.join(SHARED_UI, clean.slice("/shared/".length)) };
+  return { file: path.join(portalDir, "public", clean.replace(/^\//, "")) };
+}
+
+console.log("\nPortal performance budget (R12)");
+console.log("─".repeat(78));
+
+for (const { name, label } of PORTALS) {
+  const portalDir = path.join(ROOT, name);
+  const shell = path.join(portalDir, "public", "index.html");
+  if (!fs.existsSync(shell)) {
+    fail(`${name}: public/index.html not found`);
+    continue;
+  }
+
+  const shellBuf = fs.readFileSync(shell);
+  const html = shellBuf.toString("utf8");
+
+  let wire = brotli(shellBuf);
+  let raw = shellBuf.length;
+  let rawJs = 0;
+  let blocking = 0;
+  const rows = [[`index.html`, shellBuf.length, brotli(shellBuf)]];
+
+  for (const asset of referencedAssets(html)) {
+    const r = resolveAsset(asset.url, portalDir);
+    // A portal under `script-src 'self'` must not be reaching off-origin at all;
+    // if that ever appears, it is a CSP problem before it is a budget problem.
+    if (r.external) {
+      fail(`${name}: ${asset.url} is off-origin — the portals run under script-src 'self'`);
+      continue;
+    }
+    if (!fs.existsSync(r.file)) {
+      fail(`${name}: index.html references ${asset.url}, which does not exist`);
+      continue;
+    }
+    const buf = fs.readFileSync(r.file);
+    const b = brotli(buf);
+    wire += b;
+    raw += buf.length;
+    if (asset.kind === "js") rawJs += buf.length;
+    if (asset.blocking) blocking++;
+    rows.push([asset.url, buf.length, b]);
+  }
+
+  const overWire = wire > BUDGETS.wire;
+  const overRawJs = rawJs > BUDGETS.rawJs;
+  const overReq = blocking > BUDGETS.blockingRequests;
+
+  console.log(`\n  ${name}  (${label})`);
+  for (const [url, r, b] of rows) {
+    console.log(`      ${url.padEnd(22)} ${String(r).padStart(7)} raw   ${String(b).padStart(6)} br`);
+  }
+  console.log(`      ${"".padEnd(22)} ${"───────".padStart(7)}       ${"──────".padStart(6)}`);
+  console.log(
+    `      ${"first load".padEnd(22)} ${String(raw).padStart(7)} raw   ${String(wire).padStart(6)} br` +
+    `   ${overWire ? "OVER" : "ok"} (budget ${kb(BUDGETS.wire)})`,
+  );
+  console.log(
+    `      ${"JavaScript, raw".padEnd(22)} ${String(rawJs).padStart(7)}` +
+    `             ${overRawJs ? "OVER" : "ok"} (budget ${kb(BUDGETS.rawJs)})`,
+  );
+  console.log(
+    `      ${"blocking requests".padEnd(22)} ${String(blocking).padStart(7)}` +
+    `             ${overReq ? "OVER" : "ok"} (budget ${BUDGETS.blockingRequests})`,
+  );
+
+  if (overWire) fail(`${name}: first load ${kb(wire)} brotli, over the ${kb(BUDGETS.wire)} budget by ${kb(wire - BUDGETS.wire)}`);
+  if (overRawJs) fail(`${name}: ${kb(rawJs)} of raw JavaScript, over the ${kb(BUDGETS.rawJs)} budget by ${kb(rawJs - BUDGETS.rawJs)}`);
+  if (overReq) fail(`${name}: ${blocking} blocking requests before first paint, budget is ${BUDGETS.blockingRequests}`);
+}
+
+// ---------------------------------------------------------------------------
+// The shared kit, charged once. This is the number that grew 43% unwatched.
+// ---------------------------------------------------------------------------
+console.log(`\n  shared/ui  (paid by all three portals)`);
+for (const [file, budget] of Object.entries(SHARED_BUDGETS)) {
+  const p = path.join(SHARED_UI, file);
+  if (!fs.existsSync(p)) { fail(`shared/ui/${file} is missing`); continue; }
+  const buf = fs.readFileSync(p);
+  const over = buf.length > budget;
+  console.log(
+    `      ${file.padEnd(22)} ${String(buf.length).padStart(7)} raw   ${String(brotli(buf)).padStart(6)} br` +
+    `   ${over ? "OVER" : "ok"} (budget ${kb(budget)})`,
+  );
+  if (over) fail(`shared/ui/${file}: ${kb(buf.length)} raw, over the ${kb(budget)} budget by ${kb(buf.length - budget)}`);
+}
+
+console.log(`\n${"─".repeat(78)}`);
+if (failures) {
+  problems.forEach((p) => console.log(`  FAIL  ${p}`));
+  console.log(
+    `\n${failures} budget failure(s).\n\n` +
+    "If the bytes are worth it, raise the number in scripts/ops/check-portal-budget.js\n" +
+    "and say in the commit message what they bought. If they are not, the fix is\n" +
+    "smaller code — the portals are the tool staff use all day on whatever phone\n" +
+    "they own.",
+  );
+  process.exit(1);
+}
+console.log("All three portals are within their performance budget.");
