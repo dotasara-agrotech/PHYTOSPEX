@@ -273,7 +273,7 @@
       empty = {}, caption = null, zebra = false,
     } = opts;
 
-    const host = el("div", { className: "k-table" });
+    const host = el("div", { className: "k-table k-stack" });
     const live = el("div", { className: "k-sr" });
     attrs(live, { role: "status", "aria-live": "polite" });
 
@@ -293,8 +293,9 @@
       search.oninput = () => { page = 0; apply(); };
       tools.append(search);
     }
+    if (opts.density !== false) tools.append(densityControl());
     tools.append(count);
-    if (searchable || total != null) host.append(tools);
+    if (searchable || total != null || opts.density !== false) host.append(tools);
 
     const scroll = el("div", { className: "k-table-scroll" });
     const table = el("table");
@@ -362,6 +363,10 @@
         r.forEach((c, i) => {
           const col = columns[i] || {};
           const td = el("td", { className: [col.num || col.align === "right" ? "num" : "", col.mono ? "mono" : ""].filter(Boolean).join(" ") });
+          // R06 — the column name travels with the cell so the card-stack
+          // layout below 40rem can label it. A stacked row with no labels is
+          // just a column of unexplained values.
+          if (col.label) td.setAttribute("data-label", col.label);
           td.append(c.node);
           tr.append(td);
         });
@@ -486,6 +491,44 @@
     return { select, tabs };
   }
 
+  // ── density (R06) ───────────────────────────────────────────────────────
+  /**
+   * Comfortable or compact rows, set on <html> so every table follows at once
+   * and the choice survives a re-render. Persisted per portal origin — someone
+   * who works all day in the inventory list should not have to re-pick it.
+   */
+  const DENSITY_KEY = "ui.density";
+
+  function applyDensity(mode) {
+    const value = mode === "compact" ? "compact" : "comfortable";
+    document.documentElement.setAttribute("data-density", value);
+    try { localStorage.setItem(DENSITY_KEY, value); } catch { /* private mode */ }
+    return value;
+  }
+
+  function currentDensity() {
+    try { return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable"; }
+    catch { return "comfortable"; }
+  }
+
+  /** A two-button segmented control. Lives in the table tools row. */
+  function densityControl() {
+    const box = el("div", { className: "k-density" });
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "Row density");
+    const buttons = [["comfortable", "Comfortable"], ["compact", "Compact"]].map(([value, label]) => {
+      const b = el("button", { type: "button", textContent: label });
+      b.setAttribute("aria-pressed", String(currentDensity() === value));
+      b.onclick = () => {
+        applyDensity(value);
+        [...box.children].forEach((c) => c.setAttribute("aria-pressed", String(c === b)));
+      };
+      box.append(b);
+      return b;
+    });
+    return box;
+  }
+
   // ── hash router (R09) ───────────────────────────────────────────────────
   /**
    * The URL becomes the state.
@@ -537,5 +580,8 @@
     notice, tag, emptyState, skeleton,
     dataTable, table,
     wireTablist, router,
+    applyDensity, currentDensity, densityControl,
   };
+  // Restore the stored density before anything renders.
+  applyDensity(currentDensity());
 })(window);

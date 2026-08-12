@@ -162,13 +162,29 @@ tbody tr.click:hover { background: var(--cream-muted); }
 .evmsg { color: var(--ink); }
 
 @media (max-width: 900px) {
-  .app { grid-template-columns: 1fr; }
+  /* R06 — minmax(0, 1fr), not 1fr.
+     A `1fr` track is `minmax(auto, 1fr)`, and that `auto` minimum is the
+     content's intrinsic width — so the track REFUSES to shrink below its
+     contents. With eight nav buttons laid out in a row the sidebar measured
+     621px inside a 375px viewport and pushed 245px of horizontal scroll onto
+     the whole page. minmax(0, …) lets the track shrink and the sidebar's own
+     overflow-x take over, which is what was intended all along. */
+  .app { grid-template-columns: minmax(0, 1fr); }
   .sidebar { flex-direction: row; align-items: center; overflow-x: auto; }
   .side-foot { display: none; }
+  /* R05 made nav items full-width buttons for the vertical sidebar; in the
+     horizontal layout they must size to their text instead. */
+  nav button { width: auto; white-space: nowrap; }
   nav { flex-direction: row; margin-left: 12px; }
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .cards, .detailgrid { grid-template-columns: 1fr; }
-  .staffbox { padding-left: 8px; }
+  /* R06 — the topbar actions were 420px and did not wrap, which was the last
+     131px of page-level horizontal scroll at 375px. */
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+  .actions { flex-wrap: wrap; gap: 8px; }
+  .org-filter { max-width: 150px; }
+  main { padding: 16px 16px 48px; }
+  .staffbox { padding-left: 8px; margin-left: 0; border-left: 0; }
   .staffbox #staff-name { display: none; }
   .brow { grid-template-columns: 1.2fr 1fr auto; }
   .brow .brange, .brow .bn { display: none; }
