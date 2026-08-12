@@ -1031,7 +1031,7 @@ async function renderAudit() {
     el("span", { className: "mono", textContent: esc(e.action) }),
     el("span", { className: "small", textContent: esc(e.detail || e.subjectId || "—") }),
     el("span", { className: `tag ${e.outcome === "ok" ? "good" : "bad"}`, textContent: e.outcome }),
-  ])));
+  ]), { density: true, pageSize: 25 }));
 }
 
 // Resume an existing session if the tab was reloaded.

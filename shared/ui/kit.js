@@ -293,9 +293,16 @@
       search.oninput = () => { page = 0; apply(); };
       tools.append(search);
     }
-    if (opts.density !== false) tools.append(densityControl());
+    // R06 — the density control is OPT-IN (`density: true`).
+    //
+    // It was default-on, which read fine on a single-table screen and badly on
+    // the customer page (I25), where three tables meant three identical
+    // controls all setting the same global attribute. It belongs on the long
+    // list screens it was built for — inventory, audit, the invoice and payment
+    // lists — not on every sub-table of a detail page.
+    if (opts.density === true) tools.append(densityControl());
     tools.append(count);
-    if (searchable || total != null || opts.density !== false) host.append(tools);
+    if (searchable || total != null || opts.density === true) host.append(tools);
 
     const scroll = el("div", { className: "k-table-scroll" });
     const table = el("table");
