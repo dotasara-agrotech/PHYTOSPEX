@@ -45,14 +45,109 @@ async function register(router) {
     json(res, 200, { customers: rows.map(publicCustomer), count: rows.length });
   });
 
+  /**
+   * I25 — everything about one customer, in one call.
+   *
+   * Answering "how are we doing with this customer" used to mean five separate
+   * lookups: the customer, their invoices, their payments, the units they own
+   * and whether those are still in warranty. This assembles them once.
+   *
+   * WHAT IS GATED, AND WHY. `customer:read` is held by the `sales` role, which
+   * this portal deliberately excludes from `payment:read` — a rep may quote and
+   * create customers but not see or record collections (lib/rbac.js). So the
+   * money view is attached only for a caller who actually holds payment:read,
+   * and the response SAYS what was withheld rather than quietly returning a
+   * customer with no balance. The same rule applies to serials.
+   *
+   * Adding the sections here rather than letting the client stitch them
+   * together is what makes that gate enforceable: a client-side join would have
+   * needed the raw payment list, which is exactly what the sales role must not
+   * have.
+   */
   router.get("/api/v1/customers/:id", requireAuth, rbac.require("customer:read"), async (req, res) => {
     const c = await get("SELECT * FROM customer WHERE id = ?", req.params.id);
     if (!c) return fail(res, 404, "not_found", "No such customer.");
+
     const invoices = await all(
       "SELECT id, number, date, total_paise, status FROM invoice WHERE customer_id = ? ORDER BY date DESC",
       c.id,
     );
-    json(res, 200, { customer: publicCustomer(c), invoices });
+
+    const withheld = [];
+    const body = { customer: publicCustomer(c), invoices };
+
+    // --- money (payment:read) ---
+    if (rbac.can(req.actor, "payment:read")) {
+      const payments = await all(
+        `SELECT p.* FROM payment p JOIN invoice i ON i.id = p.invoice_id
+          WHERE i.customer_id = ? ORDER BY p.date DESC, p.created_at DESC`, c.id);
+
+      const paidBy = {};
+      for (const p of payments) paidBy[p.invoice_id] = (paidBy[p.invoice_id] || 0) + p.amount_paise;
+
+      const today = new Date();
+      const terms = c.credit_terms_days || 0;
+      let invoiced = 0, collected = 0, outstanding = 0, overdue = 0;
+
+      body.invoices = invoices.map((i) => {
+        const paid = paidBy[i.id] || 0;
+        const balance = i.status === "void" ? 0 : i.total_paise - paid;
+        // Void invoices are excluded from every total: the document survives as
+        // a record, but it is not money anybody owes.
+        if (i.status !== "void") { invoiced += i.total_paise; collected += paid; outstanding += balance; }
+        const dueDays = Math.floor((today - new Date(i.date)) / 86_400_000) - terms;
+        if (i.status !== "void" && balance > 0 && dueDays > 0) overdue += balance;
+        return {
+          ...i,
+          paidPaise: paid,
+          balancePaise: balance,
+          daysOverdue: balance > 0 ? Math.max(0, dueDays) : 0,
+        };
+      });
+
+      body.payments = payments;
+      body.money = {
+        invoicedPaise: invoiced,
+        collectedPaise: collected,
+        outstandingPaise: outstanding,
+        overduePaise: overdue,
+        creditTermsDays: terms,
+        openInvoices: body.invoices.filter((i) => i.balancePaise > 0).length,
+      };
+    } else {
+      withheld.push({
+        section: "money",
+        need: "payment:read",
+        why: "Your role can see this customer and their invoices but not what has been collected — "
+          + "issuing and collecting are separate duties in this portal.",
+      });
+    }
+
+    // --- units owned (serial:read) ---
+    if (rbac.can(req.actor, "serial:read")) {
+      const units = await all(
+        `SELECT s.serial_no, s.status, s.warranty_start, s.warranty_end, s.invoice_id,
+                p.name AS product_name, i.number AS invoice_number
+           FROM serial_unit s
+           LEFT JOIN product p ON p.id = s.product_id
+           LEFT JOIN invoice i ON i.id = s.invoice_id
+          WHERE s.customer_id = ? ORDER BY s.serial_no`, c.id);
+      const today = new Date().toISOString().slice(0, 10);
+      body.units = units.map((u) => ({
+        ...u,
+        inWarranty: !!(u.warranty_start && u.warranty_end && today >= u.warranty_start && today <= u.warranty_end),
+      }));
+      body.warranty = {
+        total: body.units.length,
+        inWarranty: body.units.filter((u) => u.inWarranty).length,
+        expired: body.units.filter((u) => u.warranty_end && !u.inWarranty).length,
+      };
+    } else {
+      withheld.push({ section: "units", need: "serial:read", why: "Your role cannot read serial inventory." });
+    }
+
+    if (withheld.length) body.withheld = withheld;
+    json(res, 200, body);
   });
 
   router.post("/api/v1/customers", requireAuth, rbac.require("customer:write"), async (req, res) => {

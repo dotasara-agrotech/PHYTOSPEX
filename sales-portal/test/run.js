@@ -791,6 +791,77 @@ function makeStaff(email, role, password = "staff-password-1234") {
   // pressing an irreversible button. That is only worth anything if the preview
   // and the issue path cannot disagree, which is why they share resolveDraft —
   // and why the first assertion here is that the two produce the same number.
+  // ───────────────────────────────────── customer 360 (I25)
+  //
+  // The interesting property is not that the page assembles — it is that the
+  // money view is WITHHELD from a role this portal deliberately keeps out of
+  // collections, and says so rather than returning a customer with a blank
+  // balance that reads as "nothing owed".
+  section("Customer 360 (I25)");
+
+  await check("a manager sees invoices, money and units in one call", async () => {
+    const r = await call("GET", `/api/v1/customers/${sameState.id}`, { token: mgr });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.customer && r.body.customer.legal_name);
+    assert.ok(Array.isArray(r.body.invoices) && r.body.invoices.length, "must return the customer's invoices");
+    assert.ok(r.body.money, "money must be attached for a payment:read role");
+    assert.ok(r.body.units, "units must be attached for a serial:read role");
+    assert.ok(!r.body.withheld, "nothing should be withheld from a manager");
+  });
+
+  await check("the balance reconciles: invoiced - collected = outstanding", async () => {
+    const r = await call("GET", `/api/v1/customers/${sameState.id}`, { token: mgr });
+    const m = r.body.money;
+    assert.strictEqual(m.invoicedPaise - m.collectedPaise, m.outstandingPaise,
+      "the three totals must agree, or the page is telling a story the ledger does not");
+    const live = r.body.invoices.filter((i) => i.status !== "void");
+    assert.strictEqual(live.reduce((s, i) => s + i.total_paise, 0), m.invoicedPaise);
+    assert.strictEqual(live.reduce((s, i) => s + i.paidPaise, 0), m.collectedPaise);
+    assert.strictEqual(live.reduce((s, i) => s + i.balancePaise, 0), m.outstandingPaise);
+  });
+
+  await check("a VOID invoice is money nobody owes", async () => {
+    const doomed = await call("POST", "/api/v1/invoices", {
+      token: owner, body: { customerId: sameState.id, lines: [{ productId: product.id, qty: 1 }] },
+    });
+    const before = (await call("GET", `/api/v1/customers/${sameState.id}`, { token: mgr })).body.money;
+    const v = await call("POST", `/api/v1/invoices/${doomed.body.invoice.id}/void`, { token: owner, body: { reason: "test" } });
+    assert.strictEqual(v.status, 200, JSON.stringify(v.body));
+    const after = (await call("GET", `/api/v1/customers/${sameState.id}`, { token: mgr })).body.money;
+    assert.strictEqual(after.outstandingPaise, before.outstandingPaise - doomed.body.invoice.total_paise,
+      "voiding must remove the invoice from what is owed");
+    const row = (await call("GET", `/api/v1/customers/${sameState.id}`, { token: mgr }))
+      .body.invoices.find((i) => i.id === doomed.body.invoice.id);
+    assert.strictEqual(row.balancePaise, 0, "a void invoice carries no balance");
+  });
+
+  await check("* the sales role gets the customer but NOT the money, and is told why", async () => {
+    const r = await call("GET", `/api/v1/customers/${sameState.id}`, { token: sales });
+    assert.strictEqual(r.status, 200, "sales holds customer:read, so the page itself is allowed");
+    assert.ok(r.body.customer && r.body.invoices, "they still get the customer and the invoice list");
+    assert.strictEqual(r.body.money, undefined, "but no money view");
+    assert.strictEqual(r.body.payments, undefined, "and no payment rows");
+    const money = (r.body.withheld || []).find((w) => w.section === "money");
+    assert.ok(money, "the omission must be declared, not silent");
+    assert.strictEqual(money.need, "payment:read");
+    assert.ok(/separate duties/i.test(money.why), "and explained");
+    assert.ok(r.body.invoices.every((i) => i.paidPaise === undefined && i.balancePaise === undefined),
+      "per-invoice paid/balance must not leak to a role without payment:read");
+  });
+
+  await check("units owned and warranty status are reported", async () => {
+    const r = await call("GET", `/api/v1/customers/${sameState.id}`, { token: mgr });
+    assert.ok(r.body.warranty, "a warranty summary must be present");
+    assert.strictEqual(r.body.warranty.total, r.body.units.length);
+    assert.ok(r.body.units.some((u) => u.serial_no === "PHY-0001" && u.inWarranty),
+      "a unit sold to this customer must show as owned and in warranty");
+  });
+
+  await check("an unknown customer is a 404", async () => {
+    const r = await call("GET", "/api/v1/customers/no-such-customer", { token: mgr });
+    assert.strictEqual(r.status, 404);
+  });
+
   section("Invoice preview (I24)");
 
   await check("the preview computes exactly what issuing would charge", async () => {

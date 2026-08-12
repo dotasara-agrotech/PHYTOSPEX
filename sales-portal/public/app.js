@@ -176,9 +176,11 @@ function buildTabs() {
   ROUTE.start();
 }
 
-async function onRoute({ view }) {
+async function onRoute({ view, id }) {
   if (!VISIBLE_TABS.length) return;
   const tab = VISIBLE_TABS.find((t) => t.id === view) || VISIBLE_TABS[0];
+  // I25 — `#/customers/<id>` opens one customer; `#/customers` is the list.
+  customerView.id = tab.id === "customers" ? id : null;
   // Normalise an unknown or absent view in the URL rather than ignoring it, so
   // the address bar always describes what is actually on screen.
   if (tab.id !== view) return ROUTE.go(tab.id, { replace: true });
@@ -525,12 +527,28 @@ async function renderPayments() {
 }
 
 // ───────────────────────── customers
+// I25 — the Customers tab is a list AND one customer's page. Which one is
+// showing lives in the URL (R09); this caches the router's decision.
+let customerView = { id: null };
+const openCustomer = (id) => ROUTE.go(`customers/${encodeURIComponent(id)}`);
+
+/** A text button that reads as a link, for a row that opens a detail view. */
+function linkButton(label, onClick) {
+  const b = el("button", { type: "button", textContent: label });
+  b.style.cssText = "background:none;border:0;padding:0;font:inherit;color:var(--link);cursor:pointer;text-align:left;text-decoration:underline";
+  b.onclick = onClick;
+  return b;
+}
+
 async function renderCustomers() {
+  if (customerView.id) return renderCustomer(customerView.id);
   const { customers } = await api("GET", "/api/v1/customers");
   const p = $("panel"); p.innerHTML = "";
   p.append(el("h1", { textContent: "Customers" }));
   p.append(table(["Name", "Type", "GSTIN", "State", "Phone", "Documents"],
-    customers.map((c) => [c.legal_name, c.type,
+    customers.map((c) => [
+      { node: linkButton(c.legal_name, () => openCustomer(c.id)), text: c.legal_name },
+      c.type,
       { node: el("span", { className: "mono", textContent: c.gstin || "—" }) },
       `${c.state_code} ${c.stateName || ""}`, c.phone || "—",
       // Defaults to the current financial year to date; the endpoint takes
@@ -561,6 +579,169 @@ async function renderCustomers() {
     };
     card.append(grid, el("div", { className: "row" }, save), msg);
     p.append(card);
+  }
+}
+
+// ───────────────────────── I25 — one customer, one page
+//
+// The server assembles this (routes/customers.js) rather than the client
+// stitching it together, because the money view is gated on payment:read and a
+// client-side join would have needed the raw payment list — exactly what the
+// `sales` role must not have. Anything withheld arrives in `withheld` with the
+// permission it needs, and is rendered as a stated omission rather than a
+// blank.
+
+function kpiTile(label, value, tone) {
+  const box = el("div", { className: "card", style: "margin:0" });
+  box.append(el("div", { className: "kpi", textContent: value, style: tone ? `color:var(--${tone})` : "" },
+    el("small", { textContent: label })));
+  return box;
+}
+
+async function renderCustomer(id) {
+  const p = $("panel");
+  p.innerHTML = "";
+  p.append(el("div", { className: "card" }, UI.skeleton(5)));
+
+  let d;
+  try {
+    d = await api("GET", `/api/v1/customers/${encodeURIComponent(id)}`);
+  } catch (e) {
+    p.innerHTML = "";
+    const back = el("button", { className: "btn ghost small", type: "button", textContent: "← Back to customers" });
+    back.onclick = () => ROUTE.go("customers");
+    p.append(el("div", { className: "row" }, back), UI.notice(e.message, "bad"));
+    return;
+  }
+
+  const c = d.customer;
+  p.innerHTML = "";
+
+  const back = el("button", { className: "btn ghost small", type: "button", textContent: "← Back to customers" });
+  back.onclick = () => ROUTE.go("customers");
+  p.append(el("div", { className: "row", style: "margin-bottom:.75rem" }, back));
+
+  p.append(el("div", { className: "spread" }, [
+    el("div", {}, [
+      el("h1", { textContent: c.legal_name, style: "margin-bottom:.2rem" }),
+      el("div", { className: "muted small", textContent:
+        [c.type, c.gstin || "unregistered", `${c.state_code} ${c.stateName || ""}`.trim()].filter(Boolean).join(" · ") }),
+    ]),
+    el("div", { className: "row" }, [
+      can("report:read") ? pdfLink("Statement", `/api/v1/customers/${c.id}/statement.pdf`) : null,
+    ].filter(Boolean)),
+  ]));
+
+  // --- money -------------------------------------------------------------
+  if (d.money) {
+    const m = d.money;
+    const tiles = el("div", { className: "grid three", style: "margin-bottom:1rem" });
+    tiles.append(kpiTile("Invoiced", inr(m.invoicedPaise)));
+    tiles.append(kpiTile("Collected", inr(m.collectedPaise)));
+    tiles.append(kpiTile(
+      m.overduePaise > 0 ? `Outstanding · ${inr(m.overduePaise)} overdue` : "Outstanding",
+      inr(m.outstandingPaise),
+      m.overduePaise > 0 ? "status-bad-ink" : null,
+    ));
+    p.append(tiles);
+    p.append(el("p", { className: "muted small", textContent:
+      `${m.openInvoices} open invoice(s) · credit terms ${m.creditTermsDays} day(s)` }));
+  }
+
+  // --- contact ------------------------------------------------------------
+  const contactCard = el("div", { className: "card" });
+  contactCard.append(el("h2", { textContent: "Contact" }));
+  contactCard.append(table(
+    ["Field", "Value"],
+    [
+      ["GSTIN", c.gstin || "Unregistered"],
+      ["PAN", c.pan || "—"],
+      ["State", `${c.state_code} ${c.stateName || ""}`.trim()],
+      ["Phone", c.phone || "—"],
+      ["Email", c.email || "—"],
+      ["Billing address", c.bill_address || "—"],
+      ["Shipping address", c.ship_address || "—"],
+    ].map(([k, v]) => [k, v]),
+    { searchable: false, pageSize: 0 },
+  ));
+  p.append(contactCard);
+
+  // --- invoices -----------------------------------------------------------
+  const invCard = el("div", { className: "card" });
+  invCard.append(el("h2", { textContent: "Invoices" }));
+  const invHeaders = d.money
+    ? ["Number", "Date", { label: "Total", num: true }, { label: "Paid", num: true }, { label: "Balance", num: true }, "Status", "Documents"]
+    : ["Number", "Date", { label: "Total", num: true }, "Status", "Documents"];
+  invCard.append(table(invHeaders, d.invoices.map((i) => {
+    const base = [
+      { node: el("span", { className: "mono", textContent: i.number }), text: i.number },
+      i.date,
+      num(inr(i.total_paise)),
+    ];
+    const money = d.money ? [
+      num(inr(i.paidPaise)),
+      { num: true, node: el("span", {
+        textContent: inr(i.balancePaise),
+        style: i.balancePaise > 0 && i.daysOverdue > 0 ? "color:var(--status-bad-ink)" : "",
+      }), value: i.balancePaise },
+    ] : [];
+    return [
+      ...base, ...money,
+      { node: el("span", { className: `tag ${i.status === "paid" ? "good" : i.status === "void" ? "bad" : "warn"}`, textContent: i.status }) },
+      { node: invoiceDocs(i) },
+    ];
+  }), { pageSize: 10, empty: { title: "No invoices yet", message: "Nothing has been billed to this customer." } }));
+  p.append(invCard);
+
+  // --- payments -----------------------------------------------------------
+  if (d.payments) {
+    const payCard = el("div", { className: "card" });
+    payCard.append(el("h2", { textContent: "Payments received" }));
+    payCard.append(table(
+      ["Receipt no.", "Date", { label: "Amount", num: true }, "Mode", "Reference", ""],
+      d.payments.map((pay) => [
+        { node: el("span", { className: "mono", textContent: pay.receipt_no || "—" }), text: pay.receipt_no || "" },
+        pay.date,
+        num(inr(pay.amount_paise)),
+        { node: el("span", { className: "tag", textContent: String(pay.mode || "").toUpperCase() }) },
+        pay.ref_no || "—",
+        { node: pdfLink("Receipt", `/api/v1/payments/${pay.id}/receipt.pdf`) },
+      ]),
+      { pageSize: 10, empty: { title: "Nothing collected yet", message: "No payment has been recorded against this customer." } },
+    ));
+    p.append(payCard);
+  }
+
+  // --- units owned --------------------------------------------------------
+  if (d.units) {
+    const w = d.warranty;
+    const unitCard = el("div", { className: "card" });
+    unitCard.append(el("div", { className: "spread" }, [
+      el("h2", { textContent: "Units owned" }),
+      el("span", { className: "muted small", textContent: `${w.total} unit(s) · ${w.inWarranty} in warranty · ${w.expired} expired` }),
+    ]));
+    unitCard.append(table(
+      ["Serial", "Product", "Status", "Invoice", "Warranty ends", "Cover", ""],
+      d.units.map((u) => [
+        { node: el("span", { className: "mono", textContent: u.serial_no }), text: u.serial_no },
+        u.product_name || "—",
+        { node: el("span", { className: `tag ${u.status === "delivered" ? "good" : ""}`, textContent: String(u.status || "").replace("_", " ") }) },
+        u.invoice_number || "—",
+        u.warranty_end || "—",
+        { node: el("span", {
+          className: `tag ${u.inWarranty ? "good" : "bad"}`,
+          textContent: u.warranty_start ? (u.inWarranty ? "in warranty" : "expired") : "not started",
+        }), value: u.inWarranty ? 1 : 0 },
+        { node: pdfLink("Certificate", `/api/v1/warranty/${encodeURIComponent(u.serial_no)}/pdf`) },
+      ]),
+      { pageSize: 10, empty: { title: "No units on record", message: "Nothing serial-tracked has been sold to this customer." } },
+    ));
+    p.append(unitCard);
+  }
+
+  // --- what this role cannot see, and why ---------------------------------
+  for (const wh of d.withheld || []) {
+    p.append(UI.notice(`${wh.why} (needs ${wh.need})`, ""));
   }
 }
 
@@ -628,6 +809,7 @@ async function renderSerials() {
     ]), {
       pageSize: 50,
       searchable: true,
+      density: true,
       empty: {
         title: "No units in inventory",
         message: "Serials arrive from the end-of-line test import, or can be added from the production line (I06).",
@@ -646,7 +828,8 @@ async function renderAudit() {
       { node: el("span", { className: "small", textContent: new Date(e.at).toLocaleString() }) },
       { node: el("span", { className: "small", textContent: e.actor_email || "—" }) },
       { node: el("span", { className: "mono", textContent: e.action }) },
-      { node: el("span", { className: "small muted", textContent: e.meta_json || "" }) }])));
+      { node: el("span", { className: "small muted", textContent: e.meta_json || "" }) }]),
+    { density: true, pageSize: 25 }));
 }
 
 if (TOKEN) start().catch(() => signOut());
