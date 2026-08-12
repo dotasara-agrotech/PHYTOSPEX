@@ -68,7 +68,7 @@ phases further down.
 | **R03** ★ | Retire `alert` / `prompt` / `confirm` | An accessible modal (focus trap, `Esc`, `aria-modal`, labelled) and a toast queue. Destructive actions get a typed confirmation, not an OK button | R02 | S | ✅ |
 | **R04** ★ | Data table primitive | Server-side `?limit=&cursor=` pagination contract, plus sticky headers, column sort, text filter, and an explicit **"showing 200 of 247"**. Kills finding #2 outright | R02 | M | ✅ |
 | **R05** ★ | Accessibility baseline (WCAG 2.2 AA) | Roving tabindex on tab strips, focus moved to the panel on change, visible focus rings, every input labelled, `aria-live` on async results, contrast audit with ratios recorded in the token file. Gated by `pa11y`/`axe` in CI | R02 | M | ✅ |
-| **R06** | Responsive layout + density | A card-stack breakpoint for every data table; a comfortable/compact toggle for inventory and audit screens | R02 | M | ⬜ |
+| **R06** | Responsive layout + density | A card-stack breakpoint for every data table; a comfortable/compact toggle for inventory and audit screens | R02 | M | ✅ |
 | **R07** | Dark mode & reduced motion | `prefers-color-scheme` and `prefers-reduced-motion` honoured. The tokens are already structured for it | R01 | S | ✅ |
 | **R08** | Loading, empty and error states | Skeletons instead of "Loading…", per-card error surfaces with retry, and form state preserved across a failed submit. Kills finding #6 | R02 | M | ✅ |
 | **R09** | Deep links & history | Hash routing (`#/invoices/INV-2026-27-0001`), restored scroll position, working back button. Kills finding #4 | R02 | M | ✅ |

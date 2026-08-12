@@ -477,10 +477,13 @@ async function renderScans() {
   const cropChips = ['<span class="chip ' + (scanFilter ? "" : "on") + '" data-crop="">All crops</span>']
     .concat(crops.map((c) => `<span class="chip ${scanFilter === c ? "on" : ""}" data-crop="${esc(c)}">${esc(c)}</span>`)).join("");
 
+  // R06 — data-label on every cell so the shared card-stack CSS can label the
+  // stacked rows below 40rem. This table is built from innerHTML rather than
+  // UI.dataTable, so it opts in by hand; the styling is the same.
   const rows = scanRows.map((s) => `<tr class="click" data-id="${s.id}">
-    <td>${fmtDate(s.capturedAt)}</td><td>${esc(s.crop) || "—"}</td><td>${esc(s.plot) || "—"}</td><td>${esc(s.deviceSerial) || "—"}</td>
-    <td>${esc(s.headline)}</td><td>${dot(s.score)}</td><td>${reviewPill(s.review)}</td>
-    <td class="rev-actions">
+    <td data-label="Date">${fmtDate(s.capturedAt)}</td><td data-label="Crop">${esc(s.crop) || "—"}</td><td data-label="Plot">${esc(s.plot) || "—"}</td><td data-label="Device">${esc(s.deviceSerial) || "—"}</td>
+    <td data-label="Summary">${esc(s.headline)}</td><td data-label="Score">${dot(s.score)}</td><td data-label="Review">${reviewPill(s.review)}</td>
+    <td class="rev-actions" data-label="Actions">
       <button class="btn ghost small" data-act="accepted" data-id="${s.id}" title="Accept (a)">✓</button>
       <button class="btn ghost small" data-act="flagged" data-id="${s.id}" title="Flag (f)">⚑</button>
       <button class="btn ghost small" data-act="excluded" data-id="${s.id}" title="Exclude from fleet learning (x)">⊘</button>
@@ -494,7 +497,7 @@ async function renderScans() {
     <div class="filters">${stateChips}</div>
     <div class="filters">${cropChips}</div>
     <div class="card wide">
-      <div class="tablewrap"><table>
+      <div class="tablewrap k-table k-stack"><table>
         <thead><tr><th>Date</th><th>Crop</th><th>Plot</th><th>Device</th><th>Summary</th><th>Score</th><th>Review</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table></div>
       ${scanRows.length ? "" : `<p class="empty">${empty}</p>`}

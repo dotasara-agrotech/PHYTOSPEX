@@ -75,7 +75,18 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .kpi { font-size: 1.5rem; font-weight: 200; letter-spacing: .01em; }
 .kpi small { display: block; font-size: .7rem; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); font-weight: 400; }
-.linewrap { display: grid; grid-template-columns: 2fr .6fr .8fr 1.2fr auto; gap: .4rem; align-items: end; margin-bottom: .5rem; }
+/* R06 — the invoice line editor.
+   Five columns is right on a laptop and unusable on a phone: at 375px each
+   field gets about 60px, which is not enough to read a product name or type a
+   price. Below the same 44rem breakpoint the rest of this file already uses,
+   the line stacks and each field gets the full width.
+   The remove button stays on its own row rather than squeezing a sixth column
+   in beside the fields. */
+.linewrap { display: grid; gap: .4rem; align-items: end; margin-bottom: .5rem;
+  padding-bottom: .6rem; border-bottom: 1px solid var(--hairline); }
+@media (min-width: 44rem) {
+  .linewrap { grid-template-columns: 2fr .6fr .8fr 1.2fr auto; padding-bottom: 0; border-bottom: 0; }
+}
 
 /* --- authenticator enrolment (B02) ---------------------------------------
    The QR sits on white, never on the beige page background: quiet-zone
