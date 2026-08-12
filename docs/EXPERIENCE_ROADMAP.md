@@ -147,7 +147,7 @@ The only property a customer sees before they buy. It already carries real CI ga
 
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
-| **K17** ★ | Product page depth | Full spec tables, side-by-side comparison, and a downloadable spec-sheet PDF generated from the same catalogue record the page renders from — reusing `shared/pdf`, so the sheet cannot drift from the page | K04 | M | ⬜ |
+| **K17** ★ | Product page depth | Full spec tables, side-by-side comparison, and a downloadable spec-sheet PDF generated from the same catalogue record the page renders from — reusing `shared/pdf`, so the sheet cannot drift from the page | K04 | M | ✅ |
 | **K18** | Scroll-driven "how it works" | The spectrum explainer as a CSS-only scroll narrative. **Must not break the 0-JS budget** — if it cannot be done without script, the budget wins and the design changes | K02, R07 | M | ⬜ |
 | **K19** | Regional locales | Punjabi, Marathi, Telugu on the existing EN/HI scaffolding, with hreflang and locale-aware number and date formatting | K03 | M | ⬜ |
 | **K20** | Public warranty & serial lookup | A farmer or dealer checks cover by serial number, with no login — reading the same source as the sales portal's warranty certificate | I12 | S | ⬜ |
