@@ -67,6 +67,14 @@ jobs:
               - '.github/workflows/ci.yml'
             website:
               - 'website/**'
+              # shared/ui/** because the website @imports shared/ui/tokens.css
+              # (R01). Without it, a shared-palette edit changes how the public
+              # site looks while its build, a11y and payload gates are SKIPPED —
+              # and a skipped job reads as green. The neutral-theme PR hit exactly
+              # that: 21 pages re-themed, `website` skipped, nothing measured.
+              # Same reasoning that already puts shared/** in all three service
+              # filters.
+              - 'shared/ui/**'
               - '.github/workflows/ci.yml'
             # R13 — the visual regression harness renders the shared kit on top of
             # each portal's own stylesheet, so it is those four files plus the

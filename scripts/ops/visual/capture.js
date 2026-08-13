@@ -143,6 +143,8 @@ function launch(profileDir) {
   return chrome;
 }
 
+let captureSeq = 0;
+
 async function capture(cdp, fixtureUrl, portal, viewport, theme) {
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: viewport.width,
@@ -167,14 +169,28 @@ async function capture(cdp, fixtureUrl, portal, viewport, theme) {
     ],
   });
 
-  await cdp.send("Page.navigate", { url: `${fixtureUrl}?portal=${portal}` });
+  // A nonce per capture. All 18 run through one reused page, so without it a
+  // read that lands before the new document has replaced the old one returns the
+  // PREVIOUS capture's fingerprint — data-vr-ready is still "1" from that page.
+  // The nonce makes every navigation a distinct URL and, more importantly, lets
+  // the assertion below prove the fingerprint belongs to this navigation.
+  const nonce = `${++captureSeq}`;
+  await cdp.send("Page.navigate", { url: `${fixtureUrl}?portal=${portal}&n=${nonce}` });
 
   // The fixture sets data-vr-ready when it has measured itself. Polling that is
   // what makes this deterministic rather than a race against a fixed sleep.
   let state = null;
   for (let i = 0; i < 200; i++) {
-    state = await cdp.eval("document.documentElement.getAttribute('data-vr-ready')").catch(() => null);
-    if (state) break;
+    // Both values in one round trip: a ready flag paired with the wrong nonce is
+    // the previous document still being live, not this one being finished.
+    const probe = await cdp.eval(
+      "JSON.stringify([document.documentElement.getAttribute('data-vr-ready'),"
+      + " new URLSearchParams(location.search).get('n')])",
+    ).catch(() => null);
+    if (probe) {
+      const [ready, seen] = JSON.parse(probe);
+      if (ready && seen === nonce) { state = ready; break; }
+    }
     await sleep(50);
   }
   if (state !== "1") {
@@ -188,6 +204,11 @@ async function capture(cdp, fixtureUrl, portal, viewport, theme) {
   // measurement into a file called "dark" would make the gate worse than absent.
   if (fingerprint.dark !== (theme === "dark")) {
     throw new Error(`theme emulation did not apply: asked ${theme}, page reports dark=${fingerprint.dark}`);
+  }
+  if (fingerprint.nonce !== nonce) {
+    throw new Error(
+      `stale fingerprint: expected nonce ${nonce}, got ${fingerprint.nonce || "(none)"}`,
+    );
   }
   if (fingerprint.reducedMotion !== true) {
     throw new Error("reduced-motion emulation did not apply; screenshots would not be reproducible");

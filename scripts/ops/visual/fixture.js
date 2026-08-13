@@ -212,6 +212,9 @@
     const doc = document.documentElement;
     return {
       portal,
+      // Echoed back so the harness can prove this fingerprint belongs to the
+      // navigation it just made. See the note on staleness in loadPortalSheet.
+      nonce: params.get("n") || "",
       viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio },
       dark: matchMedia("(prefers-color-scheme: dark)").matches,
       reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -223,6 +226,19 @@
         overflowing: doc.scrollWidth > doc.clientWidth,
       },
       surface: getComputedStyle(document.body).backgroundColor,
+      // Body typography as a document-level fact, because the per-element `font`
+      // below cannot be trusted to carry it. Under the pinned Chromium 124 a plain
+      // <div> reports font-weight 400 while its <section> parent reports the
+      // inherited 300, with no rule anywhere setting 400 — confirmed by walking the
+      // ancestor chain and by matching every rule in every sheet, media blocks
+      // included, and it survives a forced style+layout flush. The portals
+      // themselves compute 300 correctly in a real browser, so this is how the
+      // fixture reports it, not what the product does. Recording body here means a
+      // genuine weight regression still fails the gate.
+      bodyFont: (() => {
+        const cs = getComputedStyle(document.body);
+        return `${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight} ${cs.fontFamily.split(",")[0]}`;
+      })(),
       nodes,
     };
   }
@@ -243,16 +259,63 @@
     });
   }
 
-  loadPortalSheet().then(() => {
-    build();
-    // Two frames: one for the appended DOM to lay out, one for fonts and the
-    // kit's own density attribute to settle before anything is measured.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+  /**
+   * Wait until the injected sheet has actually TAKEN EFFECT, not merely loaded.
+   *
+   * `link.onload` was not enough, and the baseline it produced was wrong in a way
+   * that looked plausible: every portal recorded `body` at font-weight 400 when
+   * all three stylesheets set 300. Literal declarations from the sheet (line-height
+   * 1.6 -> 25.6px) had applied while `font-weight: var(--weight-body)` had not, so
+   * the numbers looked styled and were not. A fresh page in the same pinned image
+   * computes 300 every time; only the harness, which drives 18 captures through one
+   * reused page, saw 400 — and CI disagreed with the committed baseline on exactly
+   * one capture, which is what exposed it.
+   *
+   * So readiness is now defined as the observable the fixture actually depends on:
+   * body's computed weight equals the token the portal stylesheets set it from.
+   * If that never happens, this fails loudly rather than recording 400 forever.
+   */
+  function sheetApplied() {
+    const want = getComputedStyle(document.documentElement)
+      .getPropertyValue("--weight-body").trim();
+    return new Promise((resolve, reject) => {
+      let tries = 0;
+      const check = () => {
+        const got = getComputedStyle(document.body).fontWeight;
+        if (want && got === want) return resolve();
+        if (++tries > 120) {
+          return reject(new Error(
+            `portal stylesheet never took effect: body font-weight ${got}, --weight-body ${want || "(unset)"}`,
+          ));
+        }
+        requestAnimationFrame(check);
+      };
+      check();
+    });
+  }
+
+  loadPortalSheet()
+    .then(sheetApplied)
+    .then(() => {
+      build();
+      // Two frames: one for the appended DOM to lay out, one for fonts and the
+      // kit's own density attribute to settle before anything is measured.
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })
+    .then(() => {
+      // Force a synchronous style and layout flush before reading anything.
+      // Without it Chromium hands back computed values from a partially recalced
+      // tree: `.card` reported font-weight 400 under a parent that reported 300,
+      // with no rule anywhere setting 400 — verified by walking the ancestor chain
+      // and by matching every stylesheet rule against the element. Reading
+      // offsetHeight forces the recalc that makes the tree self-consistent.
+      void document.documentElement.offsetHeight;
       document.getElementById("vr-fingerprint").textContent = JSON.stringify(fingerprint());
       document.documentElement.setAttribute("data-vr-ready", "1");
-    }));
-  }).catch((e) => {
-    document.getElementById("vr-fingerprint").textContent = JSON.stringify({ error: e.message });
-    document.documentElement.setAttribute("data-vr-ready", "error");
-  });
+    })
+    .catch((e) => {
+      document.getElementById("vr-fingerprint").textContent = JSON.stringify({ error: e.message });
+      document.documentElement.setAttribute("data-vr-ready", "error");
+    });
 })();
