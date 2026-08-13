@@ -148,6 +148,10 @@ async function start() {
 // ──────────────────────────────── tabs ────────────────────────────────
 const TABS = [
   { id: "people", label: "People", show: () => true, render: renderPeople },
+  // J19 — its own route so it deep-links and prints on its own (R09, R11). The
+  // endpoint is structure-only and deliberately readable by any signed-in
+  // employee, so the tab follows the same permission rather than an admin one.
+  { id: "orgchart", label: "Org chart", show: () => can("employee:read.self"), render: renderOrgChart },
   { id: "leave", label: "Leave", show: () => can("leave:read.self"), render: renderLeave },
   { id: "attendance", label: "Attendance", show: () => can("attendance:read.self"), render: renderAttendance },
   { id: "assets", label: "Assets", show: () => can("asset:read.self"), render: renderAssets },
@@ -1009,6 +1013,164 @@ async function renderLetters() {
   })));
   b.append(ul);
   p.append(b);
+}
+
+// ─────────────────────────────── org chart ────────────────────────────
+//
+// J19 — GET /api/v1/employees/org-chart has existed since J02 and nothing has
+// ever drawn it. It returns a flat node list plus `roots` (the ids with no
+// manager), and the obvious implementation — walk from `roots` — loses people.
+//
+// Measured against this service: seed nine employees, then offboard one middle
+// manager through the portal's own /lifecycle/offboard flow. The endpoint filters
+// `status === "exited"`, and offboarding does NOT reassign that manager's reports,
+// so afterwards 8 nodes came back with 1 root and only 6 reachable. Two employees
+// held a managerId pointing at a record no longer in the list. A chart drawn from
+// `roots` would have shown 6 of 8 people and said nothing about the other two.
+//
+// So the tree is built from every node, not from `roots`: anyone whose manager is
+// missing becomes a root of their own subtree and is reported separately, by name.
+// An org chart that quietly omits staff is worse than no org chart, because it
+// looks complete.
+function buildForest(nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const children = new Map();
+  const roots = [];
+  const orphans = [];
+
+  for (const n of nodes) {
+    const hasManager = n.managerId && byId.has(n.managerId);
+    if (!n.managerId) roots.push(n);
+    else if (!hasManager) orphans.push(n);
+    if (hasManager) {
+      if (!children.has(n.managerId)) children.set(n.managerId, []);
+      children.get(n.managerId).push(n);
+    }
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  roots.sort(byName);
+  orphans.sort(byName);
+  for (const list of children.values()) list.sort(byName);
+  return { byId, children, roots, orphans };
+}
+
+/** Count a subtree, cycle-safe. */
+function subtreeSize(id, children, seen = new Set()) {
+  if (seen.has(id)) return 0;
+  seen.add(id);
+  let n = 0;
+  for (const c of children.get(id) || []) n += 1 + subtreeSize(c.id, children, seen);
+  return n;
+}
+
+function orgNode(node, children, seen) {
+  const li = el("li", { className: "org-li" });
+
+  // A cycle is a data fault, not an impossibility: managerId is a free-form id
+  // and nothing in the service refuses A -> B -> A. Rendering it would recurse
+  // until the tab died, so it is stated and stopped.
+  if (seen.has(node.id)) {
+    li.append(el("div", { className: "org-node org-node-cycle" }, [
+      el("span", { className: "org-name", textContent: esc(node.name) }),
+      el("span", { className: "muted small", textContent: "already shown above — reporting line loops back" }),
+    ]));
+    return li;
+  }
+  seen.add(node.id);
+
+  const kids = children.get(node.id) || [];
+  const box = el("div", { className: "org-node" });
+
+  const head = el("div", { className: "org-head" });
+  if (kids.length) {
+    // A real button with aria-expanded, so the keyboard and a screen reader get
+    // the same control the mouse does (R05).
+    const toggle = el("button", { type: "button", className: "org-toggle", textContent: "−" });
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.setAttribute("aria-label", `Collapse the ${kids.length} report(s) under ${node.name}`);
+    head.append(toggle);
+    li.dataset.hasKids = "1";
+  } else {
+    head.append(el("span", { className: "org-toggle org-toggle-empty", "aria-hidden": "true" }));
+  }
+
+  head.append(linkButton(node.name, () => openEmployee(node.id)));
+  head.append(el("span", { className: "mono small muted", textContent: esc(node.empCode) }));
+  box.append(head);
+
+  const meta = [node.designation, node.department].filter(Boolean).map(esc).join(" · ");
+  if (meta) box.append(el("div", { className: "org-meta small muted", textContent: meta }));
+  if (kids.length) {
+    const total = subtreeSize(node.id, children, new Set());
+    box.append(el("span", { className: "tag org-count", textContent:
+      kids.length === total ? `${kids.length} report(s)` : `${kids.length} direct · ${total} in total` }));
+  }
+  li.append(box);
+
+  if (kids.length) {
+    const ul = el("ul", { className: "org-children" });
+    kids.forEach((c) => ul.append(orgNode(c, children, seen)));
+    li.append(ul);
+    const toggle = head.querySelector(".org-toggle");
+    toggle.onclick = () => {
+      const open = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", String(!open));
+      toggle.textContent = open ? "+" : "−";
+      ul.hidden = open;
+    };
+  }
+  return li;
+}
+
+async function renderOrgChart() {
+  const { nodes } = await api("GET", "/api/v1/employees/org-chart");
+  const p = $("panel"); p.innerHTML = "";
+  const { children, roots, orphans } = buildForest(nodes);
+
+  p.append(el("div", { className: "spread" }, [
+    el("h1", { textContent: "Org chart" }),
+    el("span", { className: "muted small", textContent: `${nodes.length} current employee(s)` }),
+  ]));
+
+  if (!nodes.length) {
+    p.append(UI.emptyState({
+      title: "Nobody to chart yet",
+      message: "The chart draws itself from who reports to whom. Add employees and set their manager.",
+    }));
+    return;
+  }
+
+  const seen = new Set();
+  const chart = el("div", { className: "card org-chart" });
+  if (roots.length) {
+    const ul = el("ul", { className: "org-root" });
+    roots.forEach((r) => ul.append(orgNode(r, children, seen)));
+    chart.append(ul);
+  }
+  p.append(chart);
+
+  // The measured case, surfaced rather than swallowed.
+  if (orphans.length) {
+    const box = el("div", { className: "card org-orphans" });
+    box.append(el("h2", { textContent: `Reporting line broken (${orphans.length})` }));
+    box.append(UI.notice(
+      "These employees report to someone who has exited, so they hang off no part of the chart above. "
+      + "Set a current manager on each record and they will appear in the tree.", "warn"));
+    const ul = el("ul", { className: "org-root" });
+    orphans.forEach((o) => ul.append(orgNode(o, children, seen)));
+    box.append(ul);
+    p.append(box);
+  }
+
+  // Anything still unseen would be a defect in this renderer rather than in the
+  // data, so it fails loudly here instead of going missing in a printout.
+  const missing = nodes.filter((n) => !seen.has(n.id));
+  if (missing.length) {
+    p.append(UI.notice(
+      `${missing.length} employee(s) could not be placed in the chart: `
+      + `${missing.map((m) => `${m.name} (${m.empCode})`).join(", ")}. This is a bug in the chart, not in the data.`,
+      "bad"));
+  }
 }
 
 // ──────────────────────────────── audit ───────────────────────────────
