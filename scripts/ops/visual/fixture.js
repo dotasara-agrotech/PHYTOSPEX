@@ -1,0 +1,258 @@
+// R13 — builds the visual fixture and measures itself.
+//
+// The self-measurement is the point. The alternative was to have the CDP driver
+// walk the DOM from outside, which means shipping a long selector list that
+// drifts from the page it selects against. Here the element and the key it is
+// recorded under are declared in the same place, so a component added to the
+// gallery is measured without touching the harness.
+//
+// Determinism rules for anything added here:
+//   • no Date, no Math.random, no toLocaleString
+//   • no network, no localStorage-dependent output
+//   • fixed row counts and fixed strings
+// A fingerprint that moves on its own trains everyone to ignore this gate.
+(function () {
+  "use strict";
+
+  const root = document.getElementById("vr-root");
+  const params = new URLSearchParams(location.search);
+  const portal = params.get("portal") || "portal";
+
+  // Portal stylesheets are named inconsistently — the grower portal's is
+  // styles.css and the other two are style.css. That is not worth a rename;
+  // it is worth not guessing.
+  const SHEETS = {
+    "portal": "../../../portal/public/styles.css",
+    "hr-portal": "../../../hr-portal/public/style.css",
+    "sales-portal": "../../../sales-portal/public/style.css",
+  };
+
+  /** Mark an element for measurement under a stable key. */
+  function vr(key, node) {
+    node.setAttribute("data-vr", key);
+    return node;
+  }
+
+  /**
+   * `block: true` lays the children out as blocks instead of in a flex row.
+   * It matters for anything sized in percentages: UI.skeleton's bars are 100%,
+   * 82%, 91%… of their container, and inside a shrink-to-fit flex item that
+   * container has no width, so the whole component collapses to a sliver. A
+   * baseline recorded that way pins a fixture artefact rather than the component.
+   */
+  function section(title, nodes, { block = false } = {}) {
+    const s = document.createElement("section");
+    s.className = "vr-section";
+    const h = document.createElement("h2");
+    h.textContent = title;
+    s.append(h);
+    const row = document.createElement("div");
+    row.className = block ? "vr-block" : "vr-row";
+    for (const n of [].concat(nodes)) row.append(n);
+    s.append(row);
+    return s;
+  }
+
+  const el = (tag, cls, txt) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (txt != null) n.textContent = txt;
+    return n;
+  };
+
+  function build() {
+    // --- surfaces -----------------------------------------------------------
+    const card = vr("card", el("div", "card"));
+    card.append(el("h3", null, "Card surface"));
+    card.append(el("p", null, "Body copy inside a card, long enough to wrap at the narrow viewport and expose a padding change."));
+    root.append(section("card", card, { block: true }));
+
+    const kpi = vr("kpi", el("div", "kpi"));
+    kpi.append(el("div", null, "Scans today"));
+    kpi.append(el("strong", null, "1,284"));
+    root.append(section("kpi", kpi));
+
+    // --- buttons ------------------------------------------------------------
+    root.append(section("buttons", [
+      vr("btn", el("button", "btn", "Primary")),
+      vr("btn.ghost", el("button", "btn ghost", "Ghost")),
+      vr("btn.small", el("button", "btn small", "Small")),
+    ]));
+
+    // --- form control -------------------------------------------------------
+    const label = vr("label", el("label", null, "Email"));
+    label.htmlFor = "vr-input";
+    const input = vr("input", el("input"));
+    input.id = "vr-input";
+    input.type = "email";
+    input.value = "staff@dotasaraagrotech.in";
+    const stack = el("div");
+    stack.style.cssText = "display:flex;flex-direction:column;gap:4px;min-width:240px";
+    stack.append(label, input);
+    root.append(section("field", stack));
+
+    // --- kit: notice / tag --------------------------------------------------
+    root.append(section("notice", [
+      vr("notice", UI.notice("A plain notice.")),
+      vr("notice.good", UI.notice("A good notice.", "good")),
+      vr("notice.bad", UI.notice("A bad notice.", "bad")),
+    ]));
+
+    root.append(section("tag", [
+      vr("tag", UI.tag("neutral")),
+      vr("tag.good", UI.tag("in stock", "good")),
+      vr("tag.warn", UI.tag("due", "warn")),
+      vr("tag.bad", UI.tag("overdue", "bad")),
+    ]));
+
+    // --- kit: empty state and skeleton -------------------------------------
+    root.append(section("emptyState", vr("empty", UI.emptyState({
+      title: "No scans yet",
+      message: "Scans appear here once a device uploads.",
+      action: el("button", "btn", "Add a device"),
+    })), { block: true }));
+
+    // Inside a card, because that is where the portals show one. On the bare
+    // page background the shimmer gradient (--cream-muted -> --beige-alt) is
+    // within about 1% lightness of --beige and effectively invisible; measuring
+    // it there would describe a situation the product does not have.
+    const skelCard = el("div", "card");
+    const skel = vr("skeleton", UI.skeleton(4));
+    skelCard.append(skel);
+    // The shimmer is declared on `.k-skeleton span`, not on the container, so a
+    // bar has to be measured directly. Measuring only the container was the first
+    // version of this and it recorded animationName: none whatever the CSS said —
+    // deleting the reduced-motion block passed the gate. A bar is the only place
+    // that contract, and the gradient itself, are visible.
+    const bar = skel.querySelector("span");
+    if (bar) bar.setAttribute("data-vr", "skeleton.bar1");
+    root.append(section("skeleton", skelCard, { block: true }));
+
+    // --- kit: density control ----------------------------------------------
+    root.append(section("densityControl", vr("density", UI.densityControl())));
+
+    // --- kit: data table ----------------------------------------------------
+    // `total` above the row count exercises the capped-count path (R04), which is
+    // the state that used to be a silent slice(0, 200).
+    const rows = [
+      ["PHX-0001", "Kangra FPO", "in stock", "14"],
+      ["PHX-0002", "Solan Growers", "allocated", "9"],
+      ["PHX-0003", "Mandi Collective", "dispatched", "31"],
+      ["PHX-0004", "Una Farms", "delivered", "7"],
+      ["PHX-0005", "Bilaspur Co-op", "warranty", "22"],
+    ];
+    // UI.table, not UI.dataTable — the wrapper is what all three portals call,
+    // and it is the thing that turns a string column into { label }. Calling
+    // dataTable directly with bare strings (the first version of this fixture)
+    // renders the mobile card-stack with no column labels but still reserves the
+    // 8.5rem label gutter, so a third of a 390px screen goes to blank space.
+    // The fixture has to exercise the path the portals take, not a path nothing
+    // uses.
+    const table = UI.table(
+      ["Serial", "Customer", "Status", "Scans"],
+      rows,
+      { pageSize: 5, searchable: false, total: 247, zebra: true },
+    );
+    root.append(section("dataTable", vr("table", table), { block: true }));
+
+    // The capped count is rendered inside the table; measure it by class so a
+    // change in its colour (it warns in --status-warn-ink) is caught.
+    const capped = table.querySelector(".k-count");
+    if (capped) capped.setAttribute("data-vr", "table.count");
+
+    // One header and two body cells, because the card-stack breakpoint changes
+    // all three: below 40rem the thead is removed from the flow and each td
+    // grows a ::before carrying its column name.
+    const th = table.querySelector("thead th");
+    if (th) th.setAttribute("data-vr", "table.th1");
+    const tds = table.querySelectorAll("tbody tr:first-child td");
+    if (tds[0]) tds[0].setAttribute("data-vr", "table.td1");
+    if (tds[2]) tds[2].setAttribute("data-vr", "table.td3");
+  }
+
+  /** Everything worth diffing about one element. */
+  function measure(node) {
+    const r = node.getBoundingClientRect();
+    const cs = getComputedStyle(node);
+    const round = (n) => Math.round(n * 100) / 100;
+    const before = getComputedStyle(node, "::before");
+    return {
+      box: [round(r.x), round(r.y), round(r.width), round(r.height)],
+      color: cs.color,
+      background: cs.backgroundColor,
+      // The skeleton's shimmer and any future tinted surface are background
+      // IMAGES, so backgroundColor reports `rgba(0, 0, 0, 0)` for them and a
+      // token change underneath would have been invisible to this fingerprint.
+      backgroundImage: cs.backgroundImage,
+      // The mobile card-stack puts the column name in a ::before. Losing those
+      // labels is a silent regression the box geometry cannot show, because the
+      // empty label still occupies its 8.5rem track.
+      beforeContent: before.content,
+      border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
+      borderLeftColor: cs.borderLeftColor,
+      radius: cs.borderTopLeftRadius,
+      font: `${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight}`,
+      display: cs.display,
+      // Pins the reduced-motion contract: with prefers-reduced-motion emulated
+      // (as the harness does), kit.css sets this to none. If that media block
+      // were removed, this would read k-shimmer and the gate would fire.
+      animation: cs.animationName,
+      // A zero-area or hidden element that used to be visible is the loudest
+      // possible layout regression, so it is recorded explicitly rather than
+      // inferred from the box.
+      visible: cs.visibility !== "hidden" && cs.display !== "none" && r.width > 0 && r.height > 0,
+    };
+  }
+
+  function fingerprint() {
+    const nodes = {};
+    for (const node of document.querySelectorAll("[data-vr]")) {
+      nodes[node.getAttribute("data-vr")] = measure(node);
+    }
+    const doc = document.documentElement;
+    return {
+      portal,
+      viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio },
+      dark: matchMedia("(prefers-color-scheme: dark)").matches,
+      reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      // Horizontal overflow is the defect R06 was sized against (245px of it on
+      // mobile). It is a document-level fact, so it is recorded once.
+      overflow: {
+        scrollWidth: doc.scrollWidth,
+        clientWidth: doc.clientWidth,
+        overflowing: doc.scrollWidth > doc.clientWidth,
+      },
+      surface: getComputedStyle(document.body).backgroundColor,
+      nodes,
+    };
+  }
+
+  // The portal stylesheet is injected rather than hard-coded so one fixture file
+  // serves all three. The load must be awaited: measuring before it applies
+  // would record the unstyled layout and bake that into the baseline.
+  function loadPortalSheet() {
+    return new Promise((resolve, reject) => {
+      const href = SHEETS[portal];
+      if (!href) return reject(new Error(`unknown portal: ${portal}`));
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.onload = resolve;
+      link.onerror = () => reject(new Error(`could not load ${href}`));
+      document.head.append(link);
+    });
+  }
+
+  loadPortalSheet().then(() => {
+    build();
+    // Two frames: one for the appended DOM to lay out, one for fonts and the
+    // kit's own density attribute to settle before anything is measured.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.getElementById("vr-fingerprint").textContent = JSON.stringify(fingerprint());
+      document.documentElement.setAttribute("data-vr-ready", "1");
+    }));
+  }).catch((e) => {
+    document.getElementById("vr-fingerprint").textContent = JSON.stringify({ error: e.message });
+    document.documentElement.setAttribute("data-vr-ready", "error");
+  });
+})();
