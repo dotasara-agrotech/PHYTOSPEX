@@ -61,6 +61,25 @@
   };
 
   function build() {
+    // --- app chrome ---------------------------------------------------------
+    // The header and tab strip every portal renders. They are here for one
+    // reason: R11's headline fix is that they do NOT print, and without them in
+    // the fixture that rule is guarded by nothing — the print capture would stay
+    // green with the chrome-hiding block deleted. They pick up each portal's own
+    // `header` and `nav.tabs` rules, so this is the real thing, not a mock.
+    const chrome = document.createElement("div");
+    const head = document.createElement("header");
+    head.innerHTML = '<div class="wrap"><div class="brand">Dotasara Agrotech</div>'
+      + '<div class="who muted">staff@dotasaraagrotech.in \u00b7 admin</div></div>';
+    vr("chrome.header", head);
+    const tabstrip = document.createElement("nav");
+    tabstrip.className = "tabs";
+    tabstrip.innerHTML = ["People", "Leave", "Audit"]
+      .map((l) => `<button type="button">${l}</button>`).join("");
+    vr("chrome.nav", tabstrip);
+    chrome.append(head, tabstrip);
+    root.append(chrome);
+
     // --- surfaces -----------------------------------------------------------
     const card = vr("card", el("div", "card"));
     card.append(el("h3", null, "Card surface"));
@@ -255,7 +274,14 @@
       link.href = href;
       link.onload = resolve;
       link.onerror = () => reject(new Error(`could not load ${href}`));
-      document.head.append(link);
+      // Inserted BEFORE the print stylesheet, not appended. The portals load
+      // print.css last so its equal-specificity rules win; appending the portal
+      // sheet to the end of head would put it after print.css and invert that,
+      // which quietly made the print capture unable to see the body background
+      // rule at all.
+      const printLink = document.getElementById("vr-print");
+      if (printLink) document.head.insertBefore(link, printLink);
+      else document.head.append(link);
     });
   }
 

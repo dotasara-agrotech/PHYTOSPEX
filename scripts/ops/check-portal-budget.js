@@ -58,6 +58,9 @@ const BUDGETS = {
   // portal loads 5 today (three stylesheets, two scripts), so this allows one
   // more and then wants a conversation.
   blockingRequests: 6,
+  // Media-gated stylesheets (today: print.css). Off the critical path, but still
+  // bytes on a server and still capable of growing without anyone looking.
+  offPath: 4 * 1024,
 };
 
 // The shared kit is charged to all three portals at once, so it gets its own
@@ -107,14 +110,22 @@ function referencedAssets(html) {
     const attrs = m[1];
     if (!/rel\s*=\s*["']?stylesheet/i.test(attrs)) continue;
     const href = attrs.match(/href\s*=\s*["']([^"']+)["']/i);
-    if (href) out.push({ url: href[1], kind: "css", blocking: true });
+    if (!href) continue;
+    // R11 — a stylesheet with a media query that cannot match the current output
+    // does not block rendering and is not on the first-load critical path. The
+    // print stylesheet is fetched at low priority, or not at all. Charging it to
+    // the wire budget would be measuring a cost nobody pays, and would push a
+    // portal toward deleting a legitimate asset to stay under a number.
+    const media = (attrs.match(/media\s*=\s*["']([^"']+)["']/i) || [, "all"])[1].trim().toLowerCase();
+    const screenless = media === "print";
+    out.push({ url: href[1], kind: "css", blocking: !screenless, critical: !screenless, media });
   }
   for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
     const attrs = m[1];
     const src = attrs.match(/src\s*=\s*["']([^"']+)["']/i);
     if (!src) continue; // inline script — its bytes are already in index.html
     const deferred = /\sdefer\b/i.test(attrs) || /\sasync\b/i.test(attrs);
-    out.push({ url: src[1], kind: "js", blocking: !deferred });
+    out.push({ url: src[1], kind: "js", blocking: !deferred, critical: true, media: "all" });
   }
   return out;
 }
@@ -145,7 +156,8 @@ for (const { name, label } of PORTALS) {
   let raw = shellBuf.length;
   let rawJs = 0;
   let blocking = 0;
-  const rows = [[`index.html`, shellBuf.length, brotli(shellBuf)]];
+  let offPath = 0; // media-gated assets: real bytes, but not first-load ones
+  const rows = [[`index.html`, shellBuf.length, brotli(shellBuf), ""]];
 
   for (const asset of referencedAssets(html)) {
     const r = resolveAsset(asset.url, portalDir);
@@ -161,11 +173,15 @@ for (const { name, label } of PORTALS) {
     }
     const buf = fs.readFileSync(r.file);
     const b = brotli(buf);
-    wire += b;
-    raw += buf.length;
-    if (asset.kind === "js") rawJs += buf.length;
+    if (asset.critical) {
+      wire += b;
+      raw += buf.length;
+      if (asset.kind === "js") rawJs += buf.length;
+    } else {
+      offPath += b;
+    }
     if (asset.blocking) blocking++;
-    rows.push([asset.url, buf.length, b]);
+    rows.push([asset.url, buf.length, b, asset.critical ? "" : `(${asset.media})`]);
   }
 
   const overWire = wire > BUDGETS.wire;
@@ -173,8 +189,8 @@ for (const { name, label } of PORTALS) {
   const overReq = blocking > BUDGETS.blockingRequests;
 
   console.log(`\n  ${name}  (${label})`);
-  for (const [url, r, b] of rows) {
-    console.log(`      ${url.padEnd(22)} ${String(r).padStart(7)} raw   ${String(b).padStart(6)} br`);
+  for (const [url, r, b, tag] of rows) {
+    console.log(`      ${url.padEnd(22)} ${String(r).padStart(7)} raw   ${String(b).padStart(6)} br ${tag}`);
   }
   console.log(`      ${"".padEnd(22)} ${"───────".padStart(7)}       ${"──────".padStart(6)}`);
   console.log(
@@ -189,6 +205,15 @@ for (const { name, label } of PORTALS) {
     `      ${"blocking requests".padEnd(22)} ${String(blocking).padStart(7)}` +
     `             ${overReq ? "OVER" : "ok"} (budget ${BUDGETS.blockingRequests})`,
   );
+
+  if (offPath) {
+    const over = offPath > BUDGETS.offPath;
+    console.log(
+      `      ${"media-gated (print)".padEnd(22)} ${"".padStart(7)}       ${String(offPath).padStart(6)} br` +
+      `   ${over ? "OVER" : "ok"} (budget ${kb(BUDGETS.offPath)})`,
+    );
+    if (over) fail(`${name}: ${kb(offPath)} of media-gated CSS, over the ${kb(BUDGETS.offPath)} budget`);
+  }
 
   if (overWire) fail(`${name}: first load ${kb(wire)} brotli, over the ${kb(BUDGETS.wire)} budget by ${kb(wire - BUDGETS.wire)}`);
   if (overRawJs) fail(`${name}: ${kb(rawJs)} of raw JavaScript, over the ${kb(BUDGETS.rawJs)} budget by ${kb(rawJs - BUDGETS.rawJs)}`);

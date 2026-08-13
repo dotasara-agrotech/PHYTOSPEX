@@ -13,6 +13,9 @@
   <!-- R02/R03 — shared component kit, for the dialogs and toasts the G10
        review workspace uses. -->
   <link rel="stylesheet" href="/shared/kit.css" />
+  <!-- R11 — media="print" keeps this off the critical path: the browser
+     fetches it at low priority and it blocks no render. -->
+  <link rel="stylesheet" href="/shared/print.css" media="print" />
 </head>
 <body>
   <!-- Staff sign-in gate (shown until a valid staff token is present) -->

@@ -160,7 +160,37 @@ function serialise(data) {
   return `${lines.join("\n")}\n`;
 }
 
+// R11 — the fixture loads print.css itself, so the print captures prove the RULES
+// work but say nothing about whether a portal still loads them. A portal that
+// dropped the link would print exactly as badly as before with every capture
+// green, so the wiring is asserted here rather than assumed.
+function checkPrintWiring() {
+  const bad = [];
+  for (const [name, shell] of [
+    ["grower portal", "portal/public/index.html"],
+    ["HR portal", "hr-portal/public/index.html"],
+    ["sales portal", "sales-portal/public/index.html"],
+  ]) {
+    const html = fs.readFileSync(path.join(ROOT, shell), "utf8");
+    const linked = [...html.matchAll(/<link\b([^>]*)>/gi)].some((m) => {
+      const a = m[1];
+      return /href\s*=\s*["'][^"']*print\.css/i.test(a) && /media\s*=\s*["']?print/i.test(a);
+    });
+    if (!linked) bad.push(`${name} (${shell}) does not link shared/print.css with media="print"`);
+  }
+  return bad;
+}
+
 console.log("\nVisual regression (R13)");
+{
+  const bad = checkPrintWiring();
+  if (bad.length) {
+    console.error(`\n${"\u2500".repeat(72)}`);
+    bad.forEach((b) => console.error(`  FAIL  ${b}`));
+    console.error("\nR11 — the print stylesheet is not reaching that portal, so its screens print\nas they did before it existed.");
+    process.exit(1);
+  }
+}
 console.log("─".repeat(72));
 console.log(LOCAL ? "  capturing with CHROME_BIN (advisory)" : `  capturing in ${IMAGE.split("@")[0]} (pinned)`);
 

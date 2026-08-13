@@ -145,7 +145,7 @@ function launch(profileDir) {
 
 let captureSeq = 0;
 
-async function capture(cdp, fixtureUrl, portal, viewport, theme) {
+async function capture(cdp, fixtureUrl, portal, viewport, theme, media = "screen") {
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: viewport.width,
     height: viewport.height,
@@ -163,6 +163,7 @@ async function capture(cdp, fixtureUrl, portal, viewport, theme) {
   // would say so. The animated state is deliberately not screenshot-tested,
   // because it cannot be.
   await cdp.send("Emulation.setEmulatedMedia", {
+    media,
     features: [
       { name: "prefers-color-scheme", value: theme },
       { name: "prefers-reduced-motion", value: "reduce" },
@@ -259,6 +260,20 @@ async function capture(cdp, fixtureUrl, portal, viewport, theme) {
           process.stderr.write(`  captured ${key} (${png.length} B)\n`);
         }
       }
+    }
+
+    // R11 — one print capture per portal. The print stylesheet is media-gated, so
+    // nothing above exercises it: without this pass, deleting print.css or any rule
+    // in it changes what staff get on paper and no gate anywhere notices. Desktop
+    // width only, because @page decides the paper size, not the viewport.
+    for (const portal of PORTALS) {
+      const key = `${portal}.print`;
+      const { fingerprint, png } = await capture(
+        cdp, fixtureUrl, portal, { name: "print", width: 1280, height: 800 }, "light", "print",
+      );
+      results[key] = fingerprint;
+      fs.writeFileSync(path.join(OUT, `${key}.png`), png);
+      process.stderr.write(`  captured ${key} (${png.length} B)\n`);
     }
 
     // The browser identity travels with the fingerprints. A baseline compared
