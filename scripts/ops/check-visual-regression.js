@@ -73,6 +73,15 @@ const outDir = process.env.VR_OUT_DIR
   ? (fs.mkdirSync(process.env.VR_OUT_DIR, { recursive: true }), path.resolve(process.env.VR_OUT_DIR))
   : fs.mkdtempSync(path.join(os.tmpdir(), "vr-run-"));
 
+// The pinned image runs as its own unprivileged user (uid 1000, `chrome`), which
+// is not the uid that owns this directory on a CI runner — the first CI run died
+// with EACCES writing the first PNG. Docker Desktop on macOS hides this by making
+// bind mounts world-writable, so it passed locally and only failed on Linux.
+// Widening a throwaway output directory is the cheap fix; the alternative,
+// `--user $(id -u)`, changes the container's user model, and that model is part of
+// what makes the rendering reproducible.
+try { fs.chmodSync(outDir, 0o777); } catch { /* non-POSIX host; the mount will tell us */ }
+
 function captureInDocker() {
   // The repo is mounted read-only: this tool measures the tree, it must never be
   // able to alter it. Only the output directory is writable.
