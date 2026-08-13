@@ -75,7 +75,7 @@ phases further down.
 | **R10** | Portal UI in Hindi | The website already ships EN/HI; the staff portals are English-only. Needed before org admins outside the office use them | G08 | M | ⬜ |
 | **R11** | Print stylesheets | Audit trail, receivables, org chart and leave calendar print legibly. Distinct from the PDF generators — this is the browser path | R01 | S | ⬜ |
 | **R12** | Portal performance budget | The bundle-size and render discipline the website already has in CI, applied to the portals | R02 | S | ✅ |
-| **R13** | Visual regression harness | Screenshot the key screen of each portal in CI and diff on every PR, so a token change cannot quietly break a layout | R01, C03 | M | ⬜ |
+| **R13** | Visual regression harness | Screenshot the key screen of each portal in CI and diff on every PR, so a token change cannot quietly break a layout | R01, C03 | M | ✅ |
 
 ---
 
