@@ -127,7 +127,7 @@ convenience is allowed to route around that.
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
 | **J18** ★ | Employee profile page | A per-person view — profile, leave, attendance, assets, documents issued — replacing a flat table with no detail screen. Masking rules follow the existing RBAC scope exactly | R02, R09 | M | ✅ |
-| **J19** | Org chart visualisation | `GET /api/v1/employees/org-chart` already returns the tree and the UI never draws it. Render it, make it navigable, print it (`R11`) | R02 | S | ⬜ |
+| **J19** | Org chart visualisation | `GET /api/v1/employees/org-chart` already returns the tree and the UI never draws it. Render it, make it navigable, print it (`R11`) | R02 | S | ✅ |
 | **J20** | Leave calendar & holiday calendar | Team availability, clash detection, and the holiday calendar the leave engine currently lacks — day-counting is whole-day and holiday-blind today | J04 | M | ⬜ |
 | **J21** | Manager dashboard | Pending approvals, team attendance, upcoming absence, open onboarding items — the manager's landing page, which does not exist | R02 | M | ⬜ |
 | **J22** | Batch document issue | Issue one letter to many employees (policy acknowledgement, induction), one register entry per person | J17, R04 | M | ⬜ |
