@@ -140,3 +140,81 @@ tbody tr:hover { background: var(--cream-muted); }
       border: 1px solid var(--hairline); border-radius: 8px; line-height: 0; }
 .qr svg { display: block; width: 200px; height: 200px; }
 details > summary { cursor: pointer; color: var(--link); padding: 0.35rem 0; font-size: 0.85rem; }
+
+/* --- org chart (J19) ------------------------------------------------------
+   An indented tree rather than the classic boxes-and-lines pyramid. A pyramid
+   needs horizontal room proportional to the widest generation, which on a 390px
+   phone means either a sideways scroll or unreadable boxes — R06 exists because
+   that kind of overflow was already measured here at 245px. An indented tree
+   costs one indent per level, reads top to bottom, and prints down a page
+   instead of off the side of one. */
+.org-chart { overflow-x: auto; }
+.org-root, .org-children { list-style: none; margin: 0; padding: 0; }
+.org-children {
+  margin-left: 0.75rem;
+  padding-left: 1rem;
+  border-left: 1px solid var(--hairline);
+}
+.org-li { position: relative; }
+/* The elbow joining a child to its parent's spine. */
+.org-children > .org-li::before {
+  content: "";
+  position: absolute;
+  left: -1rem;
+  top: 1.15rem;
+  width: 0.7rem;
+  border-top: 1px solid var(--hairline);
+}
+.org-node {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0.2rem 0;
+  padding: 0.4rem 0.65rem;
+  background: var(--cream);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+.org-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.org-meta { margin-top: 0.1rem; }
+.org-count { align-self: flex-start; margin-top: 0.25rem; }
+.org-node-cycle { border-style: dashed; border-color: var(--status-bad); }
+
+.org-toggle {
+  position: relative;
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  font: inherit;
+  line-height: 1;
+  color: var(--ink);
+  background: var(--cream-muted);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+/* The control reads as 24px and is hit as 44px. Shrinking the drawn box to fit a
+   dense tree must not shrink the target with it — the portals hold themselves to
+   --tap, and a tree is exactly where a thumb misses. */
+.org-toggle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--tap);
+  height: var(--tap);
+  transform: translate(-50%, -50%);
+}
+.org-toggle-empty { visibility: hidden; background: none; border: 0; }
+
+@media print {
+  /* A collapsed branch is a screen convenience. On paper it is a missing person,
+     which is the one thing this chart must never be — so every branch is opened
+     and the controls that closed it are dropped. */
+  .org-children[hidden] { display: block; }
+  .org-toggle { display: none; }
+  .org-chart { overflow: visible; }
+  .org-node { break-inside: avoid; background: none; }
+  .org-li { break-inside: avoid; }
+}

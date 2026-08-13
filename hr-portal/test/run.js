@@ -428,6 +428,78 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(done.body.workflow.status, "complete");
   });
 
+  // ------------------------------------------------------------ org chart
+  //
+  // J19 draws this endpoint, and the shape it has to survive is not the obvious
+  // one. `roots` lists only the ids with no manager at all; the endpoint filters
+  // out exited employees; and offboarding does NOT reassign the leaver's reports.
+  // So a manager can exit and leave staff holding a managerId that is no longer
+  // in `nodes` — reachable from `roots` by nothing. A chart that walks from
+  // `roots` shows fewer people than the company has and says nothing about it.
+  //
+  // These pin that contract. If offboarding ever does reassign reports, the third
+  // check fails, and whoever changed it can retire the "reporting line broken"
+  // branch in the UI deliberately rather than leaving dead code behind.
+  section("Org chart shape (J19)");
+  const ocMgr = await call("POST", "/api/v1/employees", {
+    token: admin.token, body: { name: "Chart Manager", empCode: "OC01", department: "Ops" },
+  });
+  await call("POST", "/api/v1/employees", {
+    token: admin.token,
+    body: { name: "Chart Report", empCode: "OC02", department: "Ops", managerId: ocMgr.body.employee.id },
+  });
+
+  await check("org-chart returns structure only — no phone, no email, no salary", async () => {
+    const r = await call("GET", "/api/v1/employees/org-chart", { token: admin.token });
+    assert.strictEqual(r.status, 200);
+    const node = r.body.nodes.find((n) => n.empCode === "OC02");
+    assert.ok(node, "the new employee is in the chart");
+    assert.deepStrictEqual(
+      Object.keys(node).sort(),
+      ["department", "designation", "empCode", "id", "managerId", "name"],
+      "any field beyond these is a disclosure the chart does not need",
+    );
+  });
+
+  await check("every node is reachable from roots while no manager has exited", async () => {
+    const { nodes, roots } = (await call("GET", "/api/v1/employees/org-chart", { token: admin.token })).body;
+    const seen = new Set();
+    const walk = (id) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      for (const n of nodes) if (n.managerId === id) walk(n.id);
+    };
+    roots.forEach(walk);
+    assert.deepStrictEqual(
+      nodes.filter((n) => !seen.has(n.id)).map((n) => n.empCode), [],
+      "nobody should be stranded yet",
+    );
+  });
+
+  await check("offboarding a manager strands their reports — the UI must handle it", async () => {
+    const r = await call("POST", "/api/v1/lifecycle/offboard", {
+      token: admin.token, body: { employeeId: ocMgr.body.employee.id, lastWorkingDay: "2026-09-30" },
+    });
+    assert.strictEqual(r.status, 201);
+
+    const { nodes, roots } = (await call("GET", "/api/v1/employees/org-chart", { token: admin.token })).body;
+    assert.ok(!nodes.some((n) => n.empCode === "OC01"), "the exited manager is filtered out of the chart");
+
+    const stranded = nodes.find((n) => n.empCode === "OC02");
+    assert.ok(stranded, "the report is still a current employee and must still be charted");
+    assert.ok(stranded.managerId, "it still carries a managerId");
+    assert.ok(!nodes.some((n) => n.id === stranded.managerId),
+      "and that managerId points at nobody in the node list");
+    assert.ok(!roots.includes(stranded.id),
+      "it is not in roots either, which is why walking from roots loses it");
+  });
+
+  await check("org chart reads are audited like any other read", async () => {
+    const r = await call("GET", "/api/v1/audit?limit=50", { token: admin.token });
+    assert.ok(r.body.entries.some((e) => e.action === "employee.org_chart"),
+      "employee.org_chart must appear in the trail");
+  });
+
   // ---------------------------------------------------------------- audit
   section("Audit chain (B09)");
   await check("reads are audited, not just writes", () => {

@@ -147,6 +147,43 @@
     if (bar) bar.setAttribute("data-vr", "skeleton.bar1");
     root.append(section("skeleton", skelCard, { block: true }));
 
+    // --- HR's org chart (J19) -----------------------------------------------
+    // Only for the portal that owns it: rendering it against the grower or sales
+    // stylesheet would measure unstyled boxes and call it a baseline. The branch
+    // below is built COLLAPSED on purpose — the print rule that re-opens a
+    // collapsed branch is the one whose failure is silent and serious, because a
+    // printed chart that quietly drops staff still looks complete.
+    if (portal === "hr-portal") {
+      const chart = el("div", "card org-chart");
+      const rootUl = el("ul", "org-root");
+      const li = el("li", "org-li");
+      const box = vr("org.node", el("div", "org-node"));
+      const head = el("div", "org-head");
+      const toggle = vr("org.toggle", el("button", "org-toggle", "+"));
+      toggle.type = "button";
+      toggle.setAttribute("aria-expanded", "false");
+      head.append(toggle, el("span", null, "Asha Verma"), el("span", "mono small muted", "E001"));
+      box.append(head, el("div", "org-meta small muted", "Managing Director \u00b7 Ops"),
+        el("span", "tag org-count", "2 direct \u00b7 5 in total"));
+      li.append(box);
+      const kids = vr("org.children", el("ul", "org-children"));
+      kids.hidden = true; // collapsed
+      for (const [n, c] of [["Rohit Sharma", "E002"], ["Neha Gupta", "E003"]]) {
+        const kli = el("li", "org-li");
+        const kbox = el("div", "org-node");
+        const khead = el("div", "org-head");
+        khead.append(el("span", "org-toggle org-toggle-empty"), el("span", null, n),
+          el("span", "mono small muted", c));
+        kbox.append(khead);
+        kli.append(kbox);
+        kids.append(kli);
+      }
+      li.append(kids);
+      rootUl.append(li);
+      chart.append(rootUl);
+      root.append(section("orgChart (J19)", chart, { block: true }));
+    }
+
     // --- kit: density control ----------------------------------------------
     root.append(section("densityControl", vr("density", UI.densityControl())));
 
