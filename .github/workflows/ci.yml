@@ -159,17 +159,20 @@ jobs:
         with: { node-version: '22' }
       - name: The kit renders as the baseline says, on all three portals (R13)
         env:
-          VR_OUT_DIR: ${{ github.workspace }}/.vr-out
+          VR_OUT_DIR: ${{ github.workspace }}/vr-out
         run: node scripts/ops/check-visual-regression.js --ci
       # Uploaded on failure as well as success: a failing run is exactly when the
       # pictures are worth having.
+      # `vr-out`, not `.vr-out`: upload-artifact excludes hidden paths unless told
+      # otherwise, so the first green run uploaded nothing at all — the gate passed
+      # while the evidence it exists to provide was silently dropped.
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: visual-regression-screenshots
-          path: .vr-out/*.png
-          if-no-files-found: warn
+          path: vr-out/*.png
+          if-no-files-found: error
   # B02/B04 — the shared identity spine. It has its own job because it is the one
   # place a bug reaches EVERY staff portal at once: the TOTP implementation, the
   # QR encoder staff scan to enrol, the secret encryption and the shared account

@@ -58,3 +58,6 @@ Thumbs.db
 
 # --- agent scratch ---
 .claude-flow/
+
+# R13 visual regression screenshots (evidence, regenerated every run)
+vr-out/
