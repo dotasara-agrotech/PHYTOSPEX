@@ -65,7 +65,14 @@ const BUDGETS = {
 const SHARED_BUDGETS = {
   "kit.js": 28 * 1024,   // 28,672 B — today 25,813 (11% headroom)
   "kit.css": 14 * 1024,  // 14,336 B — today 12,467 (15% headroom)
-  "tokens.css": 10 * 1024, // 10,240 B — today 8,717 (17% headroom)
+  // 11,264 B — today 10,165. Raised from 10 kB by the neutral-palette change,
+  // which tripped this gate at 11.1 kB and was trimmed to 10.2 kB. The ~1.4 kB it
+  // still adds over the warm palette is the measured contrast ratios for both
+  // themes and the rule that keeps the brand hues out of a surface re-theme. The
+  // portals serve this file with comments intact, so that prose is real bytes on
+  // every cold load — it was worth trimming twice before raising the number, and
+  // it is worth the 0.3 kB it costs on the wire after brotli.
+  "tokens.css": 11 * 1024,
 };
 
 const PORTALS = [

@@ -10,21 +10,29 @@
  *   • muted text was --muted in one place and --ink-muted in three
  *   • --low and --info existed only in the grower portal
  *
- * That is what a copied palette always does. The values below are the website's,
- * because that copy was the most carefully reasoned — it is the only one that
- * recorded measured contrast ratios next to its choices — extended with the
- * semantic tokens the staff portals need.
+ * That is what a copied palette always does. The values below started as the
+ * website's, because that copy was the most carefully reasoned — it is the only
+ * one that recorded measured contrast ratios next to its choices — extended with
+ * the semantic tokens the staff portals need.
  *
- * SOURCE OF TRUTH for the brand hues is the Android app's theme
- * (android-app/.../ui/theme/Color.kt, itself from docs/ARCHITECTURE.md §3). The
- * web must look like the same company, so those hex values are copied, never
- * re-picked.
+ * ── SURFACES ARE NEUTRAL, THE BRAND IS NOT ───────────────────────────────────
+ * Surfaces and inks are white and black; the greens and clays are untouched.
+ * Editing this file re-themes all four properties at once — the point of R01, and
+ * also how one edit could walk away from the brand. SOURCE OF TRUTH for the brand
+ * hues is the Android app's theme (android-app/.../ui/theme/Color.kt, from
+ * docs/ARCHITECTURE.md §3): the web must look like the same company, so those hex
+ * values are copied, never re-picked. Surfaces and inks are the web's own
+ * business; --sage, --clay and --status-* are not.
+ *
+ * TYPE is light by design — --weight-body 300, --weight-display 200 — which is why
+ * --ink is black rather than a soft charcoal: a thin stroke loses apparent
+ * contrast, so light weights need more tonal separation, not less.
  *
  * ── THE RULE THAT MATTERS ────────────────────────────────────────────────────
  * A brand hue and a legible text colour are NOT the same value. Sage #7c8b6a is
- * the brand green; as small text on our beiges it measures 2.79–3.42:1, which is
- * under WCAG AA and is what the grower portal ships today. So every status
- * colour appears twice:
+ * the brand green; as small text on these surfaces it measures under WCAG AA,
+ * which is what the grower portal shipped before R01. So every status colour
+ * appears twice:
  *
  *   --status-*        the brand hue. Decorative only — chart lines, dots,
  *                     borders, fills. Never small text.
@@ -37,11 +45,17 @@
  */
 
 :root {
-  /* --- Surfaces --- */
-  --beige: #f3ece0; /* page background */
-  --beige-alt: #eae0cf; /* alternating sections, scrims, header */
-  --cream: #fbf7f0; /* cards / raised surfaces */
-  --cream-muted: #f0e8da; /* inset fields */
+  /* --- Surfaces ---
+     Neutral white. The NAMES are kept because several hundred rules across four
+     properties use them; they now mean "page" and "card", not literal beige.
+     Steps chosen to preserve the old hierarchy, not merely to be white: measured
+     page->card 1.101 (was 1.099), page->alt 1.105 (1.114), card->inset 1.130
+     (1.139). All-#ffffff would flatten cards into the page, because this design
+     separates surfaces with hairlines and tone rather than shadow. */
+  --beige: #f4f4f2; /* page background */
+  --beige-alt: #e9e9e6; /* alternating sections, scrims, header */
+  --cream: #ffffff; /* cards / raised surfaces */
+  --cream-muted: #f2f1ee; /* inset fields */
 
   /* --- Brand --- */
   --sage: #7c8b6a; /* primary — plant / health-good. DECORATIVE */
@@ -49,13 +63,12 @@
   --clay: #c08457; /* secondary — soil / warm accent */
   --clay-dark: #a96f45;
 
-  /* --- Ink --- */
-  --ink: #3a342b; /* primary text — warm charcoal, never pure black */
-  /* The app's muted tone is #8a8172, which measures 2.9–3.3:1 on these beiges —
-     under AA. Darkened along the same hue to the lightest value that clears
-     4.5:1 everywhere it is placed. 5.05 / 4.54 / 5.56 / 4.88. */
-  --ink-muted: #6a6358; /* captions, hints */
-  --hairline: #d9cdb8; /* 1px outlines / dividers */
+  /* --- Ink. See the type note in the header for why this is black. --- */
+  --ink: #0a0a0a; /* primary text. 17.98 / 16.27 / 19.80 / 17.53 */
+  /* Neutral grey, not the old warm #6a6358: that still cleared AA here, but a
+     warm-brown caption on neutral white reads as a mistake, not a choice. */
+  --ink-muted: #5a5a56; /* captions, hints. 6.29 / 5.69 / 6.93 / 6.13 */
+  --hairline: #dededa; /* 1px outlines / dividers */
 
   /* Link colours, derived from sage/clay but darkened to clear AA as text.
      5.14 / 4.62 / 5.65 on beige / beige-alt / cream. An earlier value (#5c694e)
@@ -120,7 +133,7 @@
 
   /* Shadows stay almost invisible — the app separates surfaces with hairlines
      and tone, not elevation. */
-  --shadow-card: 0 1px 2px rgba(58, 52, 43, 0.04), 0 8px 24px rgba(58, 52, 43, 0.05);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
 
   /* Minimum interactive target. WCAG 2.2 AA (2.5.8) asks for 24px; the portals
      already used 44px and there is no reason to go backwards on a field device. */
@@ -134,7 +147,7 @@
      mode. */
   --tint-sage: rgba(124, 139, 106, 0.16);
   --tint-bad: rgba(180, 87, 59, 0.10);
-  --scrim: rgba(58, 52, 43, 0.38);
+  --scrim: rgba(0, 0, 0, 0.42);
 
   /* ── Compatibility aliases ───────────────────────────────────────────────
      The three staff portals were written against shorter names. Aliasing here
@@ -153,7 +166,10 @@
 }
 
 /*
- * "Night field" — the app's optional dark tokens, warm rather than blue-grey.
+ * The dark counterpart, neutral to match. It was warm brown ("Night field") when
+ * the light surfaces were warm beige; leaving it warm while the light theme went
+ * white would make the two look like two different products. Brand hues are
+ * untouched here as above — what changed is the paper, not the brand.
  *
  * Scoped to opt OUT rather than opt in, so the website keeps behaving exactly as
  * it does today. The staff portals set `data-theme="light-only"` on <html> until
@@ -164,20 +180,20 @@
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light-only"]) {
-    --beige: #211e19;
-    --beige-alt: #191712;
-    --cream: #2b2721;
-    --cream-muted: #34302a;
+    --beige: #101010;
+    --beige-alt: #0a0a0a;
+    --cream: #1b1b1b;
+    --cream-muted: #242424;
     --sage: #9dac88;
     --sage-dark: #b3c0a1;
     --clay: #d59b71;
     --clay-dark: #e0ac87;
-    --ink: #ede6d9;
-    --ink-muted: #a79e8e;
+    --ink: #f2f2f2; /* 17.00 / 17.68 / 15.39 / 13.87 */
+    --ink-muted: #a6a6a2; /* 7.79 / 8.11 / 7.05 / 6.36 */
     /* On the dark surfaces the app's own light tints already clear AA. */
     --link: #b3c0a1;
     --link-hover: #e0ac87;
-    --hairline: #4b463d;
+    --hairline: #303030;
     --status-good: #9dac88;
     --status-low: #d8b85a;
     --status-bad: #d98a72;
