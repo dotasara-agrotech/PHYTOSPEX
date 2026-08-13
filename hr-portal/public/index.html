@@ -14,6 +14,9 @@
     <!-- R02/R03/R04 — shared component kit, after style.css so its `k-`
          namespaced rules can build on the portal's base type. -->
     <link rel="stylesheet" href="/shared/kit.css" />
+    <!-- R11 — media="print" keeps this off the critical path: the browser
+         fetches it at low priority and it blocks no render. -->
+    <link rel="stylesheet" href="/shared/print.css" media="print" />
   </head>
   <body>
     <!-- R05 — the first tab stop on the page, hidden until focused. Without it

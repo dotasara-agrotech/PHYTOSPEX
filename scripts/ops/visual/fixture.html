@@ -41,6 +41,11 @@
   .vr-block > * { display: block; }
   #vr-fingerprint { display: none; }
 </style>
+<!-- R11 — media="print", and LAST, matching the portals: print.css must come
+     after every screen stylesheet or its equal-specificity rules lose the
+     cascade. With it above this block the fixture kept its own body
+     background and the print capture could not see a regression in that rule. -->
+<link rel="stylesheet" href="../../../shared/ui/print.css" media="print" id="vr-print">
 </head>
 <body>
 <main id="vr-root"></main>
