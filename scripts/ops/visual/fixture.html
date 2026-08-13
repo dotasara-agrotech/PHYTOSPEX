@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+  R13 — the visual regression fixture.
+
+  Every component the shared kit exposes, in fixed states, on top of one portal's
+  real stylesheet. Opened as
+  file://…/fixture.html?portal=portal|hr-portal|sales-portal
+
+  WHY A FIXTURE RATHER THAN A LIVE PORTAL SCREEN. The live screens need a booted
+  server, a session, a TOTP enrolment and seeded data, and their content moves
+  with the seed — which is a bad thing to diff pixels against. What R13 is
+  protecting is narrower and sharper: four properties now share one token file
+  and one component kit, so a change there can silently deform a layout in a
+  portal nobody opened during review. That risk lives entirely in tokens.css,
+  kit.css, kit.js and each portal's own stylesheet, and all four are static. This
+  page composes exactly those, which is why it can be hermetic and exact rather
+  than seeded and approximate.
+
+  WHAT IT THEREFORE DOES NOT COVER: anything whose layout depends on live data or
+  on being logged in. A future phase can add authenticated screens; this one
+  cannot be flaky, which matters more than being broad.
+
+  Nothing here may vary between runs — no Date, no random, no locale-dependent
+  formatting, no network. The fingerprint is only worth diffing if it is a pure
+  function of the CSS and the kit.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R13 visual fixture</title>
+<link rel="stylesheet" href="../../../shared/ui/tokens.css">
+<link rel="stylesheet" href="../../../shared/ui/kit.css">
+<style>
+  /* Fixture-only scaffolding. Deliberately minimal and unthemed so it cannot
+     mask a token regression: no colours, no borders, no radii. */
+  body { margin: 0; padding: 16px; font-family: var(--font); background: var(--beige); color: var(--ink); }
+  .vr-section { margin-bottom: 20px; }
+  .vr-section > h2 { font-size: 13px; font-weight: 400; color: var(--ink-muted); margin: 0 0 8px; }
+  .vr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+  .vr-block > * { display: block; }
+  #vr-fingerprint { display: none; }
+</style>
+</head>
+<body>
+<main id="vr-root"></main>
+<pre id="vr-fingerprint"></pre>
+<script src="../../../shared/ui/kit.js"></script>
+<script src="fixture.js"></script>
+</body>
+</html>

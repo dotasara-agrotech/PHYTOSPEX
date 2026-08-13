@@ -39,6 +39,7 @@ jobs:
       sales: ${{ steps.f.outputs.sales }}
       hr: ${{ steps.f.outputs.hr }}
       website: ${{ steps.f.outputs.website }}
+      ui: ${{ steps.f.outputs.ui }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -66,6 +67,19 @@ jobs:
               - '.github/workflows/ci.yml'
             website:
               - 'website/**'
+              - '.github/workflows/ci.yml'
+            # R13 — the visual regression harness renders the shared kit on top of
+            # each portal's own stylesheet, so it is those four files plus the
+            # harness that can move a baseline. Unlike the other UI gates this one
+            # pulls a browser image and takes a few minutes, which is why it is
+            # filtered rather than run on every diff.
+            ui:
+              - 'shared/ui/**'
+              - 'portal/public/styles.css'
+              - 'hr-portal/public/style.css'
+              - 'sales-portal/public/style.css'
+              - 'scripts/ops/check-visual-regression.js'
+              - 'scripts/ops/visual/**'
               - '.github/workflows/ci.yml'
 
   # D08 — every persisted field must be classified. Runs on ANY change, because
@@ -117,6 +131,48 @@ jobs:
       # checkout and the sales portal's one-package rule (D01) is untouched.
       - name: Assets are compressed, cacheable and traversal-proof (42 checks)
         run: node shared/http/test/run.js
+
+  # R13 — the visual regression gate.
+  #
+  # Four properties share one token file and one component kit, so a change there
+  # can deform a layout in a portal nobody opened during review. This renders every
+  # kit component on each portal's real stylesheet at three viewports in light and
+  # dark, and diffs a committed fingerprint.
+  #
+  # The browser is pinned by digest inside the script, and that is load-bearing
+  # rather than tidy. Rendering is not portable: the same fixture on macOS and on
+  # Alpine gave different pixels and different text-driven geometry (a card 153px
+  # tall against 156px). Pinning it is what lets the comparison be exact instead of
+  # carrying a tolerance that would hide the small regressions worth catching.
+  #
+  # It diffs a fingerprint, not the screenshots, because the screenshots are not
+  # reproducible enough to assert on: two runs in the same pinned image differed in
+  # 13 of 18 PNGs while all 18 fingerprints matched. They are uploaded anyway —
+  # when the fingerprint moves, somebody wants to see the picture.
+  visual-regression:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: The kit renders as the baseline says, on all three portals (R13)
+        env:
+          VR_OUT_DIR: ${{ github.workspace }}/vr-out
+        run: node scripts/ops/check-visual-regression.js --ci
+      # Uploaded on failure as well as success: a failing run is exactly when the
+      # pictures are worth having.
+      # `vr-out`, not `.vr-out`: upload-artifact excludes hidden paths unless told
+      # otherwise, so the first green run uploaded nothing at all — the gate passed
+      # while the evidence it exists to provide was silently dropped.
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-regression-screenshots
+          path: vr-out/*.png
+          if-no-files-found: error
   # B02/B04 — the shared identity spine. It has its own job because it is the one
   # place a bug reaches EVERY staff portal at once: the TOTP implementation, the
   # QR encoder staff scan to enrol, the secret encryption and the shared account
