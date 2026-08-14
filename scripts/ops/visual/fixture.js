@@ -294,7 +294,14 @@
       border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
       borderLeftColor: cs.borderLeftColor,
       radius: cs.borderTopLeftRadius,
-      font: `${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight}`,
+      // Size and line-height only. Weight is deliberately NOT here: under the
+      // pinned Chromium a plain <div> reports 400 while its parent reports the
+      // inherited 300, with no rule setting it, so asserting per-element weight
+      // fails on captures nothing touched — it went red on `density` in a PR that
+      // changed neither. bodyFont below carries the real weight signal, and an
+      // assertion that fires at random is worse than one that is absent, because
+      // it teaches people to ignore the gate.
+      font: `${cs.fontSize}/${cs.lineHeight}`,
       display: cs.display,
       // Pins the reduced-motion contract: with prefers-reduced-motion emulated
       // (as the harness does), kit.css sets this to none. If that media block
