@@ -82,6 +82,10 @@ const SHARED_BUDGETS = {
   // every cold load — it was worth trimming twice before raising the number, and
   // it is worth the 0.3 kB it costs on the wire after brotli.
   "tokens.css": 11 * 1024,
+  // I28 — fetched on first ⌘K, so it appears in no index.html and the per-portal
+  // walk above cannot see it. Without a ceiling here it would be the one shared
+  // asset that could grow completely unwatched.
+  "palette.js": 8 * 1024,
 };
 
 const PORTALS = [

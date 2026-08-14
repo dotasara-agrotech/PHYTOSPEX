@@ -184,12 +184,14 @@
       root.append(section("orgChart (J19)", chart, { block: true }));
     }
 
-    // --- the grower portal's command palette (G18) ---------------------------
-    // Portal-scoped for the same reason as the org chart above. The palette lives
+    // --- the command palette (G18, shared by I28) ----------------------------
+    // Both portals that have one, now that the styling is shared: I28 moved the
+    // palette into shared/ui and its CSS into kit.css, and leaving the fixture on
+    // one portal would have left the other's rendering unguarded. The palette lives
     // in a modal the fixture cannot open, so its inner markup is rendered flat:
-    // what needs guarding is the selected-row highlight, which is a token tint and
-    // would vanish silently if that token moved.
-    if (portal === "portal") {
+    // what needs guarding is the selected-row highlight, a token tint that would
+    // vanish silently if that token moved.
+    if (portal === "portal" || portal === "sales-portal") {
       const pal = el("div", "card palette");
       const inp = vr("palette.input", el("input", "palette-input"));
       inp.type = "search";
@@ -292,7 +294,14 @@
       border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
       borderLeftColor: cs.borderLeftColor,
       radius: cs.borderTopLeftRadius,
-      font: `${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight}`,
+      // Size and line-height only. Weight is deliberately NOT here: under the
+      // pinned Chromium a plain <div> reports 400 while its parent reports the
+      // inherited 300, with no rule setting it, so asserting per-element weight
+      // fails on captures nothing touched — it went red on `density` in a PR that
+      // changed neither. bodyFont below carries the real weight signal, and an
+      // assertion that fires at random is worse than one that is absent, because
+      // it teaches people to ignore the gate.
+      font: `${cs.fontSize}/${cs.lineHeight}`,
       display: cs.display,
       // Pins the reduced-motion contract: with prefers-reduced-motion emulated
       // (as the harness does), kit.css sets this to none. If that media block

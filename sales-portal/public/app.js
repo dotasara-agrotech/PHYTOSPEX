@@ -126,6 +126,7 @@ function signOut() {
   sessionStorage.removeItem("sales_token");
   $("appView").classList.add("hidden"); $("loginView").classList.remove("hidden");
   $("signout").classList.add("hidden"); $("who").textContent = "";
+  $("palette-open").classList.add("hidden");
   delete $("doVerify").dataset.mode;
   $("verifyCode").maxLength = 6;
   ["email", "password", "enrolCode", "verifyCode"].forEach((f) => { $(f).value = ""; });
@@ -138,6 +139,7 @@ async function start() {
   ME = me.staff; PERMS = me.permissions;
   $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
   $("signout").classList.remove("hidden");
+  $("palette-open").classList.remove("hidden");
   $("who").textContent = `${ME.email} · ${ME.role}`;
   buildTabs();
 }
@@ -332,7 +334,7 @@ async function renderInvoices() {
       { node: el("span", { className: `tag ${i.status === "paid" ? "good" : i.status === "void" ? "bad" : "warn"}`, textContent: i.status }) },
       i.intra_state ? "CGST+SGST" : "IGST",
       { node: invoiceDocs(i) },
-    ]), { exportName: "invoices" }));
+    ]), { exportName: "invoices", rowKeys: invoices.map((i) => i.number) }));
 
   if (can("invoice:issue")) p.append(await newInvoiceCard());
 }
@@ -554,7 +556,7 @@ async function renderCustomers() {
       // Defaults to the current financial year to date; the endpoint takes
       // ?from=&to= for any other window.
       { node: can("report:read") ? pdfLink("Statement", `/api/v1/customers/${c.id}/statement.pdf`) : "" },
-    ]), { exportName: "customers" }));
+    ]), { exportName: "customers", rowKeys: customers.map((c) => c.id) }));
 
   if (can("customer:write")) {
     const card = el("div", { className: "card" });
@@ -755,7 +757,8 @@ async function renderProducts() {
   p.append(table(["SKU", "Name", "Kind", "HSN", { label: "GST %", num: true }, { label: "Price", num: true }, { label: "Warranty", num: true }],
     products.map((pr) => [
       { node: el("span", { className: "mono", textContent: pr.sku }) }, pr.name, pr.kind, pr.hsn_sac,
-      num(String(pr.gst_rate_pct)), num(inr(pr.price_paise)), num(`${pr.warranty_months} mo`)]), { exportName: "products" }));
+      num(String(pr.gst_rate_pct)), num(inr(pr.price_paise)), num(`${pr.warranty_months} mo`)]),
+    { exportName: "products", rowKeys: products.map((pr) => pr.sku) }));
 
   if (can("product:write")) {
     const card = el("div", { className: "card" });
@@ -810,7 +813,9 @@ async function renderSerials() {
       pageSize: 50,
       searchable: true,
       density: true,
-      empty: { exportName: "inventory",
+      exportName: "inventory",
+      rowKeys: serials.map((s) => s.serial_no),
+      empty: {
         title: "No units in inventory",
         message: "Serials arrive from the end-of-line test import, or can be added from the production line (I06).",
       },
@@ -818,6 +823,71 @@ async function renderSerials() {
 }
 
 // ───────────────────────── audit
+// ─────────────────────────── global search (I28) ─────────────────────────
+//
+// One box over the nouns this portal actually deals in: serial, invoice number,
+// GSTIN, customer name, phone. The palette itself is shared/ui/palette.js — G18
+// built it for the grower portal and this is the same box over different data, so
+// it is one implementation rather than two that drift.
+//
+// Only customers have a detail route (`#/customers/<id>`, I25). Invoices, serials
+// and products have lists and no page to open, so those land on the row and focus
+// it — the same honest maximum the grower portal settled for. I27 gives serials a
+// timeline and those become real links.
+UI.lazyPalette("/shared/palette.js", {
+  buttonId: "palette-open",
+  placeholder: "Serial, invoice number, GSTIN, customer or phone…",
+  load: async () => {
+    const [customers, invoices, serials, products] = await Promise.all([
+      api("GET", "/api/v1/customers").catch(() => ({ customers: [] })),
+      api("GET", "/api/v1/invoices").catch(() => ({ invoices: [] })),
+      api("GET", "/api/v1/serials").catch(() => ({ serials: [] })),
+      api("GET", "/api/v1/products").catch(() => ({ products: [] })),
+    ]);
+    const items = [];
+    for (const tab of TABS.filter((x) => x.show())) {
+      items.push({ kind: "view", label: tab.label, hint: "view", terms: tab.id, go: () => ROUTE.go(tab.id) });
+    }
+    for (const c of customers.customers || []) {
+      items.push({
+        kind: "customer",
+        label: c.legal_name,
+        hint: [c.gstin, c.phone].filter(Boolean).join(" · ") || c.state_code || "",
+        terms: [c.legal_name, c.gstin, c.phone, c.id].filter(Boolean).join(" "),
+        go: () => openCustomer(c.id),
+      });
+    }
+    for (const i of invoices.invoices || []) {
+      items.push({
+        kind: "invoice",
+        label: i.number,
+        hint: `${i.customer_name || "—"} · ${i.status}`,
+        terms: [i.number, i.customer_name].filter(Boolean).join(" "),
+        go: () => { ROUTE.go("invoices"); UI.flashRow("#panel", i.number); },
+      });
+    }
+    for (const s of serials.serials || []) {
+      items.push({
+        kind: "serial",
+        label: s.serial_no,
+        hint: `${s.product_name || "—"} · ${String(s.status || "").replace("_", " ")}`,
+        terms: [s.serial_no, s.customer_name].filter(Boolean).join(" "),
+        go: () => { ROUTE.go("inventory"); UI.flashRow("#panel", s.serial_no); },
+      });
+    }
+    for (const pr of products.products || []) {
+      items.push({
+        kind: "product",
+        label: pr.name,
+        hint: pr.sku,
+        terms: [pr.sku, pr.name, pr.hsn_sac].filter(Boolean).join(" "),
+        go: () => { ROUTE.go("products"); UI.flashRow("#panel", pr.sku); },
+      });
+    }
+    return items;
+  },
+});
+
 async function renderAudit() {
   const { entries, total } = await api("GET", "/api/v1/audit?limit=150");
   const p = $("panel"); p.innerHTML = "";
