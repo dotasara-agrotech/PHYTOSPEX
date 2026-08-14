@@ -206,3 +206,27 @@ details > summary { cursor: pointer; color: var(--sage-dark); padding: 6px 0; }
 details code { display: block; margin-top: 6px; padding: 8px 10px; background: var(--cream-muted);
                border: 1px solid var(--hair); border-radius: 8px;
                font-family: ui-monospace, Menlo, monospace; letter-spacing: .08em; word-break: break-all; }
+
+/* --- command palette (G18) ------------------------------------------------ */
+.palette { display: flex; flex-direction: column; gap: 10px; }
+.palette-input { width: 100%; font: inherit; font-size: 15px; padding: 10px 12px;
+  color: var(--ink); background: var(--cream-muted); border: 1px solid var(--hair);
+  border-radius: var(--radius-sm); }
+.palette-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; }
+.palette-item { display: flex; align-items: baseline; gap: 10px; padding: 9px 10px;
+  border-radius: var(--radius-sm); cursor: pointer; min-height: var(--tap); }
+.palette-item.on, .palette-item:hover { background: var(--tint-sage); }
+.palette-kind { flex: 0 0 4.5rem; font-size: 11px; letter-spacing: var(--tracking-label);
+  text-transform: uppercase; color: var(--muted); }
+.palette-label { flex: 1 1 auto; }
+.palette-hint { flex: 0 0 auto; }
+#palette-open kbd { font: inherit; font-size: 11px; opacity: 0.7; margin-left: 4px; }
+
+/* The row the palette sent you to. Focus is what a screen reader follows; this is
+   what an eye follows, and it has to survive prefers-reduced-motion. */
+tr.flash > td { background: var(--tint-sage); }
+@media (prefers-reduced-motion: no-preference) {
+  tr.flash > td { animation: flash-fade 1.6s ease-out; }
+  @keyframes flash-fade { from { background: var(--tint-sage); } to { background: transparent; } }
+}
+tr[tabindex]:focus-visible { outline: 2px solid var(--sage-dark); outline-offset: -2px; }

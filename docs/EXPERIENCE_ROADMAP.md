@@ -95,7 +95,7 @@ thin in workflow: a scan list with a back button is a viewer, not a workspace.
 | **G15** | Bulk grower import + dedupe | CSV in, with a merge/dedupe review step before anything is written | R04 | M | ⬜ |
 | **G16** | Notification centre | Device offline, calibration due, failed scan batch, anomaly — in-app first, email later | R02 | M | ⬜ |
 | **G17** | Export on every table | CSV/XLSX from any list view, honouring the active filter | R04 | S | ✅ |
-| **G18** | Command palette | `⌘K` to jump straight to a grower, serial, scan or org by ID. The fastest possible navigation for people who already know what they want | R09 | S | ⬜ |
+| **G18** | Command palette | `⌘K` to jump straight to a grower, serial, scan or org by ID. The fastest possible navigation for people who already know what they want | R09 | S | ✅ |
 
 ---
 

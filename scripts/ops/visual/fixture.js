@@ -184,6 +184,28 @@
       root.append(section("orgChart (J19)", chart, { block: true }));
     }
 
+    // --- the grower portal's command palette (G18) ---------------------------
+    // Portal-scoped for the same reason as the org chart above. The palette lives
+    // in a modal the fixture cannot open, so its inner markup is rendered flat:
+    // what needs guarding is the selected-row highlight, which is a token tint and
+    // would vanish silently if that token moved.
+    if (portal === "portal") {
+      const pal = el("div", "card palette");
+      const inp = vr("palette.input", el("input", "palette-input"));
+      inp.type = "search";
+      inp.value = "PHX-0001";
+      const ul = el("ul", "palette-list");
+      const on = vr("palette.item.on", el("li", "palette-item on"));
+      on.append(el("span", "palette-kind", "device"), el("span", "palette-label", "PHX-0001"),
+        el("span", "palette-hint muted small", "14 scan(s)"));
+      const off = vr("palette.item", el("li", "palette-item"));
+      off.append(el("span", "palette-kind", "scan"), el("span", "palette-label", "wheat \u00b7 north plot"),
+        el("span", "palette-hint muted small", "12 Aug"));
+      ul.append(on, off);
+      pal.append(inp, ul);
+      root.append(section("commandPalette (G18)", pal, { block: true }));
+    }
+
     // --- kit: density control ----------------------------------------------
     root.append(section("densityControl", vr("density", UI.densityControl())));
 

@@ -105,8 +105,6 @@
       box.append(h);
 
       const bodyBox = el("div", { className: "k-modal-body" });
-      if (typeof body === "string") bodyBox.append(el("p", { textContent: body }));
-      else if (body) bodyBox.append(body);
       box.append(bodyBox);
 
       let settled = false;
@@ -118,6 +116,13 @@
         if (opener && typeof opener.focus === "function") opener.focus();
         resolve(value);
       };
+
+      // `body` may be a function, so content that is itself interactive can close
+      // the dialog it sits in. G18's command palette closes on its own Enter, not
+      // on an action button, and without this it would have to fake an Escape.
+      const content = typeof body === "function" ? body({ close }) : body;
+      if (typeof content === "string") bodyBox.append(el("p", { textContent: content }));
+      else if (content) bodyBox.append(content);
 
       const actionRow = el("div", { className: "k-modal-actions" });
       for (const a of actions) {
