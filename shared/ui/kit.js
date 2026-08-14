@@ -250,6 +250,33 @@
     return { node: text(c), sortValue: c, searchText: String(c) };
   }
 
+  // ── CSV export (G17) ────────────────────────────────────────────────────
+  // The one existing export, /api/v1/export/scans.csv, is server-side, and a
+  // server cannot honour the active filter: R04 filters and sorts in the browser,
+  // so those rows exist only there.
+  const CSV_RISKY = /^[=+\-@\t\r]/;
+  function csvCell(v) {
+    const s = String(v == null ? "" : v);
+    // Excel and Sheets EXECUTE a cell beginning = + - @, and quoting does not
+    // stop it — the CSV parser eats the quotes before the formula parser reads
+    // the text. Names arrive as free text (`clean()` only trims), which is all it
+    // takes to make a spreadsheet run something on open.
+    return `"${(CSV_RISKY.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+  }
+  /** RFC 4180 CRLF, plus a BOM so Excel reads UTF-8 instead of mangling every
+      Devanagari name and rupee sign. */
+  const toCsv = (headers, rows) =>
+    "\uFEFF" + [headers, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+
+  function downloadCsv(filename, csv) {
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = el("a", { href: url, download: filename });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   const collator = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base" });
 
   /**
@@ -301,8 +328,23 @@
     // list screens it was built for — inventory, audit, the invoice and payment
     // lists — not on every sub-table of a detail page.
     if (opts.density === true) tools.append(densityControl());
+
+    // G17 — opt-in, like the density control and for the same measured reason:
+    // default-on put three identical controls on one screen (I25).
+    let exportBtn = null;
+    if (opts.exportName) {
+      exportBtn = el("button", { type: "button", className: "btn ghost small", textContent: "Export CSV" });
+      exportBtn.onclick = () => {
+        // `filtered`, not the page: the page is a display detail.
+        downloadCsv(
+          `${opts.exportName}-${new Date().toISOString().slice(0, 10)}.csv`,
+          toCsv(columns.map((c) => c.label), filtered.map((r) => r.map((c) => c.searchText))),
+        );
+      };
+      tools.append(exportBtn);
+    }
     tools.append(count);
-    if (searchable || total != null || opts.density === true) host.append(tools);
+    if (searchable || total != null || opts.density === true || exportBtn) host.append(tools);
 
     const scroll = el("div", { className: "k-table-scroll" });
     const table = el("table");
@@ -395,6 +437,13 @@
       if (capped) msg += ` · ${total - normalised.length} more not loaded`;
       count.className = `k-count${capped ? " k-capped" : ""}`;
       count.textContent = msg;
+      // The export holds only rows the browser has. When the server capped the
+      // load the button says so, rather than handing over a file quietly short.
+      if (exportBtn) {
+        exportBtn.title = capped
+          ? `Exports the ${filtered.length} row(s) shown. ${total - normalised.length} more were not loaded and will not be in the file.`
+          : `Exports the ${filtered.length} row(s) shown, with the current filter and sort applied.`;
+      }
       live.textContent = msg;
 
       const pages = pageSize > 0 ? Math.ceil(filtered.length / pageSize) : 1;

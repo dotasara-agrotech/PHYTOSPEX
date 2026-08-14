@@ -257,7 +257,7 @@ async function renderOverview() {
       recv.rows.slice(0, 10).map((r) => [
         r.number, r.customer, num(inr(r.balancePaise)), num(String(r.daysOverdue)),
         { node: el("span", { className: `tag ${r.bucket === "current" ? "" : r.bucket === "over90" ? "bad" : "warn"}`, textContent: r.bucket }) },
-      ])));
+      ]), { exportName: "receivables" }));
     p.append(c);
   }
 
@@ -332,7 +332,7 @@ async function renderInvoices() {
       { node: el("span", { className: `tag ${i.status === "paid" ? "good" : i.status === "void" ? "bad" : "warn"}`, textContent: i.status }) },
       i.intra_state ? "CGST+SGST" : "IGST",
       { node: invoiceDocs(i) },
-    ])));
+    ]), { exportName: "invoices" }));
 
   if (can("invoice:issue")) p.append(await newInvoiceCard());
 }
@@ -554,7 +554,7 @@ async function renderCustomers() {
       // Defaults to the current financial year to date; the endpoint takes
       // ?from=&to= for any other window.
       { node: can("report:read") ? pdfLink("Statement", `/api/v1/customers/${c.id}/statement.pdf`) : "" },
-    ])));
+    ]), { exportName: "customers" }));
 
   if (can("customer:write")) {
     const card = el("div", { className: "card" });
@@ -755,7 +755,7 @@ async function renderProducts() {
   p.append(table(["SKU", "Name", "Kind", "HSN", { label: "GST %", num: true }, { label: "Price", num: true }, { label: "Warranty", num: true }],
     products.map((pr) => [
       { node: el("span", { className: "mono", textContent: pr.sku }) }, pr.name, pr.kind, pr.hsn_sac,
-      num(String(pr.gst_rate_pct)), num(inr(pr.price_paise)), num(`${pr.warranty_months} mo`)])));
+      num(String(pr.gst_rate_pct)), num(inr(pr.price_paise)), num(`${pr.warranty_months} mo`)]), { exportName: "products" }));
 
   if (can("product:write")) {
     const card = el("div", { className: "card" });
@@ -810,7 +810,7 @@ async function renderSerials() {
       pageSize: 50,
       searchable: true,
       density: true,
-      empty: {
+      empty: { exportName: "inventory",
         title: "No units in inventory",
         message: "Serials arrive from the end-of-line test import, or can be added from the production line (I06).",
       },
@@ -829,7 +829,7 @@ async function renderAudit() {
       { node: el("span", { className: "small", textContent: e.actor_email || "—" }) },
       { node: el("span", { className: "mono", textContent: e.action }) },
       { node: el("span", { className: "small muted", textContent: e.meta_json || "" }) }]),
-    { density: true, pageSize: 25 }));
+    { exportName: "audit-trail", density: true, pageSize: 25 }));
 }
 
 if (TOKEN) start().catch(() => signOut());

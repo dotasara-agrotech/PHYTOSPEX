@@ -66,7 +66,13 @@ const BUDGETS = {
 // The shared kit is charged to all three portals at once, so it gets its own
 // ceiling as well as counting toward each portal's total.
 const SHARED_BUDGETS = {
-  "kit.js": 28 * 1024,   // 28,672 B — today 25,813 (11% headroom)
+  // 30,720 B — today 28,344 (8,346 brotli). Raised from 28 kB by G17's CSV export,
+  // which costs +2,531 raw and +818 on the wire and gives every list view an
+  // export that honours the active filter. This is the SECOND raise of this gate
+  // (tokens.css went 10 -> 11 kB for the neutral palette), which is the number to
+  // watch: the kit is the cost all three portals pay, and a third raise is the
+  // point to ask whether it should be split rather than grown.
+  "kit.js": 30 * 1024,
   "kit.css": 14 * 1024,  // 14,336 B — today 12,467 (15% headroom)
   // 11,264 B — today 10,165. Raised from 10 kB by the neutral-palette change,
   // which tripped this gate at 11.1 kB and was trimmed to 10.2 kB. The ~1.4 kB it

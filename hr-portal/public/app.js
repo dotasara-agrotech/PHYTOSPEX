@@ -289,8 +289,7 @@ async function renderPeopleList() {
       esc(e.department || "—"),
       el("span", { className: "mono", textContent: esc(e.phone || "—") }),
       el("span", { className: `tag ${e.status === "active" ? "good" : e.status === "exited" ? "bad" : "warn"}`, textContent: e.status }),
-    ]),
-  ));
+    ]), { exportName: "people" }));
 
   if (can("employee:create")) {
     const form = el("div", { className: "card" });
@@ -615,7 +614,7 @@ async function renderLeave() {
   });
   const card = el("div", { className: "card" });
   card.append(el("h2", { textContent: "Requests" }));
-  card.append(rows.length ? table(["Employee", "Type", "Dates", "Days", "Status", ""], rows)
+  card.append(rows.length ? table(["Employee", "Type", "Dates", "Days", "Status", ""], rows, { exportName: "leave-requests" })
     : el("p", { className: "muted", textContent: "No requests." }));
   p.append(card);
 }
@@ -684,7 +683,7 @@ async function renderAssets() {
       el("span", { className: `tag ${a.status === "assigned" ? "warn" : "good"}`, textContent: a.status.replace("_", " ") }),
       actions,
     ];
-  })));
+  }), { exportName: "assets" }));
 
   if (can("asset:assign")) {
     const card = el("div", { className: "card" });
@@ -1193,7 +1192,7 @@ async function renderAudit() {
     el("span", { className: "mono", textContent: esc(e.action) }),
     el("span", { className: "small", textContent: esc(e.detail || e.subjectId || "—") }),
     el("span", { className: `tag ${e.outcome === "ok" ? "good" : "bad"}`, textContent: e.outcome }),
-  ]), { density: true, pageSize: 25 }));
+  ]), { exportName: "audit-trail", density: true, pageSize: 25 }));
 }
 
 // Resume an existing session if the tab was reloaded.
@@ -1281,6 +1280,5 @@ async function renderAccounts() {
                    textContent: a.totpEnabled ? "enrolled" : "not yet" }),
       el("span", { className: `tag ${a.disabledAt ? "bad" : "good"}`,
                    textContent: a.disabledAt ? "disabled" : "active" }),
-    ]),
-  ));
+    ]), { exportName: "accounts" }));
 }
