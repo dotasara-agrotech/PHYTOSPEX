@@ -184,12 +184,14 @@
       root.append(section("orgChart (J19)", chart, { block: true }));
     }
 
-    // --- the grower portal's command palette (G18) ---------------------------
-    // Portal-scoped for the same reason as the org chart above. The palette lives
+    // --- the command palette (G18, shared by I28) ----------------------------
+    // Both portals that have one, now that the styling is shared: I28 moved the
+    // palette into shared/ui and its CSS into kit.css, and leaving the fixture on
+    // one portal would have left the other's rendering unguarded. The palette lives
     // in a modal the fixture cannot open, so its inner markup is rendered flat:
-    // what needs guarding is the selected-row highlight, which is a token tint and
-    // would vanish silently if that token moved.
-    if (portal === "portal") {
+    // what needs guarding is the selected-row highlight, a token tint that would
+    // vanish silently if that token moved.
+    if (portal === "portal" || portal === "sales-portal") {
       const pal = el("div", "card palette");
       const inp = vr("palette.input", el("input", "palette-input"));
       inp.type = "search";

@@ -310,6 +310,9 @@
     attrs(live, { role: "status", "aria-live": "polite" });
 
     const normalised = rows.map((r) => r.map(cell));
+    // Normalised row -> its ORIGINAL index. Filtering and sorting reorder the
+    // rows, so the position on the page says nothing about which record it is.
+    const indexOfRow = new Map(normalised.map((n, i) => [n, i]));
     let filtered = normalised;
     let page = 0;
     let sortCol = null;
@@ -413,6 +416,16 @@
       tbody.innerHTML = "";
       for (const [ri, r] of paged.entries()) {
         const tr = el("tr");
+        // I28 — a stable handle so a search result can land on this row.
+        // `rowKeys` is a parallel array rather than a callback: the callback
+        // would be handed the mapped cell array and a PAGE index, neither of
+        // which identifies a record once a filter or a sort has moved it.
+        // tabindex -1 keeps the row out of the tab order but lets focus() reach
+        // it, which is what a screen reader follows.
+        if (opts.rowKeys) {
+          const k = opts.rowKeys[indexOfRow.get(r)];
+          if (k) { tr.dataset.key = String(k); tr.tabIndex = -1; }
+        }
         if (zebra && ri % 2) tr.style.background = "var(--cream-muted)";
         r.forEach((c, i) => {
           const col = columns[i] || {};
@@ -635,12 +648,41 @@
     return { parse, go, start: () => onRoute(parse()) };
   }
 
+  // ── lazy palette (I28) ──────────────────────────────────
+  // A few kB most page loads never use, and carrying it put the grower portal
+  // over its wire budget. The shortcut registers here; the code is fetched the
+  // first time somebody reaches for it. A same-origin <script> is CSP-clean.
+  function lazyPalette(src, cfg) {
+    let instance = null;
+    let loading = null;
+    const boot = async () => {
+      if (!instance) {
+        if (!global.UI.palette) {
+          loading = loading || new Promise((ok, no) => {
+            const s = el("script", { src });
+            s.onload = ok;
+            s.onerror = no;
+            document.head.append(s);
+          });
+          await loading;
+        }
+        instance = global.UI.palette({ ...cfg, bind: false });
+      }
+      instance.open();
+    };
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); boot(); }
+    });
+    const b = cfg.buttonId && document.getElementById(cfg.buttonId);
+    if (b) b.addEventListener("click", boot);
+  }
+
   global.UI = {
     el, attrs, text,
     toast, modal, alert: alert_, confirm: confirm_, prompt: prompt_, KEEP_OPEN,
     notice, tag, emptyState, skeleton,
     dataTable, table,
-    wireTablist, router,
+    wireTablist, router, lazyPalette,
     applyDensity, currentDensity, densityControl,
   };
   // Restore the stored density before anything renders.
