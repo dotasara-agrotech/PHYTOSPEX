@@ -317,6 +317,8 @@ async function render(view) {
 // Wire one-time listeners once the panel is live.
 function wireApp() {
   document.querySelectorAll("#nav button").forEach((a) => a.addEventListener("click", () => ROUTE.go(a.dataset.view)));
+  const pal = $("palette-open");
+  if (pal) pal.addEventListener("click", openPalette);
   $("refresh").addEventListener("click", () => { const a = document.querySelector("#nav button.active"); if (a) render(a.dataset.view); });
   $("logout").addEventListener("click", logout);
   $("export-csv").addEventListener("click", exportCsv);
@@ -442,6 +444,169 @@ function paintCursor() {
 // One listener for the life of the page. It does nothing unless the scans view
 // is showing and focus is not in a field — otherwise typing "a" in the org
 // filter would accept a scan.
+// ─────────────────────────── command palette (G18) ───────────────────────
+//
+// This portal had no text search of any kind: reaching one scan meant reading down
+// the table, and growers and devices had chips and nothing else.
+//
+// WHAT IT CAN JUMP TO is limited by the product, not the palette. `scans/<id>` is
+// the only detail route here (R09), so a scan opens properly. Growers, devices and
+// orgs have no detail view — G13, the device timeline, is not built — so the
+// palette opens the owning view, scrolls the row into sight and focuses it. Those
+// become real links when the detail views exist.
+let paletteIndex = null;
+let paletteFetchedAt = 0;
+
+async function paletteData() {
+  // Rebuilt at most twice a minute: it is opened far more often than the data
+  // changes, and four requests per open is worse than half a minute of stale.
+  if (paletteIndex && Date.now() - paletteFetchedAt < 30000) return paletteIndex;
+  const [scans, growers, devices, orgs] = await Promise.all([
+    api("/api/v1/scans").catch(() => []),
+    api("/api/v1/growers").catch(() => []),
+    api("/api/v1/devices").catch(() => []),
+    api("/api/v1/orgs").catch(() => []),
+  ]);
+  const items = [];
+  // `terms: v` because the id and the label differ — the "devices" view is titled
+  // "Fleet", so searching the word a URL uses found nothing until this was here.
+  for (const v of views) {
+    items.push({ kind: "view", label: titles[v] || v, hint: "view", terms: v, go: () => ROUTE.go(v) });
+  }
+  for (const s of scans) {
+    items.push({
+      kind: "scan",
+      label: `${s.crop || "scan"}${s.plot ? ` · ${s.plot}` : ""}`,
+      hint: `${s.deviceSerial || "no device"} · ${fmtDate(s.capturedAt)}`,
+      terms: [s.id, s.deviceSerial, s.crop, s.plot].filter(Boolean).join(" "),
+      go: () => ROUTE.go(`scans/${encodeURIComponent(s.id)}`),
+    });
+  }
+  for (const g of growers) {
+    items.push({ kind: "grower", label: g.name || g.email, hint: g.email,
+      terms: `${g.name || ""} ${g.email}`, go: () => flashRow("growers", g.email) });
+  }
+  for (const d of devices) {
+    items.push({ kind: "device", label: d.serial, hint: `${d.scans} scan(s)`,
+      terms: d.serial, go: () => flashRow("devices", d.serial) });
+  }
+  for (const o of orgs) {
+    items.push({ kind: "org", label: o.name || o.slug, hint: "scope every view to this org",
+      terms: `${o.name || ""} ${o.slug || ""}`,
+      go: () => {
+        const sel = $("org-filter");
+        if (sel) { sel.value = o.slug; sel.dispatchEvent(new Event("change")); }
+      } });
+  }
+  paletteIndex = items;
+  paletteFetchedAt = Date.now();
+  return items;
+}
+
+/** Open a view, then put the named row in front of the user. */
+async function flashRow(view, key) {
+  ROUTE.go(view);
+  // The view renders async; wait for the row rather than guess a delay.
+  for (let i = 0; i < 40; i++) {
+    const row = document.querySelector(`#view-${view} tr[data-key="${CSS.escape(key)}"]`);
+    if (row) {
+      row.scrollIntoView({ block: "center", behavior: "auto" });
+      row.classList.add("flash");
+      // Focus announces the row to a screen reader; a colour flash does not.
+      row.focus({ preventScroll: true });
+      setTimeout(() => row.classList.remove("flash"), 1600);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+function scoreMatch(item, q) {
+  const hay = `${item.label} ${item.hint || ""} ${item.terms || ""}`.toLowerCase();
+  const i = hay.indexOf(q);
+  if (i < 0) return -1;
+  // Exact then prefix: a full serial typed out wants that serial, not the twenty
+  // scans mentioning it.
+  if ((item.terms || item.label).toLowerCase() === q) return 0;
+  return i === 0 ? 1 : 2 + Math.min(i, 40);
+}
+
+// UI.el, not a bare el(): unlike the other two portals this one has no el()
+// helper — it builds with innerHTML — so the kit's must be named.
+async function openPalette() {
+  if (document.querySelector(".k-backdrop")) return;   // one dialog at a time
+  const items = await paletteData();
+
+  await UI.modal({
+    title: "Go to",
+    size: "34rem",
+    body: ({ close }) => {
+      const wrap = UI.el("div", { className: "palette" });
+      const input = UI.el("input", { type: "search", className: "palette-input", placeholder: "Serial, grower, crop, plot or view…" });
+      input.setAttribute("aria-label", "Search scans, growers, devices and views");
+      const list = UI.el("ul", { className: "palette-list" });
+      list.setAttribute("role", "listbox");
+      const empty = UI.el("p", { className: "muted small", textContent: "Type to search. ↑ ↓ to move, Enter to open." });
+      wrap.append(input, list, empty);
+
+      let shown = [];
+      let cursor = 0;
+
+      const paint = () => {
+        list.innerHTML = "";
+        shown.forEach((it, i) => {
+          const li = UI.el("li", { className: `palette-item${i === cursor ? " on" : ""}` });
+          li.setAttribute("role", "option");
+          li.setAttribute("aria-selected", String(i === cursor));
+          li.append(UI.el("span", { className: "palette-kind", textContent: it.kind }));
+          li.append(UI.el("span", { className: "palette-label", textContent: it.label }));
+          if (it.hint) li.append(UI.el("span", { className: "palette-hint muted small", textContent: it.hint }));
+          li.onclick = () => { close(null); it.go(); };
+          list.append(li);
+        });
+        empty.hidden = shown.length > 0;
+      };
+
+      const search = () => {
+        const q = input.value.trim().toLowerCase();
+        shown = !q ? [] : items
+          .map((it) => ({ it, s: scoreMatch(it, q) }))
+          .filter((x) => x.s >= 0)
+          .sort((a, b) => a.s - b.s)
+          .slice(0, 20)
+          .map((x) => x.it);
+        cursor = 0;
+        paint();
+      };
+
+      input.oninput = search;
+      input.onkeydown = (ev) => {
+        if (ev.key === "ArrowDown") { ev.preventDefault(); cursor = Math.min(cursor + 1, shown.length - 1); paint(); }
+        else if (ev.key === "ArrowUp") { ev.preventDefault(); cursor = Math.max(cursor - 1, 0); paint(); }
+        else if (ev.key === "Enter" && shown[cursor]) {
+          ev.preventDefault();
+          const chosen = shown[cursor];
+          close(null);
+          chosen.go();
+        }
+      };
+      setTimeout(() => input.focus(), 0);
+      return wrap;
+    },
+    actions: [],
+  });
+}
+
+// ⌘K / Ctrl+K, deliberately OUTSIDE the scans-only handler below: the palette is
+// how you leave a view, so it cannot be scoped to one. It fires inside a text box
+// too, which is the convention every editor already teaches.
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openPalette();
+  }
+});
+
 document.addEventListener("keydown", async (e) => {
   if ($("view-scans").hidden) return;
   if (document.querySelector(".k-backdrop")) return;           // a dialog owns the keyboard
@@ -566,7 +731,9 @@ function wireScanClicks(viewId) {
 // ---------- growers ----------
 async function renderGrowers() {
   const g = await api("/api/v1/growers");
-  const rows = g.map((u) => `<tr>
+  // G18 — the palette lands on a row, so a row needs an identity. tabindex="-1"
+  // makes it focusable programmatically without adding it to the tab order.
+  const rows = g.map((u) => `<tr data-key="${esc(u.email)}" tabindex="-1">
     <td>${esc(u.name) || "—"}</td><td>${esc(u.email)}</td><td>${fmtDay(u.createdAt)}</td>
     <td>${u.scanCount}</td><td>${u.lastScanAt ? fmtDate(u.lastScanAt) : "—"}</td>
     <td>${u.lastScore != null ? dot(u.lastScore) : "—"}</td></tr>`).join("");
@@ -578,7 +745,7 @@ async function renderGrowers() {
 // ---------- devices / fleet ----------
 async function renderDevices() {
   const d = await api("/api/v1/devices");
-  const rows = d.map((x) => `<tr><td>${esc(x.serial)}</td><td>${x.scans}</td><td>${fmtDate(x.lastSeen)}</td><td>${esc((x.crops || []).join(", ")) || "—"}</td></tr>`).join("");
+  const rows = d.map((x) => `<tr data-key="${esc(x.serial)}" tabindex="-1"><td>${esc(x.serial)}</td><td>${x.scans}</td><td>${fmtDate(x.lastSeen)}</td><td>${esc((x.crops || []).join(", ")) || "—"}</td></tr>`).join("");
   $("view-devices").innerHTML = `<div class="card wide"><h2>Device fleet <span class="muted">· ${d.length} units</span></h2>
     <div class="tablewrap"><table><thead><tr><th>Serial</th><th>Scans</th><th>Last seen</th><th>Crops tested</th></tr></thead>
     <tbody>${rows}</tbody></table></div>${d.length ? "" : '<p class="empty">No devices have synced yet.</p>'}</div>`;
