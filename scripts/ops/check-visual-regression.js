@@ -148,6 +148,7 @@ function serialise(data) {
     lines.push(`      "overflow": ${JSON.stringify(c.overflow)},`);
     lines.push(`      "surface": ${JSON.stringify(c.surface)},`);
     lines.push(`      "bodyFont": ${JSON.stringify(c.bodyFont)},`);
+    lines.push(`      "csvFirstRow": ${JSON.stringify(c.csvFirstRow)},`);
     lines.push('      "nodes": {');
     const nks = Object.keys(c.nodes).sort();
     nks.forEach((nk, ni) => {
@@ -249,6 +250,7 @@ for (const key of [...keys].sort()) {
   }
   if (b.surface !== f.surface) note(key, "page background", b.surface, f.surface);
   if (b.bodyFont !== f.bodyFont) note(key, "body typography", b.bodyFont, f.bodyFont);
+  if (b.csvFirstRow !== f.csvFirstRow) note(key, "CSV export row", b.csvFirstRow, f.csvFirstRow);
 
   const nodeKeys = new Set([...Object.keys(b.nodes), ...Object.keys(f.nodes)]);
   for (const nk of [...nodeKeys].sort()) {

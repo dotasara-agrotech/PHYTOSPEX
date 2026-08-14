@@ -191,6 +191,9 @@
     // `total` above the row count exercises the capped-count path (R04), which is
     // the state that used to be a silent slice(0, 200).
     const rows = [
+      // A cell that Excel and Sheets would EXECUTE on open. It is here so the CSV
+      // export's injection guard is exercised by CI rather than by hand.
+      ["PHX-0000", '=HYPERLINK("http://evil.example","x")', "in stock", "1"],
       ["PHX-0001", "Kangra FPO", "in stock", "14"],
       ["PHX-0002", "Solan Growers", "allocated", "9"],
       ["PHX-0003", "Mandi Collective", "dispatched", "31"],
@@ -207,7 +210,7 @@
     const table = UI.table(
       ["Serial", "Customer", "Status", "Scans"],
       rows,
-      { pageSize: 5, searchable: false, total: 247, zebra: true },
+      { pageSize: 5, searchable: false, total: 247, zebra: true, exportName: "fixture" },
     );
     root.append(section("dataTable", vr("table", table), { block: true }));
 
@@ -224,6 +227,26 @@
     const tds = table.querySelectorAll("tbody tr:first-child td");
     if (tds[0]) tds[0].setAttribute("data-vr", "table.td1");
     if (tds[2]) tds[2].setAttribute("data-vr", "table.td3");
+  }
+
+  // G17 — press the export button and keep what came out. The Blob is intercepted
+  // rather than downloaded, so nothing touches the filesystem.
+  let csvSample = "(not captured)";
+  function captureCsv() {
+    const btn = [...document.querySelectorAll(".k-table-tools button")]
+      .find((b) => b.textContent === "Export CSV");
+    if (!btn) { csvSample = "(no export button)"; return; }
+    const origUrl = URL.createObjectURL;
+    const origClick = HTMLAnchorElement.prototype.click;
+    let blob = null;
+    URL.createObjectURL = (b) => { blob = b; return origUrl.call(URL, b); };
+    HTMLAnchorElement.prototype.click = function () { /* never actually download */ };
+    try { btn.click(); } finally {
+      URL.createObjectURL = origUrl;
+      HTMLAnchorElement.prototype.click = origClick;
+    }
+    if (!blob) { csvSample = "(no blob)"; return; }
+    return blob.text().then((txt) => { csvSample = txt.split("\r\n")[1] || "(no data row)"; });
   }
 
   /** Everything worth diffing about one element. */
@@ -282,6 +305,10 @@
         overflowing: doc.scrollWidth > doc.clientWidth,
       },
       surface: getComputedStyle(document.body).backgroundColor,
+      // G17 — the first data row of the real export. Pins the escaping and the
+      // injection guard: drop the guard and this line loses its leading
+      // apostrophe, which is a one-line, obvious diff in the baseline.
+      csvFirstRow: csvSample,
       // Body typography as a document-level fact, because the per-element `font`
       // below cannot be trusted to carry it. Under the pinned Chromium 124 a plain
       // <div> reports font-weight 400 while its <section> parent reports the
@@ -366,6 +393,7 @@
       return new Promise((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(resolve)));
     })
+    .then(captureCsv)
     .then(() => {
       // Force a synchronous style and layout flush before reading anything.
       // Without it Chromium hands back computed values from a partially recalced
