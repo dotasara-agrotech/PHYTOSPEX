@@ -320,6 +320,125 @@ function invoiceDocs(inv) {
   return row;
 }
 
+// ───────────────────────── bulk actions (I29)
+//
+// The roadmap said the UI makes the warehouse work one at a time. It was worse
+// than that: the sales portal could create an invoice and then do nothing further
+// to it. dispatch, deliver, void and record-payment are all implemented, tested
+// and audited on the server, and NOT ONE of them had a caller in the UI — the
+// only writes the portal made were customers, products, invoices and sign-in.
+// So this phase has to give an invoice its actions before it can give them in
+// bulk; selecting many is the easy half.
+//
+// Every action runs one request per invoice, sequentially, and reports what
+// happened to each. There is deliberately no bulk endpoint: if the third invoice
+// in a batch is refused, the two that legitimately dispatched should stay
+// dispatched. A batch here is a convenience for the operator, not a transaction.
+const selected = new Map();
+
+/** Run one request per item and report the outcome of each. */
+async function runBulk({ title, items, verb, run }) {
+  const results = [];
+  for (const it of items) {
+    try {
+      results.push({ it, ok: true, detail: await run(it) });
+    } catch (e) {
+      // The server's refusals are the useful part — "not allocated", "e-way bill
+      // required", "more than the balance outstanding" — so they are shown as
+      // written rather than collapsed into "failed".
+      results.push({ it, ok: false, detail: e.message, error: e.body && e.body.error });
+    }
+  }
+  const good = results.filter((r) => r.ok);
+  const bad = results.filter((r) => !r.ok);
+
+  await UI.modal({
+    title: `${title}: ${good.length} of ${results.length} ${verb}`,
+    size: "34rem",
+    actions: [{ label: "Close", value: null }],
+    body: () => {
+      const wrap = el("div");
+      if (bad.length) {
+        wrap.append(UI.notice(
+          `${bad.length} invoice(s) were not ${verb}. Nothing was rolled back — the ones that succeeded are done.`,
+          "warn"));
+      }
+      wrap.append(table(["Invoice", "Result", "Detail"], results.map((r) => [
+        { node: el("span", { className: "mono", textContent: r.it.number }) },
+        { node: el("span", { className: `tag ${r.ok ? "good" : "bad"}`, textContent: r.ok ? verb : "refused" }) },
+        r.detail || "",
+      ])));
+      return wrap;
+    },
+  });
+  renderInvoices();
+}
+
+async function bulkDispatch(items) {
+  // An e-way bill above the threshold is a legal document, not a warning to click
+  // past. The server refuses without one unless `acknowledgeNoEway` is sent, and a
+  // bulk action must never send that on the operator's behalf — those invoices
+  // come back refused, by name, and can be dispatched singly with the number.
+  const destination = await UI.prompt(
+    "Destination. Each invoice is dispatched separately; any that needs an e-way bill is refused and listed, not waved through.",
+    { title: `Dispatch ${items.length} invoice(s)`, value: "in transit", confirmLabel: "Dispatch" },
+  );
+  if (destination === null) return;
+  await runBulk({
+    title: "Dispatch", verb: "dispatched", items,
+    run: async (inv) => {
+      const r = await api("POST", `/api/v1/invoices/${inv.id}/dispatch`, { destination });
+      return r.warning ? `challan ${r.challanNo} — ${r.warning}` : `challan ${r.challanNo}`;
+    },
+  });
+}
+
+async function bulkDeliver(items) {
+  await runBulk({
+    title: "Mark delivered", verb: "delivered", items,
+    run: async (inv) => { await api("POST", `/api/v1/invoices/${inv.id}/deliver`, {}); return "received by customer"; },
+  });
+}
+
+async function bulkPayment(items) {
+  // Each invoice owes a different amount, so "record payment" in bulk can only
+  // honestly mean "settle what is outstanding on each". The balances come from
+  // the receivables report; anything not on it owes nothing and is skipped
+  // rather than sent and refused as an overpayment.
+  const { rows } = await api("GET", "/api/v1/reports/receivables");
+  const owed = new Map((rows || []).map((r) => [r.number, r.balancePaise]));
+  const mode = await UI.prompt(
+    "Mode (upi, neft, rtgs, cheque, cash, card). This records the FULL outstanding balance of each selected invoice — for a part payment, record it on the invoice itself.",
+    { title: `Record payment on ${items.length} invoice(s)`, value: "upi", confirmLabel: "Record" },
+  );
+  if (mode === null) return;
+  await runBulk({
+    title: "Payment", verb: "recorded", items,
+    run: async (inv) => {
+      const bal = owed.get(inv.number);
+      if (!bal) throw new Error("nothing outstanding on this invoice");
+      await api("POST", `/api/v1/invoices/${inv.id}/payments`, { amountPaise: bal, mode });
+      return `${inr(bal)} recorded`;
+    },
+  });
+}
+
+/** Download rather than open: a batch of new tabs is blocked after the first. */
+async function bulkDownload(items) {
+  await runBulk({
+    title: "Download", verb: "downloaded", items,
+    run: async (inv) => {
+      const res = await fetch(`/api/v1/invoices/${inv.id}/pdf`, { headers: { authorization: `Bearer ${TOKEN}` } });
+      if (!res.ok) throw new Error(`the server would not produce it (HTTP ${res.status})`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = el("a", { href: url, download: `${inv.number.replace(/[/\\]/g, "-")}.pdf` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      return "saved";
+    },
+  });
+}
+
 // ───────────────────────── invoices
 async function renderInvoices() {
   const { invoices, nextNumber } = await api("GET", "/api/v1/invoices");
@@ -329,8 +448,62 @@ async function renderInvoices() {
     el("span", { className: "muted small", textContent: `Next: ${nextNumber.fy} / ${String(nextNumber.next).padStart(4, "0")}` }),
   ]));
 
-  p.append(table(["Number", "Date", "Customer", { label: "Total", num: true }, "Status", "Tax", "Documents"],
+  // I29 — selection lives here rather than in UI.dataTable. Only this list needs
+  // it today, and the kit is 40 bytes under its ceiling; promoting it is the
+  // conversation to have when a second list wants it, exactly as the palette was.
+  selected.clear();
+  const actionable = invoices.filter((i) => i.status !== "void");
+  const bar = el("div", { className: "bulkbar", hidden: true });
+  const count = el("span", { className: "small" });
+  const boxes = new Map();
+
+  const refresh = () => {
+    count.textContent = `${selected.size} selected`;
+    bar.hidden = selected.size === 0;
+  };
+  const toggle = (inv, on) => {
+    if (on) selected.set(inv.id, inv); else selected.delete(inv.id);
+    refresh();
+  };
+
+  const checkbox = (inv) => {
+    const cb = el("input", { type: "checkbox" });
+    cb.setAttribute("aria-label", `Select invoice ${inv.number}`);
+    cb.onchange = () => toggle(inv, cb.checked);
+    boxes.set(inv.id, cb);
+    return cb;
+  };
+
+  const selectAll = el("button", { className: "btn ghost small", type: "button",
+    textContent: `Select all ${actionable.length}` });
+  selectAll.onclick = () => {
+    actionable.forEach((i) => { selected.set(i.id, i); const b = boxes.get(i.id); if (b) b.checked = true; });
+    refresh();
+  };
+  const clear = el("button", { className: "btn ghost small", type: "button", textContent: "Clear" });
+  clear.onclick = () => { selected.clear(); boxes.forEach((b) => { b.checked = false; }); refresh(); };
+
+  const act = (label, fn, allowed) => {
+    if (!allowed) return null;
+    const b = el("button", { className: "btn small", type: "button", textContent: label });
+    b.onclick = () => fn([...selected.values()]);
+    return b;
+  };
+  bar.append(count, selectAll, clear);
+  [
+    act("Download PDFs", bulkDownload, true),
+    act("Dispatch", bulkDispatch, can("dispatch:write")),
+    act("Mark delivered", bulkDeliver, can("dispatch:write")),
+    act("Record payment", bulkPayment, can("payment:record") && can("report:read")),
+  ].filter(Boolean).forEach((b) => bar.append(b));
+  p.append(bar);
+  refresh();
+
+  p.append(table([" ", "Number", "Date", "Customer", { label: "Total", num: true }, "Status", "Tax", "Documents"],
     invoices.map((i) => [
+      // A void invoice ships nothing and warrants nothing, so it offers no box
+      // rather than a box that every action would refuse.
+      { node: i.status === "void" ? el("span", { textContent: "" }) : checkbox(i), text: "" },
       { node: el("span", { className: "mono", textContent: i.number }) },
       i.date, i.customer_name || "—", num(inr(i.total_paise)),
       { node: el("span", { className: `tag ${i.status === "paid" ? "good" : i.status === "void" ? "bad" : "warn"}`, textContent: i.status }) },
