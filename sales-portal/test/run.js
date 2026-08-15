@@ -1032,6 +1032,48 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(r.status, 200);
     assert.strictEqual((await dbmod.get("SELECT status FROM serial_unit WHERE serial_no='PHY-0001'")).status, "delivered");
   });
+  // I27 — the timeline is drawn from this endpoint, and the reason it needs its
+  // own checks is that the obvious reading of it is empty. invoice.issued,
+  // invoice.dispatched and invoice.delivered are the events that move a serial,
+  // and all three are filed against the INVOICE. Measured before this phase: a
+  // unit invoiced, dispatched and delivered returned ZERO history entries.
+  await check("a delivered unit's history contains the steps that moved it", async () => {
+    const r = await call("GET", "/api/v1/serials/PHY-0001", { token: sales });
+    assert.strictEqual(r.status, 200);
+    const actions = r.body.history.map((h) => h.action);
+    for (const a of ["invoice.issued", "invoice.dispatched", "invoice.delivered"]) {
+      assert.ok(actions.includes(a), `${a} must appear in the unit's history, got ${actions.join(", ") || "nothing"}`);
+    }
+  });
+
+  await check("each entry says which subject it was filed under", async () => {
+    const r = await call("GET", "/api/v1/serials/PHY-0001", { token: sales });
+    const issued = r.body.history.find((h) => h.action === "invoice.issued");
+    assert.strictEqual(issued.scope, "invoice",
+      "the UI labels these as recorded against the invoice; the scope is what lets it");
+    assert.ok(r.body.history.every((h) => h.scope === "serial" || h.scope === "invoice"));
+  });
+
+  await check("history is newest first, so the timeline can read it in order", async () => {
+    const at = (await call("GET", "/api/v1/serials/PHY-0001", { token: sales })).body.history.map((h) => h.at);
+    assert.deepStrictEqual(at, [...at].sort().reverse(), "entries must be sorted by time, descending");
+  });
+
+  await check("a unit that was never sold pulls in nobody else's invoice", async () => {
+    // Imported here rather than reusing a fixture serial: every one of those is
+    // invoiced somewhere in this file, and a test that silently depends on which
+    // ones are still free breaks the first time somebody sells another.
+    const imp = await call("POST", "/api/v1/serials/import", {
+      token: store, body: { productId: product.id, batchNo: "B-I27", units: [{ serialNo: "PHY-7777" }] },
+    });
+    assert.strictEqual(imp.status, 201);
+    const unsold = await call("GET", "/api/v1/serials/PHY-7777", { token: sales });
+    assert.strictEqual(unsold.status, 200);
+    assert.strictEqual(unsold.body.serial.invoice_id, null, "never invoiced");
+    assert.ok(!unsold.body.history.some((h) => h.scope === "invoice"),
+      "with no invoice there is no invoice history to borrow");
+  });
+
   await check("warranty lookup answers the support desk's question", async () => {
     const r = await call("GET", "/api/v1/warranty/PHY-0001", { token: sales });
     assert.strictEqual(r.status, 200);

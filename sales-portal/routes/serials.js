@@ -64,9 +64,25 @@ async function register(router) {
        LEFT JOIN customer c ON c.id = s.customer_id
        WHERE s.serial_no = ? OR s.id = ?`, req.params.serial, req.params.serial);
     if (!s) return fail(res, 404, "not_found", "No such serial.");
+
+    // I27 — the history a unit actually has is not all filed under the unit.
+    // Measured: a serial invoiced, dispatched and delivered through the normal
+    // flow came back with ZERO entries here, because invoice.issued,
+    // invoice.dispatched and invoice.delivered are recorded against the INVOICE
+    // even though they are the events that moved this serial. Reading the
+    // invoice's entries too is what makes this endpoint answer the question its
+    // shape implies. It adds no audit rows — writing one per serial per step
+    // would multiply the trail by the size of every invoice — and each entry says
+    // which subject it was filed under so the UI can be honest about it.
+    const own = (await audit.forSubject("serial", s.id)).map((e) => ({ ...e, scope: "serial" }));
+    const viaInvoice = s.invoice_id
+      ? (await audit.forSubject("invoice", s.invoice_id)).map((e) => ({ ...e, scope: "invoice" }))
+      : [];
+    const history = [...own, ...viaInvoice].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+
     json(res, 200, {
       serial: s,
-      history: await audit.forSubject("serial", s.id),
+      history,
       allowedTransitions: TRANSITIONS[s.status] || [],
     });
   });

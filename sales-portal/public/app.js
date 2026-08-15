@@ -183,6 +183,8 @@ async function onRoute({ view, id }) {
   const tab = VISIBLE_TABS.find((t) => t.id === view) || VISIBLE_TABS[0];
   // I25 — `#/customers/<id>` opens one customer; `#/customers` is the list.
   customerView.id = tab.id === "customers" ? id : null;
+  // I27 — `#/inventory/<serial>` opens one unit; `#/inventory` is the list.
+  serialView.id = tab.id === "inventory" ? id : null;
   // Normalise an unknown or absent view in the URL rather than ignoring it, so
   // the address bar always describes what is actually on screen.
   if (tab.id !== view) return ROUTE.go(tab.id, { replace: true });
@@ -788,7 +790,141 @@ async function renderProducts() {
 }
 
 // ───────────────────────── inventory
+let serialView = { id: null };
+const openSerial = (serialNo) => ROUTE.go(`inventory/${encodeURIComponent(serialNo)}`);
+
+// I27 — the life of one unit.
+//
+// The five steps are the product's own state machine (routes/serials.js), not a
+// guess: in_stock -> allocated -> dispatched -> delivered, with warranty running
+// from the invoice date. `rma_open`, `quarantine` and `written_off` are real
+// states too, but they are departures from the line rather than points on it, so
+// they show as the current state instead of pretending to be a sixth step.
+const LIFECYCLE = [
+  { key: "in_stock", label: "In stock", note: "Entered stock from the end-of-line test import (I06)." },
+  { key: "allocated", label: "Allocated", note: "Reserved for a customer by an issued invoice." },
+  { key: "dispatched", label: "Dispatched", note: "Left the warehouse against a delivery challan." },
+  { key: "delivered", label: "Delivered", note: "Received by the customer." },
+];
+const OFF_LINE = { rma_open: "RMA open", rma_closed: "RMA closed", quarantine: "Quarantined", written_off: "Written off" };
+
+/** The audit entry that best explains a step, if the trail has one. */
+function stepEvent(history, actions) {
+  return history.find((h) => actions.includes(h.action)) || null;
+}
+
+const when = (iso) => (iso ? new Date(iso).toLocaleString() : null);
+
+async function renderSerial(serialNo) {
+  const { serial: s, history, allowedTransitions } = await api("GET", `/api/v1/serials/${encodeURIComponent(serialNo)}`);
+  const p = $("panel"); p.innerHTML = "";
+
+  const back = el("button", { className: "btn ghost small", type: "button", textContent: "← All inventory" });
+  back.onclick = () => ROUTE.go("inventory");
+  p.append(el("div", { className: "spread" }, [
+    el("h1", {}, [el("span", { className: "mono", textContent: s.serial_no })]),
+    back,
+  ]));
+
+  const head = el("div", { className: "card" });
+  head.append(el("div", { className: "muted small", textContent:
+    [s.product_name, s.hw_rev && `rev ${s.hw_rev}`, s.batch_no && `batch ${s.batch_no}`].filter(Boolean).join(" · ") }));
+  if (s.customer_name) {
+    const line = el("div", { className: "small" });
+    line.append(document.createTextNode("Sold to "));
+    line.append(linkButton(s.customer_name, () => openCustomer(s.customer_id)));
+    head.append(line);
+  }
+  if (OFF_LINE[s.status]) head.append(UI.notice(`This unit is ${OFF_LINE[s.status].toLowerCase()}.`, s.status === "written_off" ? "bad" : "warn"));
+  p.append(head);
+
+  // Where the unit has reached. An off-line state keeps whatever it had reached
+  // before, so a returned unit still shows that it was delivered.
+  const reached = LIFECYCLE.findIndex((x) => x.key === s.status);
+  const doneTo = reached >= 0 ? reached : (s.invoice_id ? LIFECYCLE.length - 1 : 0);
+
+  const ol = el("ol", { className: "timeline" });
+  LIFECYCLE.forEach((step, i) => {
+    const li = el("li", { className: `timeline-step ${i < doneTo ? "done" : i === doneTo ? "now" : "future"}` });
+    li.append(el("span", { className: "timeline-dot", "aria-hidden": "true" }));
+    const body = el("div", { className: "timeline-body" });
+    body.append(el("div", { className: "timeline-label", textContent: step.label }));
+
+    const ev = stepEvent(history, {
+      in_stock: ["serial.imported"],
+      allocated: ["invoice.issued"],
+      dispatched: ["invoice.dispatched"],
+      delivered: ["invoice.delivered"],
+    }[step.key] || []);
+    const at = step.key === "in_stock" ? s.created_at : ev && ev.at;
+
+    if (at) {
+      const line = el("div", { className: "muted small", textContent: when(at) + (ev && ev.actor_email ? ` · ${ev.actor_email}` : "") });
+      body.append(line);
+      // Say where the record came from. These three steps are filed against the
+      // invoice, not the unit, and pretending otherwise would misdescribe the
+      // trail somebody may later have to defend.
+      if (ev && ev.scope === "invoice") {
+        body.append(el("div", { className: "muted small", textContent: "recorded against the invoice" }));
+      }
+    } else if (i <= doneTo) {
+      body.append(el("div", { className: "muted small", textContent: "no entry in the trail for this step" }));
+    } else {
+      body.append(el("div", { className: "muted small", textContent: step.note }));
+    }
+
+    // The documents issued at each step.
+    const docs = el("div", { className: "row" });
+    if (i <= doneTo && s.invoice_id) {
+      if (step.key === "allocated") docs.append(pdfLink("Invoice", `/api/v1/invoices/${s.invoice_id}/pdf`));
+      if (step.key === "dispatched") {
+        docs.append(pdfLink("Challan", `/api/v1/invoices/${s.invoice_id}/challan.pdf`));
+        docs.append(pdfLink("Packing list", `/api/v1/invoices/${s.invoice_id}/packing-list.pdf`));
+      }
+      if (step.key === "delivered") docs.append(pdfLink("Warranty", `/api/v1/warranty/${encodeURIComponent(s.serial_no)}/pdf`));
+    }
+    if (docs.childNodes.length) body.append(docs);
+    li.append(body);
+    ol.append(li);
+  });
+
+  const card = el("div", { className: "card" });
+  card.append(el("h2", { textContent: "Life of this unit" }));
+  card.append(ol);
+  p.append(card);
+
+  if (s.warranty_start || s.warranty_end) {
+    const w = el("div", { className: "card" });
+    w.append(el("h2", { textContent: "Warranty" }));
+    const ends = s.warranty_end ? new Date(s.warranty_end) : null;
+    const live = ends ? ends >= new Date() : null;
+    w.append(el("p", { className: "small", textContent:
+      `${s.warranty_start || "—"} to ${s.warranty_end || "—"}` }));
+    if (live !== null) w.append(el("span", { className: `tag ${live ? "good" : "bad"}`, textContent: live ? "in warranty" : "expired" }));
+    w.append(el("div", { className: "row" }, pdfLink("Warranty certificate", `/api/v1/warranty/${encodeURIComponent(s.serial_no)}/pdf`)));
+    p.append(w);
+  }
+
+  // The raw trail, because the timeline is an interpretation of it and the
+  // interpretation should never be the only thing on offer.
+  const trail = el("div", { className: "card" });
+  trail.append(el("h2", { textContent: `Audit trail (${history.length})` }));
+  trail.append(history.length
+    ? table(["When", "Action", "Who", "Filed under"], history.map((h) => [
+        when(h.at), h.action, h.actor_email || "—",
+        { node: el("span", { className: "tag", textContent: h.scope }) },
+      ]), { exportName: `serial-${s.serial_no}` })
+    : UI.emptyState({ title: "Nothing recorded", message: "No audit entry mentions this unit or its invoice." }));
+  p.append(trail);
+
+  if (allowedTransitions.length && can("serial:update")) {
+    p.append(el("p", { className: "muted small", textContent:
+      `From ${s.status} this unit may move to: ${allowedTransitions.join(", ")}.` }));
+  }
+}
+
 async function renderSerials() {
+  if (serialView.id) return renderSerial(serialView.id);
   const { serials, statusCounts } = await api("GET", "/api/v1/serials");
   const p = $("panel"); p.innerHTML = "";
   p.append(el("h1", { textContent: "Serial inventory" }));
@@ -801,7 +937,7 @@ async function renderSerials() {
   // indication that anything had been dropped.
   p.append(table(["Serial", "Product", "Status", "Customer", "Warranty ends", ""],
     serials.map((s) => [
-      { node: el("span", { className: "mono", textContent: s.serial_no }) },
+      { node: linkButton(s.serial_no, () => openSerial(s.serial_no)), text: s.serial_no },
       s.product_name || "—",
       { node: el("span", { className: `tag ${s.status === "delivered" ? "good" : s.status === "in_stock" ? "" : "warn"}`, textContent: s.status.replace("_", " ") }) },
       s.customer_name || "—", s.warranty_end || "—",
@@ -872,7 +1008,9 @@ UI.lazyPalette("/shared/palette.js", {
         label: s.serial_no,
         hint: `${s.product_name || "—"} · ${String(s.status || "").replace("_", " ")}`,
         terms: [s.serial_no, s.customer_name].filter(Boolean).join(" "),
-        go: () => { ROUTE.go("inventory"); UI.flashRow("#panel", s.serial_no); },
+        // I27 gave serials a page, so this is a real link now rather than
+        // landing on a row — which is exactly what I28 said would happen.
+        go: () => openSerial(s.serial_no),
       });
     }
     for (const pr of products.products || []) {
