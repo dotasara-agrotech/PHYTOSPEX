@@ -208,6 +208,31 @@
       root.append(section("commandPalette (G18)", pal, { block: true }));
     }
 
+    // --- the sales portal's serial timeline (I27) ----------------------------
+    // Sales-only, like the org chart is HR-only. The three step states are the
+    // whole visual grammar — a done step, the one it has reached, and one still
+    // ahead — and each is a different token, so a palette change that flattened
+    // them would show up here as three identical dots.
+    if (portal === "sales-portal") {
+      const card = el("div", "card");
+      const ol = el("ol", "timeline");
+      [["In stock", "done"], ["Allocated", "done"], ["Dispatched", "now"], ["Delivered", "future"]]
+        .forEach(([label, state]) => {
+          const li = el("li", `timeline-step ${state}`);
+          // The DOT is where the three states differ — background, border and the
+          // tint ring on the current one. Measuring the <li> recorded the same
+          // inherited black three times and would have guarded nothing.
+          li.append(vr(`timeline.${state}.dot`, el("span", "timeline-dot")));
+          const body = el("div", "timeline-body");
+          body.append(vr(`timeline.${state}.label`, el("div", "timeline-label", label)));
+          body.append(el("div", "muted small", "15/08/2026, 15:08 · staff@dotasaraagrotech.in"));
+          li.append(body);
+          ol.append(li);
+        });
+      card.append(ol);
+      root.append(section("serialTimeline (I27)", card, { block: true }));
+    }
+
     // --- kit: density control ----------------------------------------------
     root.append(section("densityControl", vr("density", UI.densityControl())));
 

@@ -101,3 +101,44 @@ details > summary { cursor: pointer; color: var(--link); padding: .35rem 0; font
 details code { display: block; margin-top: .4rem; padding: .5rem .6rem; background: var(--cream-muted);
                border: 1px solid var(--hairline); border-radius: 8px;
                font-family: var(--mono); letter-spacing: .08em; word-break: break-all; }
+
+/* --- serial timeline (I27) ------------------------------------------------
+   A vertical line with a dot per step: the unit's own state machine, read top
+   to bottom. Vertical rather than horizontal because four steps with dates,
+   an actor and two document links each will not sit side by side on a phone —
+   R06 exists because that kind of overflow was already measured here. */
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline-step { position: relative; padding: 0 0 1.1rem 1.6rem; }
+.timeline-step::before {
+  content: "";
+  position: absolute;
+  left: 0.32rem;
+  top: 1rem;
+  bottom: -0.2rem;
+  width: 1px;
+  background: var(--hairline);
+}
+.timeline-step:last-child::before { display: none; }
+.timeline-dot {
+  position: absolute;
+  left: 0;
+  top: 0.3rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+  background: var(--cream);
+}
+.timeline-step.done .timeline-dot { background: var(--status-good-ink); border-color: var(--status-good-ink); }
+.timeline-step.now .timeline-dot { background: var(--sage); border-color: var(--sage-dark); box-shadow: 0 0 0 3px var(--tint-sage); }
+.timeline-label { font-weight: var(--weight-ui); }
+/* A step not yet reached is context, not content: it must read as lighter
+   without dropping under AA, so the muted ink carries it rather than opacity. */
+.timeline-step.future .timeline-label { color: var(--ink-muted); }
+.timeline-body > .row { margin-top: 0.35rem; }
+
+@media print {
+  /* The line and dots are colour on paper; keep the structure, lose the ink. */
+  .timeline-step.now .timeline-dot { box-shadow: none; }
+  .timeline-step { break-inside: avoid; }
+}
