@@ -111,7 +111,7 @@ tables and one irreversible form.
 | **I26** | Dashboard rebuild | Aged receivables chart, monthly revenue trend, top customers, stock cover, next invoice number — replacing three KPI tiles and a ten-row table | R04 | M | ⬜ |
 | **I27** | Serial timeline | `in_stock → allocated → dispatched → delivered → warranty` as a visual history per unit, with the documents issued at each step | R02 | M | ✅ |
 | **I28** | Global search | One box: serial, invoice number, GSTIN, customer name, phone | R09 | M | ✅ |
-| **I29** | Bulk actions | Multi-select invoices → print, dispatch, or record payment. The warehouse ships in batches; the UI makes them work one at a time | R04 | M | ⬜ |
+| **I29** | Bulk actions | Multi-select invoices → print, dispatch, or record payment. The warehouse ships in batches; the UI makes them work one at a time | R04 | M | ✅ |
 | **I30** | Document theming | Logo upload, signature image, per-document footer notes and bank details, previewed live. The document set is otherwise text-only | I23 | S | ⬜ |
 | **I31** | Send documents to the customer | Email/WhatsApp delivery of invoice, receipt and statement, with a delivery log. Currently every document is downloaded and forwarded by hand | I23, K13 | M | ⬜ |
 | **I32** | Connectivity-tolerant dispatch | The warehouse has poor signal. Queue dispatch scans locally and sync when the connection returns, with explicit pending state — never a silent failure on a screen that moves stock | I12 | L | ⬜ |

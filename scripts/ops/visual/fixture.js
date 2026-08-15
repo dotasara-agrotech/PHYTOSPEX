@@ -208,6 +208,18 @@
       root.append(section("commandPalette (G18)", pal, { block: true }));
     }
 
+    // --- the sales portal's bulk action bar (I29) ----------------------------
+    // It only exists while something is selected, so the fixture renders it in
+    // its visible state: the thing worth guarding is that it reads as a distinct
+    // surface above the list rather than as another row of the table.
+    if (portal === "sales-portal") {
+      const bar = vr("bulkbar", el("div", "bulkbar"));
+      bar.append(el("span", "small", "2 selected"));
+      bar.append(el("button", "btn ghost small", "Select all 24"));
+      bar.append(el("button", "btn small", "Dispatch"));
+      root.append(section("bulkActions (I29)", bar, { block: true }));
+    }
+
     // --- the sales portal's serial timeline (I27) ----------------------------
     // Sales-only, like the org chart is HR-only. The three step states are the
     // whole visual grammar — a done step, the one it has reached, and one still

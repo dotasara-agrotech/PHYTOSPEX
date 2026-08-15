@@ -142,3 +142,20 @@ details code { display: block; margin-top: .4rem; padding: .5rem .6rem; backgrou
   .timeline-step.now .timeline-dot { box-shadow: none; }
   .timeline-step { break-inside: avoid; }
 }
+
+/* --- bulk action bar (I29) ------------------------------------------------
+   Sits above the table and appears only with a selection, so the list reads as
+   a list until it is being used as a worklist. */
+.bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--cream-muted);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+.bulkbar > .small:first-child { margin-right: auto; font-weight: var(--weight-ui); }
+@media print { .bulkbar { display: none; } }
