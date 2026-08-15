@@ -88,6 +88,13 @@ const SHARED_BUDGETS = {
   "palette.js": 8 * 1024,
 };
 
+// J21 — a portal's own screen, fetched when its tab is first opened. Kept small
+// deliberately: the moment one of these is big enough to matter on the wire, the
+// right move is to ask why a single screen needs that much, not to raise this.
+const LAZY_BUDGETS = {
+  "hr-portal/public/dashboard.js": 8 * 1024,
+};
+
 const PORTALS = [
   { name: "portal", label: "grower/advisory" },
   { name: "hr-portal", label: "HR" },
@@ -244,6 +251,24 @@ for (const [file, budget] of Object.entries(SHARED_BUDGETS)) {
     `   ${over ? "OVER" : "ok"} (budget ${kb(budget)})`,
   );
   if (over) fail(`shared/ui/${file}: ${kb(buf.length)} raw, over the ${kb(budget)} budget by ${kb(buf.length - budget)}`);
+}
+
+// ---------------------------------------------------------------------------
+// Portal-local files fetched on demand. Same reasoning as palette.js above: they
+// are in no index.html, so the per-portal walk cannot see them, and an asset
+// nothing measures is an asset that grows.
+// ---------------------------------------------------------------------------
+console.log(`\n  on demand  (not in any index.html, so watched by name)`);
+for (const [rel, budget] of Object.entries(LAZY_BUDGETS)) {
+  const p = path.join(ROOT, rel);
+  if (!fs.existsSync(p)) { fail(`${rel} is missing`); continue; }
+  const buf = fs.readFileSync(p);
+  const over = buf.length > budget;
+  console.log(
+    `      ${rel.replace("/public/", " ").padEnd(22)} ${String(buf.length).padStart(7)} raw   ${String(brotli(buf)).padStart(6)} br` +
+    `   ${over ? "OVER" : "ok"} (budget ${kb(budget)})`,
+  );
+  if (over) fail(`${rel}: ${kb(buf.length)} raw, over the ${kb(budget)} budget by ${kb(buf.length - budget)}`);
 }
 
 console.log(`\n${"─".repeat(78)}`);
