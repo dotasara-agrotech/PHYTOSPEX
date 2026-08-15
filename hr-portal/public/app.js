@@ -146,7 +146,26 @@ async function start() {
 }
 
 // ──────────────────────────────── tabs ────────────────────────────────
+// J21 — fetched when the tab is first opened, not shipped in the page: an
+// `employee` can never reach this screen. R08's skeleton covers the fetch.
+let dashboardLoading = null;
+async function renderToday() {
+  if (!window.HRDashboard) {
+    dashboardLoading = dashboardLoading || new Promise((ok, no) => {
+      const s = el("script", { src: "/dashboard.js" });
+      s.onload = ok;
+      s.onerror = () => no(new Error("The dashboard could not be loaded."));
+      document.head.append(s);
+    });
+    await dashboardLoading;
+  }
+  return window.HRDashboard.render();
+}
+
 const TABS = [
+  // First, and therefore the landing screen: a manager arriving at the portal
+  // was being shown a directory rather than the decisions waiting on them.
+  { id: "today", label: "Today", show: () => can("leave:decide"), render: renderToday },
   { id: "people", label: "People", show: () => true, render: renderPeople },
   // J19 — its own route so it deep-links and prints on its own (R09, R11). The
   // endpoint is structure-only and deliberately readable by any signed-in

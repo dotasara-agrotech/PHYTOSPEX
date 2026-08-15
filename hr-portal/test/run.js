@@ -336,6 +336,33 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(casual.remaining, casual.entitlement - 3);
   });
 
+  // J21 — the manager's landing page is built from ?status=, and it asks for the
+  // pending queue on every render. If that filter were ever applied client-side
+  // instead, a manager would be shipped every leave request in the company and
+  // told it was theirs to decide.
+  await check("?status= filters server-side, and stays inside the team", async () => {
+    const pendingApp = await call("POST", "/api/v1/leave", {
+      token: empS.token, body: { typeId: "casual", from: "2026-09-01", to: "2026-09-01" },
+    });
+    assert.strictEqual(pendingApp.status, 201);
+
+    const pending = await call("GET", "/api/v1/leave?status=pending", { token: mgrS.token });
+    assert.strictEqual(pending.status, 200);
+    assert.ok(pending.body.requests.length > 0, "the manager has something waiting");
+    assert.ok(pending.body.requests.every((r) => r.status === "pending"),
+      "an unfiltered list here is a dashboard showing decided requests as work");
+    assert.strictEqual(pending.body.count, pending.body.requests.length);
+
+    const approved = await call("GET", "/api/v1/leave?status=approved", { token: mgrS.token });
+    assert.ok(approved.body.requests.every((r) => r.status === "approved"));
+
+    // The employee sees only their own, whatever they ask for.
+    const asEmployee = await call("GET", "/api/v1/leave?status=pending", { token: empS.token });
+    assert.ok(asEmployee.body.requests.every((r) => r.employeeId === rep.body.employee.id),
+      "the status filter must not widen what a role can see");
+  });
+
+
   // ----------------------------------------------------------- attendance
   section("Attendance (J03)");
   await check("check-in then check-out records worked time", async () => {
