@@ -96,24 +96,6 @@ th { font-weight: var(--weight-ui); font-size: 0.72rem; letter-spacing: 0.07em; 
 tbody tr:hover { background: var(--cream-muted); }
 
 /* --- bits --- */
-.tag {
-  display: inline-block; font-size: 0.7rem; letter-spacing: 0.05em;
-  padding: 0.15rem 0.55rem; border-radius: 999px;
-  border: 1px solid var(--hairline); color: var(--ink-muted);
-}
-.tag.good { color: var(--good); border-color: var(--good); }
-.tag.warn { color: var(--warn); border-color: var(--warn); }
-.tag.bad { color: var(--bad); border-color: var(--bad); }
-
-.notice {
-  border: 1px solid var(--hairline); border-left: 3px solid var(--warn);
-  background: var(--cream-muted); border-radius: 8px;
-  padding: 0.8rem 1rem; font-size: 0.85rem; margin-bottom: 1rem;
-}
-.notice.bad { border-left-color: var(--bad); }
-.notice.good { border-left-color: var(--good); }
-.notice > :last-child { margin-bottom: 0; }
-
 .muted { color: var(--ink-muted); }
 .small { font-size: 0.82rem; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }

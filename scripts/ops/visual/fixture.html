@@ -31,6 +31,17 @@
 <title>R13 visual fixture</title>
 <link rel="stylesheet" href="../../../shared/ui/tokens.css">
 <link rel="stylesheet" href="../../../shared/ui/kit.css">
+<!-- The palette's stylesheet, split out of kit.css. The fixture builds the
+     palette markup by hand and never loads palette.js, so without this the
+     palette captures would measure unstyled boxes and bake that into the
+     baseline.
+     IMMEDIATELY AFTER kit.css, not further down: these rules were the tail of
+     kit.css, and the fixture's own scaffolding below sets `.vr-block > * {
+     display: block }`, which ties with `.palette { display: flex }` on
+     specificity. Linked after that block the palette turned flex, its input
+     blockified as a flex item, and the split showed up as a layout change it
+     did not cause. Here the cascade is exactly what it was. -->
+<link rel="stylesheet" href="../../../shared/ui/palette.css">
 <style>
   /* Fixture-only scaffolding. Deliberately minimal and unthemed so it cannot
      mask a token regression: no colours, no borders, no radii. */

@@ -18,6 +18,27 @@
   if (!UI) return;                       // kit.js must load first; it always does
 
   /**
+   * This file's own stylesheet, which used to live in kit.css.
+   *
+   * Resolved from currentScript.src, not a literal path: the portals load this
+   * as /shared/palette.js and the R13 fixture over a relative file:// path.
+   * Read during evaluation — currentScript is null once anything is async.
+   *
+   * The request starts at load so it overlaps the first index build; the promise
+   * is what show() awaits. Opening without awaiting would paint the dialog
+   * against whichever rules had arrived, and an unstyled full-screen overlay is
+   * the worst possible first frame for a feature meant to appear instantly.
+   * Resolves on error too: no stylesheet is bad, a ⌘K that never opens is worse.
+   */
+  const cssReady = new Promise((ok) => {
+    const here = (document.currentScript && document.currentScript.src) || "";
+    const link = UI.el("link", { rel: "stylesheet", href: here.replace(/palette\.js(\?.*)?$/, "palette.css") });
+    link.onload = ok;
+    link.onerror = ok;
+    document.head.append(link);
+  });
+
+  /**
    * Open a view, then put the named row in front of the user. Both portals have
    * exactly one entity with a real detail route — scans here, customers in sales —
    * so for everything else this is the honest maximum. Focus moves, not just
@@ -69,6 +90,9 @@
     async function show() {
       if (open || document.querySelector(".k-backdrop")) return;  // one dialog at a time
       open = true;
+      // Before the first frame, not after it — see cssReady. Already resolved on
+      // every open but the first.
+      await cssReady;
       try {
         await UI.modal({
           title: "Go to",

@@ -105,6 +105,12 @@ const LAZY_BUDGETS = {
   // a first-load budget with 1,822 to spare, charged to every role including
   // the two that cannot render a chart.
   "sales-portal/public/dashboard.css": 4 * 1024,
+  // The command palette's stylesheet, split out of kit.css when that file had 97
+  // bytes left and .notice/.tag still needed a home in it. Fetched by palette.js
+  // from its own script URL on first ⌘K, so it appears in no index.html and the
+  // per-portal walk cannot see it. Charged to nobody on first load — and the HR
+  // portal, which has no palette, now stops paying for one entirely.
+  "shared/ui/palette.css": 4 * 1024,
 };
 
 const PORTALS = [
