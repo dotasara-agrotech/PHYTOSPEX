@@ -122,6 +122,13 @@ const LAZY_BUDGETS = {
   // sessions never render it; carrying it in app.js was what put the portal
   // over its first-load budget when the scan queue gained its filters.
   "portal/public/team.js": 8 * 1024,
+  // G16 — the notification panel. The unread badge is on every page load; the
+  // list is not, and most sessions never open it.
+  "portal/public/alerts.js": 6 * 1024,
+  // G16 — Ops and Fleet learning, the portal's two specialist screens, fetched
+  // when either is first opened. Neither is the landing view and advisory staff
+  // working the scan queue open neither in a normal day.
+  "portal/public/ops.js": 12 * 1024,
 };
 
 const PORTALS = [

@@ -102,6 +102,36 @@ function scopedList(req, list, orgOf) {
 const visibleScans = (req) => scopedList(req, db.allScans(), (s) => s.orgId);
 const visibleUsers = (req) => scopedList(req, db.allUsers(), (u) => u.orgId);
 const visibleEvents = (req) => scopedList(req, db.allEvents(), (e) => e.orgId);
+
+/**
+ * G16 — `capturedAt` is polymorphic, and every arithmetic use of it was wrong
+ * for one of its two forms.
+ *
+ * Ingest stores `p.capturedAt || r.createdAtMs || Date.now()` exactly as given.
+ * The Android app sends `createdAtMs`, a Long. API_CONTRACT.md documents
+ * `"capturedAt": "2026-07-23T18:30:00Z"`, a string. Both are accepted and both
+ * are stored raw, so the field is a number for app traffic and a string for
+ * anybody who followed the documentation.
+ *
+ * What that broke, measured on a store of nine scans with ISO timestamps:
+ *   • Math.max(0, "2026-07-17T…") is NaN, so `lastSeen` was NaN, `statusOf`
+ *     fell through both branches to "stale" and humanAgo printed "—". The ops
+ *     fleet summary read active 0 / idle 0 / stale 9 with every device having
+ *     scanned that week — the exact signal this phase surfaces as "offline".
+ *   • `now - capturedAt < dayMs` is NaN < n, which is false, so last24hScans
+ *     and last7dScans both counted zero.
+ *   • G11's own date-range filter used Date.parse(), which is NaN for the
+ *     NUMERIC form — so on real app traffic it excluded every scan.
+ *
+ * Coerced on read rather than normalised at ingest, deliberately: read fixes the
+ * rows already stored in both forms, and ingest is where F21's idempotency work
+ * lives.
+ */
+function ms(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? 0 : t;
+}
 const visibleOutcomes = (req) => scopedList(req, db.allOutcomes(), (o) => o.orgId);
 
 const orgName = (id) => { const o = id && db.findOrgById(id); return o ? o.name : null; };
@@ -284,13 +314,117 @@ app.get("/api/v1/scans", requireStaff, (req, res) => {
   // a reviewer typed — an end date that silently excluded that day's scans
   // would be a filter that lies about its own bounds.
   const from = Date.parse(String(req.query.from || ""));
-  if (!Number.isNaN(from)) rows = rows.filter((s) => Date.parse(s.capturedAt || 0) >= from);
+  if (!Number.isNaN(from)) rows = rows.filter((s) => ms(s.capturedAt) >= from);
   const to = Date.parse(String(req.query.to || ""));
   if (!Number.isNaN(to)) {
     const end = to + (String(req.query.to).length <= 10 ? 86399999 : 0);
-    rows = rows.filter((s) => Date.parse(s.capturedAt || 0) <= end);
+    rows = rows.filter((s) => ms(s.capturedAt) <= end);
   }
   res.json(rows);
+});
+
+/**
+ * G16 — the notification centre's feed.
+ *
+ * DERIVED, NOT EMITTED. The obvious build is an events table that every writer
+ * appends an alert to. This does not do that, because the three signals worth
+ * raising are already computable from what is stored, and a parallel alert
+ * stream would be a second source of truth that can disagree with the first.
+ * A device is offline if its last scan is old; that is a fact about scans, not
+ * an event somebody remembered to emit. Derivation also means alerts are
+ * correct for data that predates this phase.
+ *
+ * WHAT IS DELIBERATELY NOT HERE. The roadmap names four signals. Two of them —
+ * calibration due, failed scan batch — have no data behind them anywhere in
+ * this service: nothing records a calibration date, and a scan that fails on
+ * the phone never reaches the portal to be counted. They are returned as
+ * `blocked` entries naming what is missing, rather than omitted, because
+ * standing rule 4 is that a missing feature says why instead of looking like an
+ * absent menu item.
+ */
+const OFFLINE_DAYS = 7;          // the "stale" threshold the ops view already uses
+const BACKLOG_DAYS = 3;          // an unreviewed scan older than this is a queue that is slipping
+const DEFICIENCY_ALERT_PCT = 40; // a parameter low in this share of recent scans is worth a look
+
+app.get("/api/v1/notifications", requireStaff, (req, res) => {
+  const now = Date.now();
+  const scans = visibleScans(req);
+  const items = [];
+
+  // --- devices that have gone quiet ---------------------------------------
+  const lastByDevice = new Map();
+  scans.forEach((s) => {
+    if (!s.deviceSerial) return;
+    lastByDevice.set(s.deviceSerial, Math.max(lastByDevice.get(s.deviceSerial) || 0, ms(s.capturedAt)));
+  });
+  for (const [serial, last] of lastByDevice) {
+    const days = Math.floor((now - last) / 86400000);
+    if (days >= OFFLINE_DAYS) {
+      items.push({
+        id: `device.offline:${serial}`, kind: "device.offline", severity: "warn", at: last,
+        title: `${serial} has not reported for ${days} days`,
+        body: "The unit may be switched off, out of the field, or unable to sync.",
+        go: "devices",
+      });
+    }
+  }
+
+  // --- a triage queue that is slipping -------------------------------------
+  const stale = scans.filter((s) => ((s.review && s.review.state) || "unreviewed") === "unreviewed"
+    && now - ms(s.capturedAt) >= BACKLOG_DAYS * 86400000);
+  if (stale.length) {
+    items.push({
+      id: `scan.backlog:${stale.length}`, kind: "scan.backlog", severity: "info",
+      at: Math.max(...stale.map((s) => ms(s.capturedAt))),
+      title: `${stale.length} scan(s) unreviewed for more than ${BACKLOG_DAYS} days`,
+      body: "Unreviewed readings still feed the regional baselines other growers are compared against.",
+      go: "scans?review=unreviewed",
+    });
+  }
+
+  // --- a soil parameter low across the recent set --------------------------
+  const recent = scans.filter((s) => now - ms(s.capturedAt) < 30 * 86400000);
+  if (recent.length >= 5) {
+    const low = {}, seen = {};
+    recent.forEach((s) => (s.parameters || []).forEach((prm) => {
+      seen[prm.key] = (seen[prm.key] || 0) + 1;
+      if (fleet.isDeficient(prm.key, prm.level)) low[prm.key] = (low[prm.key] || 0) + 1;
+    }));
+    for (const [key, n] of Object.entries(low)) {
+      const pct = Math.round((n / seen[key]) * 100);
+      if (pct >= DEFICIENCY_ALERT_PCT) {
+        items.push({
+          id: `soil.anomaly:${key}:${pct}`, kind: "soil.anomaly", severity: "warn", at: now,
+          title: `${key} is low in ${pct}% of the last 30 days of scans`,
+          body: `${n} of ${seen[key]} readings. Worth checking the advice being issued for it.`,
+          go: "analytics",
+        });
+      }
+    }
+  }
+
+  items.sort((a, b) => (b.at || 0) - (a.at || 0));
+
+  // Read state is a watermark, not a per-item flag: "everything up to here has
+  // been seen" survives items appearing and disappearing as the data changes,
+  // which derived alerts do constantly. Keyed by staff id, never by anything
+  // the request sends — same store and same rule as G11's saved views.
+  const readAt = Number(db.getSetting(`notificationsReadAt:${req.staff.id}`, 0)) || 0;
+  res.json({
+    items: items.map((i) => ({ ...i, unread: (i.at || 0) > readAt })),
+    unread: items.filter((i) => (i.at || 0) > readAt).length,
+    readAt,
+    blocked: [
+      { kind: "calibration.due", why: "Nothing records a calibration date for a unit yet." },
+      { kind: "scan.batch_failed", why: "A scan that fails on the phone never reaches the portal to be counted." },
+    ],
+  });
+});
+
+app.post("/api/v1/notifications/read", requireStaff, (req, res) => {
+  const at = Date.now();
+  db.setSetting(`notificationsReadAt:${req.staff.id}`, at);
+  res.json({ readAt: at });
 });
 
 /**
@@ -457,7 +591,7 @@ app.get("/api/v1/devices", requireStaff, (req, res) => {
     if (!s.deviceSerial) return;
     const d = map.get(s.deviceSerial) || { serial: s.deviceSerial, scans: 0, lastSeen: 0, crops: new Set() };
     d.scans++;
-    d.lastSeen = Math.max(d.lastSeen, s.capturedAt || 0);
+    d.lastSeen = Math.max(d.lastSeen, ms(s.capturedAt));
     if (s.crop) d.crops.add(s.crop);
     map.set(s.deviceSerial, d);
   });
@@ -510,7 +644,7 @@ app.get("/api/v1/ops", requireStaff, (req, res) => {
   scans.forEach((s) => {
     if (!s.deviceSerial) return;
     const d = dmap.get(s.deviceSerial) || { serial: s.deviceSerial, scans: 0, lastSeen: 0, orgId: s.orgId, crops: new Set() };
-    d.scans++; d.lastSeen = Math.max(d.lastSeen, s.capturedAt || 0);
+    d.scans++; d.lastSeen = Math.max(d.lastSeen, ms(s.capturedAt));
     if (s.crop) d.crops.add(s.crop);
     dmap.set(s.deviceSerial, d);
   });
@@ -528,8 +662,8 @@ app.get("/api/v1/ops", requireStaff, (req, res) => {
   const byDay = {};
   scans.forEach((s) => { const day = new Date(s.capturedAt || now).toISOString().slice(0, 10); byDay[day] = (byDay[day] || 0) + 1; });
   const usage = {
-    last24hScans: scans.filter((s) => now - (s.capturedAt || 0) < dayMs).length,
-    last7dScans: scans.filter((s) => now - (s.capturedAt || 0) < 7 * dayMs).length,
+    last24hScans: scans.filter((s) => now - ms(s.capturedAt) < dayMs).length,
+    last7dScans: scans.filter((s) => now - ms(s.capturedAt) < 7 * dayMs).length,
     byDay: Object.keys(byDay).sort().slice(-14).map((d) => ({ date: d, count: byDay[d] })),
   };
 
