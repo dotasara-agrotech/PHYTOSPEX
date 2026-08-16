@@ -552,7 +552,10 @@ async function renderScans() {
 
   $("view-scans").innerHTML = `
     <div class="filters">${stateChips}</div>
-    <div class="filters">${cropChips}</div>
+    <div class="filters">${cropChips}
+      <button class="btn ghost small" id="scan-export" ${scanRows.length ? "" : "disabled"}
+        title="Download the ${scanRows.length} scan(s) shown, with the current filters applied">Export CSV</button>
+    </div>
     <div class="card wide">
       <div class="tablewrap k-table k-stack"><table>
         <thead><tr><th>Date</th><th>Crop</th><th>Plot</th><th>Device</th><th>Summary</th><th>Score</th><th>Review</th><th></th></tr></thead>
@@ -564,6 +567,34 @@ async function renderScans() {
         Excluding keeps a scan out of the regional baselines other growers are compared against — admin only.
       </p>
     </div>`;
+
+  // G17 — export what the reviewer is actually looking at.
+  //
+  // This screen is innerHTML rather than UI.dataTable (see the row template
+  // above) and G17's export lives INSIDE dataTable, so it never reached the one
+  // list people work from all day. The header button is no substitute: it calls
+  // /api/v1/export/scans.csv, which reads neither chip — measured on a running
+  // instance with 8 scans, 4 wheat, filtering to wheat exported all 8, silently.
+  //
+  // `scanRows` is the filtered set (review chip server-side via the query above,
+  // crop chip client-side), so this is exactly the rows on screen. UI.toCsv
+  // rather than a local join because it carries the formula-injection guard: a
+  // crop or plot beginning = + - @ is executed on open by Excel and Sheets, and
+  // quoting does not stop it.
+  const exportBtn = $("scan-export");
+  if (exportBtn) exportBtn.addEventListener("click", () => {
+    UI.downloadCsv(
+      `phytospex-scans-${new Date().toISOString().slice(0, 10)}.csv`,
+      UI.toCsv(
+        ["Date", "Crop", "Plot", "Device", "Summary", "Score", "Review"],
+        scanRows.map((s) => [
+          fmtDate(s.capturedAt), s.crop || "", s.plot || "", s.deviceSerial || "",
+          s.headline || "", s.score == null ? "" : s.score,
+          (s.review && s.review.state) || "unreviewed",
+        ]),
+      ),
+    );
+  });
 
   document.querySelectorAll("#view-scans .chip[data-crop]").forEach((c) =>
     c.addEventListener("click", () => { scanFilter = c.dataset.crop || null; scanCursor = 0; renderScans(); }));

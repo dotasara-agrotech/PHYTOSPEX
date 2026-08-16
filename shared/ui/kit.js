@@ -681,7 +681,7 @@
     el, attrs, text,
     toast, modal, alert: alert_, confirm: confirm_, prompt: prompt_, KEEP_OPEN,
     notice, tag, emptyState, skeleton,
-    dataTable, table,
+    dataTable, table, toCsv, downloadCsv,
     wireTablist, router, lazyPalette,
     applyDensity, currentDensity, densityControl,
   };

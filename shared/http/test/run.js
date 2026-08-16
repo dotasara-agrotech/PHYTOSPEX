@@ -264,6 +264,50 @@ async function run() {
     catch (err) { console.log(`  ✗ ${t.label}\n    ${err.message}`); process.exitCode = 1; }
   }
 
+  // --- 7. the OTHER half of fault 2. Section 2 pins that shell assets are NOT
+  // no-store; this pins the converse, that API responses ARE.
+  //
+  // Both directions belong in one file because they are a single decision made
+  // twice, and getting either wrong is silent. The grower portal set no
+  // Cache-Control on /api/ at all while HR and sales both sent
+  // `no-store, private`. Measured on a running instance: /api/v1/scans,
+  // /api/v1/growers and /api/v1/staff/me each answered 200 with the header
+  // absent, leaving scan results and grower contact details cacheable by the
+  // browser and by any intermediary.
+  //
+  // READ FROM SOURCE, NOT FROM THE WIRE, and that is a real limitation worth
+  // stating rather than hiding. Everything above this point makes real requests,
+  // which is this file's whole premise. Booting the three servers to do the same
+  // here needs express and pg, and the job that runs this file checks out the
+  // repo WITHOUT installing anything — deliberately, because that is what keeps
+  // the sales portal's one-dependency rule (D01) honest and this suite runnable
+  // anywhere. The first version of this section did boot them, and it failed in
+  // CI with "Cannot find module 'express'" while passing locally.
+  //
+  // So this is the same kind of check as the wiring section above it: it proves
+  // the instruction is present in the code, not that the header reached a
+  // client. It catches the regression that actually happened — the line being
+  // absent — and it is why the sentence it greps for is matched against code
+  // with comments stripped, so prose about no-store cannot satisfy it.
+  console.log("\napi cacheability");
+  const apiCache = [];
+  for (const [name, file, why] of [
+    ["portal", "server.js", "express middleware"],
+    ["hr-portal", "server.js", "express middleware"],
+    ["sales-portal", "lib/http.js", "the shared json() writer"],
+  ]) {
+    apiCache.push(check(`${name} sets no-store, private on API responses (${why})`, () => {
+      const src = fs.readFileSync(path.join(ROOT, name, file), "utf8");
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      assert.match(code, /["']?[Cc]ache-[Cc]ontrol["']?\s*[:,]\s*["']no-store, private["']/,
+        `${name}/${file} does not set Cache-Control: no-store, private on API responses`);
+    }));
+  }
+  for (const t of apiCache) {
+    try { await t.fn(); console.log(`  ✓ ${t.label}`); passed++; }
+    catch (err) { console.log(`  ✗ ${t.label}\n    ${err.message}`); process.exitCode = 1; }
+  }
+
   const line = "─".repeat(52);
   console.log(`\n${line}`);
   console.log(process.exitCode ? "SOME CHECKS FAILED" : `ALL ${passed} CHECKS PASSED`);
