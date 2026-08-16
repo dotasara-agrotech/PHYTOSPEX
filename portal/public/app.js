@@ -364,6 +364,18 @@ function onRoute({ view, id, query }) {
     toFilter = q.to || "";
   }
   if (target !== view) return ROUTE.go(target, { replace: true });
+  // G15 — the importer is a screen inside Growers rather than a nav entry: it is
+  // used a few times a season, and #/growers/import makes it linkable and
+  // Back-able like every other screen since R09.
+  if (target === "growers" && id === "import") {
+    views.forEach((v) => { $("view-" + v).hidden = v !== "growers"; });
+    document.querySelectorAll("#nav button").forEach((a) => a.classList.toggle("active", a.dataset.view === "growers"));
+    $("page-title").textContent = titles.growers;
+    loadOnce("/import.js")
+      .then(() => window.renderImport($("view-growers")))
+      .catch((e) => { $("view-growers").innerHTML = `<div class="card wide"><p class="empty">${esc(e.message)}</p></div>`; });
+    return;
+  }
   if (target === "scans" && id) {
     // Paint the section first, then load the one scan into it.
     views.forEach((v) => { $("view-" + v).hidden = v !== "scans"; });
@@ -836,13 +848,27 @@ async function renderGrowers() {
   const g = await api("/api/v1/growers");
   // G18 — the palette lands on a row, so a row needs an identity. tabindex="-1"
   // makes it focusable programmatically without adding it to the tab order.
-  const rows = g.map((u) => `<tr data-key="${esc(u.email)}" tabindex="-1">
-    <td>${esc(u.name) || "—"}</td><td>${esc(u.email)}</td><td>${fmtDay(u.createdAt)}</td>
+  // G15 — `data-key` falls back to the id. An imported roster entry has no email
+  // by design, and G18's palette lands on a row by this key: leaving it empty
+  // would give every imported grower the same one and send the palette to
+  // whichever matched first.
+  const rows = g.map((u) => `<tr data-key="${esc(u.email || u.id)}" tabindex="-1">
+    <td>${esc(u.name) || "—"}</td>
+    <td>${esc(u.email) || `<span class="muted">—</span>`}</td>
+    <td>${esc(u.phone) || "—"}</td>
+    <td>${u.registered ? '<span class="tag good">Registered</span>' : '<span class="tag">Roster</span>'}</td>
+    <td>${fmtDay(u.createdAt)}</td>
     <td>${u.scanCount}</td><td>${u.lastScanAt ? fmtDate(u.lastScanAt) : "—"}</td>
     <td>${u.lastScore != null ? dot(u.lastScore) : "—"}</td></tr>`).join("");
-  $("view-growers").innerHTML = `<div class="card wide"><h2>Registered growers <span class="muted">· ${g.length}</span></h2>
-    <div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Scans</th><th>Last scan</th><th>Last score</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>${g.length ? "" : '<p class="empty">No growers registered yet.</p>'}</div>`;
+  const roster = g.filter((u) => !u.registered).length;
+  $("view-growers").innerHTML = `<div class="card wide">
+    <div class="filters" style="justify-content:space-between">
+      <h2 style="margin:0">Growers <span class="muted">· ${g.length}${roster ? ` · ${roster} not yet registered` : ""}</span></h2>
+      <button class="btn ghost small" id="growers-import">Import from CSV</button>
+    </div>
+    <div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Status</th><th>Added</th><th>Scans</th><th>Last scan</th><th>Last score</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>${g.length ? "" : '<p class="empty">No growers yet. Import a list, or wait for the first sign-up.</p>'}</div>`;
+  $("growers-import").addEventListener("click", () => ROUTE.go("growers/import"));
 }
 
 // ---------- devices / fleet ----------

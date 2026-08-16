@@ -125,6 +125,10 @@ const LAZY_BUDGETS = {
   // G16 — the notification panel. The unread badge is on every page load; the
   // list is not, and most sessions never open it.
   "portal/public/alerts.js": 6 * 1024,
+  // G15 — the CSV importer, opened from the growers list a few times a season.
+  // It carries an RFC 4180 parser and the review table, which every other
+  // session would otherwise download to never use.
+  "portal/public/import.js": 10 * 1024,
   // G16 — Ops and Fleet learning, the portal's two specialist screens, fetched
   // when either is first opened. Neither is the landing view and advisory staff
   // working the scan queue open neither in a normal day.
