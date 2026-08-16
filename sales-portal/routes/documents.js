@@ -26,6 +26,7 @@ const audit = require("../lib/audit");
 const { json, fail } = require("../lib/http");
 const money = require("../lib/money");
 const docs = require("../lib/salesDocs");
+const warrantyCard = require("../lib/warrantyCard");
 const { hydrate } = require("./invoices");
 
 /** Send a rendered PDF. `name` becomes the download filename. */
@@ -163,6 +164,11 @@ async function register(router) {
       invoiceNumber: inv.number,
       invoiceDate: inv.date,
       terms: await getSetting("warrantyTerms", null),
+      // K20 — only when the deployment publishes cards; an address that 404s on
+      // a printed certificate is worse than no address at all.
+      cardUrls: warrantyCard.enabled()
+        ? Object.fromEntries(units.map((u) => [u.serial_no, warrantyCard.cardUrl(u.serial_no)]))
+        : null,
     });
 
     await audit.record(req, {
@@ -196,6 +202,11 @@ async function register(router) {
       invoiceNumber: s.invoice_number,
       invoiceDate: s.invoice_date,
       terms: await getSetting("warrantyTerms", null),
+      // K20 — only when the deployment publishes cards; an address that 404s on
+      // a printed certificate is worse than no address at all.
+      cardUrls: warrantyCard.enabled()
+        ? Object.fromEntries(units.map((u) => [u.serial_no, warrantyCard.cardUrl(u.serial_no)]))
+        : null,
     });
 
     await audit.record(req, {

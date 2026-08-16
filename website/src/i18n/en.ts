@@ -259,6 +259,20 @@ export const en = {
   "footer.tagline": "Field instruments and advisory software for Indian agriculture.",
   "footer.rights": "All rights reserved.",
   "footer.builtIn": "Built in India.",
+  // K20 — the public warranty page. No lookup box: see the page's own header for
+  // why one cannot exist on a static T0 site.
+  "warranty.title": "Check your warranty",
+  "warranty.lede": "Every PHYTOSPEX unit ships with a warranty certificate that carries its own address on the web. No account, no sign-in.",
+  "warranty.scan.title": "Scan the code on your certificate",
+  "warranty.scan.body": "The warranty certificate in the box has a QR code and a web address printed against each serial number. Open it and the page tells you whether that unit is still in cover, and until when.",
+  "warranty.scan.note": "The page shows the unit's cover and nothing about who owns it \u2014 no name, no invoice, no price \u2014 so it is safe to show a dealer or a service centre.",
+  "warranty.lost.title": "Lost the certificate?",
+  "warranty.lost.body": "Write to us with the serial number printed on the unit and we will send the certificate and the link again. Tell us where you bought it if you can \u2014 it helps us find the record faster.",
+  "warranty.nolookup.title": "Why there is no search box here",
+  "warranty.nolookup.body": "Serial numbers live in the system that issues invoices, and that system is reachable only by our staff \u2014 deliberately, because it holds customer records. Rather than open it to the public, each unit's cover is published as its own page when the unit is delivered, and the address is printed on the paperwork that travels with it.",
+  "warranty.covers.title": "What the warranty covers",
+  "warranty.covers.body": "Defects in materials and workmanship under normal use, for the period stated on your certificate. Wear items, physical damage and unauthorised repairs are not covered. The full conditions are printed on the certificate itself.",
+
 
   // K23 — printed sheets only. A specification on paper has no revision date on
   // it and no way to show one, so it says where the current one lives instead.

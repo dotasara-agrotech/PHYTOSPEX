@@ -1,0 +1,93 @@
+---
+import Base from "../../layouts/Base.astro";
+import CtaBand from "../../components/CtaBand.astro";
+import { localeFrom, localePaths, localePath, useTranslations } from "../../i18n";
+import { company } from "../../data/company";
+
+/**
+ * K20 — how to check warranty cover, without signing in to anything.
+ *
+ * WHY THIS PAGE IS NOT A SEARCH BOX. The obvious design is a field where a
+ * farmer types a serial number. It cannot exist on this site.
+ * SECURITY_ARCHITECTURE.md §2 sets a hard rule — T0/T1 and T3/T4 never share an
+ * origin — so the sales portal, which holds the serial register and is T3
+ * (staff · money), may not answer an anonymous request. This site is T0 but
+ * statically built, ships zero JavaScript by CI-enforced budget, and holds no
+ * database credential at the edge, so it cannot ask anything on the reader's
+ * behalf either. A box here would have to post somewhere, and there is nowhere
+ * for it to post that does not break that rule.
+ *
+ * So the data travels the other way: the sales portal publishes a small page
+ * per unit when that unit is delivered, and prints its address and a QR code on
+ * the warranty certificate that ships in the box. This page explains that, and
+ * says plainly what to do when the certificate is lost — which is the honest
+ * version of "we cannot look it up for you here".
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+const path = "/warranty";
+---
+
+<Base
+  locale={locale}
+  path={path}
+  title={t("warranty.title")}
+  description={t("warranty.lede")}
+>
+  <section class="section">
+    <div class="wrap">
+      <div class="section__head">
+        <h1>{t("warranty.title")}</h1>
+        <p class="lede">{t("warranty.lede")}</p>
+      </div>
+
+      <div class="grid grid--2">
+        <section class="card">
+          <h2>{t("warranty.scan.title")}</h2>
+          <p>{t("warranty.scan.body")}</p>
+          <p class="small muted">{t("warranty.scan.note")}</p>
+        </section>
+
+        <section class="card">
+          <h2>{t("warranty.lost.title")}</h2>
+          <p>{t("warranty.lost.body")}</p>
+          <p><a href={`mailto:${company.email}`}>{company.email}</a></p>
+        </section>
+      </div>
+
+      {/* Standing rule 4: a missing capability says why, by name, rather than
+          looking like a menu item somebody forgot to add. */}
+      <div class="notice">
+        <h2 class="warranty__noticeTitle">{t("warranty.nolookup.title")}</h2>
+        <p>{t("warranty.nolookup.body")}</p>
+      </div>
+
+      <h2>{t("warranty.covers.title")}</h2>
+      <p>{t("warranty.covers.body")}</p>
+      <p>
+        <a class="btn btn--ghost" href={localePath(locale, "/contact")}>{t("cta.enquire")}</a>
+      </p>
+    </div>
+  </section>
+  <CtaBand locale={locale} />
+</Base>
+
+<style>
+  .warranty__noticeTitle {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-2);
+  }
+
+  .notice {
+    max-width: var(--measure);
+    margin-block: var(--s-12);
+  }
+
+  .grid--2 {
+    margin-bottom: var(--s-12);
+  }
+</style>
