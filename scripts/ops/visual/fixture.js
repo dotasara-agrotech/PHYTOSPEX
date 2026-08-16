@@ -344,27 +344,32 @@
   }
 
   /**
-   * Does any CSS rule actually SET font-weight on this element?
+   * The font-weight DECLARATIONS that apply to this element, as written.
    *
-   * This separates two things the computed value cannot. Under the pinned
-   * Chromium 124 an element with no font-weight rule of its own reports 400
-   * rather than the 300 it inherits — confirmed by walking the ancestor chain,
-   * by matching every rule in every sheet, and it survives a forced style and
-   * layout flush. That artefact is why per-element weight was dropped from the
-   * fingerprint entirely, and dropping it is why a heading quietly turning bold
-   * stopped failing this gate.
+   * Not the computed value, and that is the whole point. Chromium's computed
+   * weight is not reproducible across environments here: `button.btn` in the HR
+   * and sales stylesheets is `font: inherit`, which must resolve to the body's
+   * 300, and from one commit and one pinned image digest it computed 300 on the
+   * CI runner and 400 in the same container on a laptop. The field was dropped
+   * from this fingerprint once already for firing at random, re-added guarded by
+   * "does a rule set it", and failed again the same way — because that guard
+   * asks whether a declaration exists and then still reads the number Chromium
+   * resolved for it.
    *
-   * Where a rule DOES set the weight the computed value is correct. So the
-   * fingerprint records the number in that case and the string "inherit"
-   * otherwise. Every artefact element falls in the second group, so it reads
-   * "inherit" on every run and never fires; a real change fires either way —
-   * editing a declaration moves the number, and adding one where there was none
-   * moves "inherit" to a number.
+   * Reading the STYLESHEET instead removes Chromium's resolution from the
+   * comparison entirely. Every value here is a string a human typed, so two
+   * machines cannot disagree about it, and the signal survives: editing a
+   * declaration changes the text, adding one where there was none moves
+   * "inherit" to a value, and a heading turning bold fails the gate. What it
+   * deliberately cannot see is a token changing underneath `var(--weight-ui)` —
+   * bodyFont still carries the computed weight for the document, and R01's token
+   * gate re-measures the tokens themselves.
    *
-   * Cheap per element: three stylesheets, a few hundred rules.
+   * Cheap per element: five stylesheets, a few hundred rules.
    */
-  function declaresWeight(node) {
-    if (node.style && node.style.fontWeight) return true;
+  function declaredWeight(node) {
+    const found = [];
+    if (node.style && node.style.fontWeight) found.push(node.style.fontWeight);
     const scan = (rules) => {
       for (let i = 0; i < rules.length; i++) {
         const rule = rules[i];
@@ -377,7 +382,7 @@
         if (rule.cssRules && rule.cssRules.length) {
           const q = rule.media ? rule.media.mediaText : rule.conditionText;
           if (q && !matchMedia(q).matches) continue;
-          if (scan(rule.cssRules)) return true;
+          scan(rule.cssRules);
           continue;
         }
         if (!rule.style || !rule.selectorText) continue;
@@ -386,21 +391,23 @@
         // custom property Chromium returns "" from the longhand getter. Reading
         // the serialised text also catches the `font:` shorthand, which is how
         // .k-toast button sets its weight.
-        if (rule.cssText.indexOf("font-weight") === -1) continue;
+        const m = /font-weight:\s*([^;}]+)/.exec(rule.cssText);
+        if (!m) continue;
         // A selector this element cannot match now (:hover) is simply false; an
         // unsupported one throws and is skipped rather than failing the capture.
-        try { if (node.matches(rule.selectorText)) return true; } catch { /* skip */ }
+        try { if (node.matches(rule.selectorText)) found.push(m[1].trim()); } catch { /* skip */ }
       }
-      return false;
     };
     for (const sheet of document.styleSheets) {
       // Same-origin only. Everything here is local, but a sheet that refuses
       // .cssRules must not take the capture down with it.
       let rules = null;
       try { rules = sheet.cssRules; } catch { continue; }
-      if (rules && scan(rules)) return true;
+      if (rules) scan(rules);
     }
-    return false;
+    // Document order, every match, so a new rule anywhere in the cascade shows
+    // up even when it loses to one already there.
+    return found.length ? found.join(" | ") : "inherit";
   }
 
   /** Everything worth diffing about one element. */
@@ -424,15 +431,13 @@
       border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
       borderLeftColor: cs.borderLeftColor,
       radius: cs.borderTopLeftRadius,
-      // Size and line-height. Weight is recorded separately, and only where a
-      // rule actually sets it — see declaresWeight for why the computed value
-      // alone cannot be trusted here.
+      // Size and line-height. Weight is recorded separately and read from the
+      // stylesheet — see declaredWeight for why the computed value cannot be
+      // trusted here.
       font: `${cs.fontSize}/${cs.lineHeight}`,
-      // The weight signal this fingerprint used to lack. It was dropped whole
-      // after firing at random on elements nothing had touched; "inherit" is how
-      // those same elements report now, stably, while a heading turning bold
-      // still moves the value and fails the gate.
-      fontWeight: declaresWeight(node) ? cs.fontWeight : "inherit",
+      // The weight signal this fingerprint used to lack, read from the
+      // stylesheet rather than from Chromium — see declaredWeight.
+      fontWeight: declaredWeight(node),
       display: cs.display,
       // Pins the reduced-motion contract: with prefers-reduced-motion emulated
       // (as the harness does), kit.css sets this to none. If that media block
