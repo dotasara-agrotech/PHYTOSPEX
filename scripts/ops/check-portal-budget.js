@@ -53,7 +53,29 @@ const SHARED_UI = path.join(ROOT, "shared", "ui");
 const BUDGETS = {
   // Per-portal first load: everything index.html pulls in, plus index.html.
   wire: 36 * 1024,       // 36,864 B — worst portal today 31,902 (13% headroom)
-  rawJs: 90 * 1024,      // 92,160 B — worst portal today 79,323 (14% headroom)
+  // 96,256 B — worst portal today 92,323 (hr-portal). RAISED from 90 kB by J20,
+  // and the raise is worth reading rather than copying.
+  //
+  // What it bought: half-day leave, and a quote of what a request will actually
+  // cost before it is submitted. J04 charged a calendar span, so Friday to
+  // Monday took four days off somebody's entitlement and a week over Diwali
+  // took the holiday too. Both of those belong in the apply form — a cost you
+  // learn after spending it is not a cost anybody can plan around — and the
+  // apply form is on the critical path by definition.
+  //
+  // Why it was raised rather than absorbed: hr-portal was at 90,216 of 92,160
+  // BEFORE this phase, 97.9% full, and every byte of the ~2.1 kB this needed
+  // was trimmed twice first. This is a global number, so grower and sales get
+  // the slack too, and neither asked for it.
+  //
+  // THE STRUCTURAL FIX IS A SPLIT, NOT THIS. hr-portal/public/app.js is 63.8 kB
+  // in one file with only dashboard.js broken out, while the grower portal has
+  // four lazy screens. `renderAccounts` is admin-only and `renderAudit` is
+  // close, which is the same profile that justified portal/public/team.js.
+  // Doing that inside a leave-calendar change would have been scope creep, so
+  // it is named here instead: the next phase that needs HR bytes should split
+  // one of those out rather than move this number again.
+  rawJs: 94 * 1024,
   // Subresources only — the navigation request itself is not negotiable. Every
   // portal loads 5 today (three stylesheets, two scripts), so this allows one
   // more and then wants a conversation.
@@ -149,6 +171,13 @@ const LAZY_BUDGETS = {
   // opened a tab carrying no token and got a 401. Fetch-plus-blob is the fix
   // and it is not optional. Level with ops.js at 12 kB; the dashboard has 16.
   "sales-portal/public/theme.js": 12 * 1024,
+  // J20 — the HR leave calendar: a month grid, the holiday list and the
+  // working-week editor. Opened when somebody is planning or approving leave,
+  // which is not every session, so it passes the split test above. It fetches
+  // its own stylesheet from currentScript.src the way shared/ui/palette.js
+  // does, so neither file appears in an index.html and both are watched here.
+  "hr-portal/public/calendar.js": 10 * 1024,
+  "hr-portal/public/calendar.css": 4 * 1024,
 };
 
 const PORTALS = [

@@ -94,6 +94,10 @@ app.get("/api/v1/capabilities", (req, res) => {
       J02: "Onboarding/offboarding workflows (with immediate HR access revocation)",
       J03: "Attendance & check-in",
       J04: "Leave management",
+      J20: "Holiday calendar, configurable working week, and leave costed in WORKING days — " +
+        "weekends and public holidays no longer come out of an entitlement, half-days are " +
+        "supported, and restricted holidays are shown but still charged. Team availability is " +
+        "built from the same visibility rule as the leave list.",
       J11: "Asset assignment (incl. demo device serials)",
       J17: "Letters & certificates — offer, appointment, internship offer & completion, PPO, " +
         "confirmation, experience, relieving, employment verification, NOC, warning. Issued as " +
