@@ -144,7 +144,7 @@ jobs:
         run: node scripts/ops/check-portal-budget.js --ci
       # node:zlib and node:http only — no dependency, so this runs on a bare
       # checkout and the sales portal's one-package rule (D01) is untouched.
-      - name: Assets are compressed, cacheable and traversal-proof (42 checks)
+      - name: Assets are compressed, cacheable and traversal-proof (45 checks)
         run: node shared/http/test/run.js
 
   # R13 — the visual regression gate.

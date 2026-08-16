@@ -42,6 +42,17 @@ app.use((req, res, next) => {
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
   if (useTls || req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  // API responses carry scan results and grower contact details. HR and sales
+  // have said `no-store, private` on theirs since B02; this portal said nothing
+  // at all, which leaves the browser and any intermediary free to keep a copy
+  // and to hand it back after the session it belongs to has ended. Measured on
+  // a running instance: /api/v1/scans, /api/v1/growers and /api/v1/staff/me all
+  // answered 200 with no Cache-Control header.
+  //
+  // Scoped to /api/ deliberately: the shell assets below MUST stay cacheable —
+  // sending them no-store is the exact regression shared/http/test/run.js was
+  // written to catch, after the sales portal re-downloaded 99 kB per navigation.
+  if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store, private");
   next();
 });
 
