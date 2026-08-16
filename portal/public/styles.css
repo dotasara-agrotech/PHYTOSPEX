@@ -100,6 +100,14 @@ tbody tr.click:hover { background: var(--cream-muted); }
 
 /* The × on a saved-view chip. A button, not a span, because forgetting a view
    is an action and a keyboard has to reach it. */
+/* G16 — the unread count on the Alerts button. The panel itself is the shared
+   modal, so it needs no chrome of its own. */
+.badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 1px 5px; border-radius: 999px;
+  background: var(--bad); color: var(--cream); font-size: 11px; line-height: 1.4; text-align: center; }
+.alert-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+.alert-row:last-child { border-bottom: 0; }
+.alert-row .when { margin-left: auto; white-space: nowrap; }
+
 .linkish { border: 0; background: none; color: var(--ink-muted); cursor: pointer; font: inherit;
   padding: 0 0 0 6px; line-height: 1; }
 .linkish:hover { color: var(--bad); }
