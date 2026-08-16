@@ -1336,6 +1336,155 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.ok(r.body.entries.some((e) => e.subject_type === "denied"));
   });
 
+  // ───────────────────────────────────── dashboard aggregates (I26)
+  //
+  // Every invoice and payment created above is dated TODAY — nothing else in
+  // this suite passes an explicit `date` — so months 1..11 back are empty until
+  // this section fills them, and the assertions below can be exact rather than
+  // "greater than". That matters: a trend is only worth drawing if the number
+  // in a bucket is the number that belongs in it.
+  section("Dashboard aggregates (I26)");
+
+  // Month keys computed the way the route computes them: UTC, first of month,
+  // so this does not break when the suite runs on the 31st.
+  const monthKey = (back) => {
+    const n = new Date();
+    return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+  };
+  const dayIn = (back, day) => `${monthKey(back)}-${String(day).padStart(2, "0")}`;
+  const at = (series, back) => series.find((s) => s.month === monthKey(back));
+
+  // A product and a customer of this section's own, priced so the arithmetic is
+  // readable: Rs.1,000 a unit at 18%. No serials on the lines — they are
+  // optional, and this section is about money and counts, not stock movement.
+  const trendProduct = (await call("POST", "/api/v1/products", {
+    token: owner,
+    body: { sku: "I26-UNIT", name: "Trend fixture unit", kind: "device", hsnSac: "90271000", gstRatePct: 18, priceInr: 1000 },
+  })).body.product;
+  const trendCustomer = (await call("POST", "/api/v1/customers", {
+    token: owner, body: { legalName: "I26 Trend Co.", type: "b2b", stateCode: "02", gstin: "02AABCI2601N1ZP" },
+  })).body.customer;
+  const raise = async (date, qty) => (await call("POST", "/api/v1/invoices", {
+    token: owner,
+    body: { customerId: trendCustomer.id, date, lines: [{ productId: trendProduct.id, qty }] },
+  })).body.invoice;
+
+  // Three units two months ago, paid in full one month ago — the invoice and
+  // the money deliberately land in DIFFERENT months.
+  const trendInv = await raise(dayIn(2, 5), 3);
+  await call("POST", `/api/v1/invoices/${trendInv.id}/payments`,
+    { token: mgr, body: { amountPaise: trendInv.total_paise, mode: "neft", date: dayIn(1, 6) } });
+
+  await check("the revenue series is zero-filled and ends at the current month", async () => {
+    const r = await call("GET", "/api/v1/reports/revenue?months=12", { token: mgr });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.series.length, 12);
+    assert.strictEqual(r.body.series[11].month, monthKey(0), "the series must end at the month we are in");
+    assert.strictEqual(r.body.series[0].month, monthKey(11));
+    // A GROUP BY omits a month with no invoices, and a chart drawn from that
+    // draws a straight line across the gap — it reads as "flat" when the truth
+    // is "nothing sold". The gap is the signal, so it has to be in the array.
+    const quiet = at(r.body.series, 3);
+    assert.deepStrictEqual(
+      {
+        invoicedPaise: quiet.invoicedPaise, collectedPaise: quiet.collectedPaise,
+        invoiceCount: quiet.invoiceCount, unitsInvoiced: quiet.unitsInvoiced,
+      },
+      { invoicedPaise: 0, collectedPaise: 0, invoiceCount: 0, unitsInvoiced: 0 },
+      "a month with no activity must be present at zero, not absent");
+  });
+
+  await check("invoiced is bucketed by invoice date, collected by payment date", async () => {
+    const r = await call("GET", "/api/v1/reports/revenue?months=12", { token: mgr });
+    const s = r.body.series;
+    // Two months back: the invoice, and none of the money.
+    assert.strictEqual(at(s, 2).invoicedPaise, trendInv.total_paise);
+    assert.strictEqual(at(s, 2).collectedPaise, 0, "the payment was made a month later — it must not appear here");
+    // One month back: the money, and no invoice.
+    assert.strictEqual(at(s, 1).collectedPaise, trendInv.total_paise);
+    assert.strictEqual(at(s, 1).invoicedPaise, 0, "no invoice was raised in that month");
+    // The note has to say so, because the two series are not two views of one
+    // number and a reader who adds them gets a meaningless total.
+    assert.ok(/invoice date/i.test(r.body.note) && /payment date/i.test(r.body.note),
+      "the response must declare the two different bucketings");
+  });
+
+  await check("unitsInvoiced counts units, not invoices", async () => {
+    const s = (await call("GET", "/api/v1/reports/revenue?months=12", { token: mgr })).body.series;
+    assert.strictEqual(at(s, 2).invoiceCount, 1);
+    assert.strictEqual(at(s, 2).unitsInvoiced, 3, "one invoice for three units is three units of stock cover");
+  });
+
+  await check("months is clamped rather than trusted", async () => {
+    const len = async (q) => (await call("GET", `/api/v1/reports/revenue${q}`, { token: mgr })).body.series.length;
+    // Without a ceiling this builds a 100,000-element array server-side from a
+    // single query parameter.
+    assert.strictEqual(await len("?months=100000"), 36);
+    assert.strictEqual(await len("?months=0"), 1);
+    assert.strictEqual(await len("?months=-5"), 1);
+    assert.strictEqual(await len("?months=abc"), 12, "unparseable falls back to the default, not to NaN");
+    assert.strictEqual(await len(""), 12);
+  });
+
+  await check("a voided invoice leaves the trend and the top-customer table", async () => {
+    const doomed = await raise(dayIn(4, 7), 2);
+    const before = (await call("GET", "/api/v1/reports/revenue?months=12", { token: mgr })).body;
+    assert.strictEqual(at(before.series, 4).invoicedPaise, doomed.total_paise);
+    assert.strictEqual(at(before.series, 4).unitsInvoiced, 2);
+
+    await stepUp(owner, "owner@test.local");
+    const v = await call("POST", `/api/v1/invoices/${doomed.id}/void`, { token: owner, body: { reason: "I26 fixture" } });
+    assert.strictEqual(v.status, 200, JSON.stringify(v.body));
+
+    const after = (await call("GET", "/api/v1/reports/revenue?months=12", { token: mgr })).body;
+    assert.strictEqual(at(after.series, 4).invoicedPaise, 0, "a void invoice is not revenue");
+    assert.strictEqual(at(after.series, 4).unitsInvoiced, 0);
+    assert.strictEqual(at(after.series, 4).invoiceCount, 0);
+  });
+
+  await check("top customers rank by what they were billed and carry what they still owe", async () => {
+    const r = await call("GET", "/api/v1/reports/revenue", { token: mgr });
+    assert.ok(r.body.topCustomers.length >= 1);
+    assert.ok(r.body.topCustomers.length <= 8, "the list is capped at 8");
+    for (let i = 1; i < r.body.topCustomers.length; i++)
+      assert.ok(r.body.topCustomers[i - 1].invoicedPaise >= r.body.topCustomers[i].invoicedPaise,
+        "must be ranked by invoiced");
+    const trend = r.body.topCustomers.find((c) => c.id === trendCustomer.id);
+    assert.ok(trend, "the fixture customer must appear");
+    // Billed three units and paid in full, so it owes nothing — and the voided
+    // invoice above must not be counted against it either.
+    assert.strictEqual(trend.invoicedPaise, trendInv.total_paise);
+    assert.strictEqual(trend.outstandingPaise, 0);
+    assert.ok(r.body.topCustomers.every((c) => c.outstandingPaise >= 0),
+      "outstanding is floored at zero rather than going negative");
+  });
+
+  await check("?counts=1 answers with every status, including the ones at zero", async () => {
+    const r = await call("GET", "/api/v1/serials?counts=1", { token: mgr });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.countsOnly, true);
+    assert.strictEqual(r.body.serials, undefined, "the point of the flag is NOT sending the rows");
+    // A missing key reads as a blank cell where the true answer is a number.
+    for (const s of ["in_stock", "allocated", "dispatched", "delivered", "quarantine", "rma_open", "rma_closed", "written_off"])
+      assert.strictEqual(typeof r.body.statusCounts[s], "number", `${s} must be present even at zero`);
+  });
+
+  await check("?counts=1 agrees with the full list it replaces", async () => {
+    const counts = (await call("GET", "/api/v1/serials?counts=1", { token: mgr })).body.statusCounts;
+    const full = (await call("GET", "/api/v1/serials", { token: mgr })).body;
+    assert.deepStrictEqual(counts, full.statusCounts, "the cheap answer must be the same answer");
+    const summed = Object.values(counts).reduce((a, b) => a + b, 0);
+    assert.strictEqual(summed, full.serials.length, "every unit is in exactly one status");
+  });
+
+  await check("the dashboard aggregates need report:read", async () => {
+    for (const url of ["/api/v1/reports/revenue", "/api/v1/reports/receivables"]) {
+      assert.strictEqual((await call("GET", url, { token: sales })).status, 403, `${url} must refuse sales`);
+      assert.strictEqual((await call("GET", url, { token: store })).status, 403, `${url} must refuse store`);
+      assert.strictEqual((await call("GET", url, { token: viewer })).status, 200, `${url} must allow viewer`);
+    }
+  });
+
   // ───────────────────────────────────── capabilities
   section("Honest capability reporting");
   await check("capabilities lists built vs blocked with caveats", async () => {

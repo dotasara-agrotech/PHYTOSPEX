@@ -1,0 +1,54 @@
+/* --- dashboard charts (I26) ----------------------------------------------
+   Two hand-built SVG charts. They carry no colour of their own: every fill
+   below resolves to a shared token, so dark mode (R07) and the print
+   stylesheet (R11) both work without this file knowing about either.
+
+   `preserveAspectRatio: none` on both charts is what lets a 100-unit viewBox
+   stretch to whatever width the card is, with no measuring in JavaScript. It
+   also means anything drawn inside is stretched — which is why the month
+   labels are HTML underneath rather than <text> inside. */
+.chart { display: block; width: 100%; }
+.chart--bar { height: 1.5rem; border-radius: var(--radius-sm); overflow: hidden; }
+.chart--trend { height: 9rem; margin-bottom: .35rem; }
+
+.seg--ok { fill: var(--status-good); }
+.seg--warn { fill: var(--status-low); }
+.seg--bad { fill: var(--status-bad); }
+.seg--invoiced { fill: var(--sage-dark); }
+.seg--collected { fill: var(--clay); }
+.axis { stroke: var(--hairline); stroke-width: .5; vector-effect: non-scaling-stroke; }
+
+/* The swatch is the legend's only use of colour, so it needs a border to stay
+   distinguishable for anyone who cannot separate the hues. */
+.swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 3px;
+  border: 1px solid var(--hairline); vertical-align: -1px; margin-right: .35rem; }
+.swatch--ok { background: var(--status-good); }
+.swatch--warn { background: var(--status-low); }
+.swatch--bad { background: var(--status-bad); }
+.swatch--invoiced { background: var(--sage-dark); }
+.swatch--collected { background: var(--clay); }
+
+.legend { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .2rem .9rem; }
+@media (min-width: 44rem) { .legend { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); } }
+.legend li { display: flex; align-items: baseline; gap: .3rem; }
+.legend-value { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.chart-axis { display: flex; justify-content: space-between; margin-bottom: .5rem; }
+.chart-axis span { flex: 1 1 0; text-align: center; }
+/* Twelve month labels collide below roughly 44rem, so half of them go. Which
+   half is decided in dashboard.js, counting back from the most recent month so
+   that one always survives. `visibility` rather than `display` keeps the flex
+   track, so the labels that remain stay under their bars. */
+@media (max-width: 43.99rem) { .chart-axis .hide-narrow { visibility: hidden; } }
+
+.dash-kpis { margin-bottom: 1rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.dash-kpis .card { margin-bottom: 0; }
+.kpi-note { margin: .35rem 0 0; }
+
+@media print {
+  /* Charts print: they are the finding, not decoration. What goes is the
+     disclosure widget, which on paper would otherwise hide the numbers behind
+     a triangle nobody can click. */
+  details { display: block; }
+  details > summary { display: none; }
+}
