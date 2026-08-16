@@ -53,7 +53,7 @@ const DEFAULT_WARRANTY_TERMS = [
 ];
 
 /** Letterhead block for a commercial document. */
-function head(doc, seller, title, meta, { subtitle = null } = {}) {
+function head(doc, seller, title, meta, { subtitle = null, theme = null } = {}) {
   L.letterhead(doc, {
     legalName: seller.legalName,
     address: seller.address,
@@ -62,8 +62,31 @@ function head(doc, seller, title, meta, { subtitle = null } = {}) {
     email: seller.email,
     phone: seller.phone,
     website: seller.website,
+    logo: theme && theme.logo,
   }, { title, subtitle, meta });
   return doc;
+}
+
+/**
+ * The company's own side of a signature panel (I30).
+ *
+ * The "computer-generated, valid without a physical signature" note is the
+ * reason this is a function rather than an inline object. That sentence is TRUE
+ * of an unthemed document and FALSE the moment a signature image is stamped
+ * above it — leaving it in place would print a document disclaiming the very
+ * mark it carries. So it is passed in as `unsigned` and used only while there
+ * is nothing to show.
+ */
+function companySig(seller, theme, { unsigned = null, role = "Authorised Signatory" } = {}) {
+  const signatory = (theme && theme.signatory) || null;
+  const image = (theme && theme.signature) || null;
+  return {
+    forLine: `For ${seller.legalName || ""}`,
+    image,
+    name: image && signatory ? signatory.name : null,
+    role: (image && signatory && signatory.role) || role,
+    note: image ? null : unsigned,
+  };
 }
 
 /** "Billed to / Shipped to" pair. */
@@ -96,9 +119,11 @@ function parties(doc, buyer, { shipTo = null, billLabel = "Billed to", shipLabel
 }
 
 /** Footer + optional stamp, applied to every document from this file. */
-function finish(doc, seller, label, { stamp = null } = {}) {
+function finish(doc, seller, label, { stamp = null, theme = null, kind = null } = {}) {
   if (stamp) doc.stamp(stamp);
-  L.footer(doc, `${seller.legalName || ""} · ${label}`);
+  L.footer(doc, `${seller.legalName || ""} · ${label}`, {
+    note: theme && kind && theme.note ? theme.note(kind) : null,
+  });
   return doc.build();
 }
 
@@ -111,7 +136,7 @@ function finish(doc, seller, label, { stamp = null } = {}) {
  * @param dispatch  { challanNo, dispatchedAt, carrier, awb, ewayBillNo, destination, units }
  *                  — reconstructed from the audit trail; null if never dispatched
  */
-function renderChallan(inv, dispatch, serials = []) {
+function renderChallan(inv, dispatch, serials = [], theme = null) {
   const doc = L.newDocument();
   const seller = inv.seller || {};
   const buyer = inv.buyer || {};
@@ -122,7 +147,7 @@ function renderChallan(inv, dispatch, serials = []) {
     ["Date", issued ? longDate(dispatch.dispatchedAt) : longDate(L.today())],
     ["Against Invoice", inv.number],
     ["Invoice Date", longDate(inv.date)],
-  ], { subtitle: issued ? "Not a tax invoice" : "PRE-DISPATCH — not a tax invoice" });
+  ], { subtitle: issued ? "Not a tax invoice" : "PRE-DISPATCH — not a tax invoice", theme });
 
   parties(doc, buyer, {
     shipTo: { legalName: buyer.legalName, address: buyer.shipAddress || buyer.billAddress },
@@ -174,12 +199,12 @@ function renderChallan(inv, dispatch, serials = []) {
     + `${inv.number} dated ${longDate(inv.date)}.`);
 
   L.signatures(doc, [
-    { forLine: `For ${seller.legalName || ""}`, role: "Authorised Signatory" },
+    companySig(seller, theme),
     { forLine: "Received in good condition", role: "Name, signature, date and seal" },
   ]);
 
   return finish(doc, seller, `Delivery Challan · ${issued ? dispatch.challanNo : "unnumbered"}`,
-    { stamp: issued ? null : "PRE-DISPATCH" });
+    { stamp: issued ? null : "PRE-DISPATCH", theme, kind: "challan" });
 }
 
 // ---------------------------------------------------------------------------
@@ -194,7 +219,7 @@ function renderChallan(inv, dispatch, serials = []) {
  *                     unit but carry no serial of their own. Passed in by the
  *                     caller from the product catalogue or the request.
  */
-function renderPackingList(inv, serialRows = [], accessories = []) {
+function renderPackingList(inv, serialRows = [], accessories = [], theme = null) {
   const doc = L.newDocument();
   const seller = inv.seller || {};
   const buyer = inv.buyer || {};
@@ -203,7 +228,7 @@ function renderPackingList(inv, serialRows = [], accessories = []) {
     ["Against Invoice", inv.number],
     ["Invoice Date", longDate(inv.date)],
     ["Printed", longDate(L.today())],
-  ], { subtitle: "Not a tax invoice" });
+  ], { subtitle: "Not a tax invoice", theme });
 
   parties(doc, buyer, {
     shipTo: { legalName: buyer.legalName, address: buyer.shipAddress || buyer.billAddress },
@@ -268,7 +293,7 @@ function renderPackingList(inv, serialRows = [], accessories = []) {
     "This packing list records contents only. It is not a tax invoice and carries no value declaration. "
     + `The tax invoice is ${inv.number} dated ${longDate(inv.date)}.`);
 
-  return finish(doc, seller, `Packing List · ${inv.number}`);
+  return finish(doc, seller, `Packing List · ${inv.number}`, { theme, kind: "packing" });
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +341,7 @@ function drawQr(doc, text, x, yTop, box) {
 function renderWarranty(units, ctx) {
   const doc = L.newDocument();
   const seller = ctx.seller || {};
+  const theme = ctx.theme || null;
   const today = ctx.today || L.today();
   const terms = ctx.terms && ctx.terms.length ? ctx.terms : DEFAULT_WARRANTY_TERMS;
 
@@ -329,7 +355,7 @@ function renderWarranty(units, ctx) {
     ["Invoice", ctx.invoiceNumber || "—"],
     ["Invoice Date", ctx.invoiceDate ? longDate(ctx.invoiceDate) : "—"],
     ["Issued", longDate(today)],
-  ]);
+  ], { theme });
 
   L.para(doc,
     `${seller.legalName || "The Company"} warrants the equipment identified below, supplied to `
@@ -416,14 +442,12 @@ function renderWarranty(units, ctx) {
     + "number and the invoice number printed on this certificate. Do not open the unit — doing so voids the "
     + "warranty under condition 5.", { size: 8.5 });
 
-  L.signatures(doc, [{
-    forLine: `For ${seller.legalName || ""}`,
-    role: "Authorised Signatory",
-    note: "Computer-generated; valid without a physical signature when accompanied by the invoice.",
-  }]);
+  L.signatures(doc, [companySig(seller, theme, {
+    unsigned: "Computer-generated; valid without a physical signature when accompanied by the invoice.",
+  })]);
 
   return finish(doc, seller, `Warranty Certificate · ${units.map((u) => u.serial_no).join(", ").slice(0, 60)}`,
-    { stamp: anySold ? null : "SPECIMEN" });
+    { stamp: anySold ? null : "SPECIMEN", theme, kind: "warranty" });
 }
 
 // ---------------------------------------------------------------------------
@@ -435,7 +459,7 @@ function renderWarranty(units, ctx) {
  * @param inv      hydrated invoice the payment is against
  * @param totals   { paidPaise, balancePaise } AFTER this payment
  */
-function renderReceipt(payment, inv, totals) {
+function renderReceipt(payment, inv, totals, theme = null) {
   const doc = L.newDocument();
   const seller = inv.seller || {};
   const buyer = inv.buyer || {};
@@ -445,7 +469,7 @@ function renderReceipt(payment, inv, totals) {
     ["Receipt No.", payment.receipt_no || "unnumbered"],
     ["Date", longDate(payment.date)],
     ["Against Invoice", inv.number],
-  ], { subtitle: "Acknowledgement of payment received" });
+  ], { subtitle: "Acknowledgement of payment received", theme });
 
   parties(doc, buyer, { billLabel: "Received from" });
 
@@ -482,14 +506,10 @@ function renderReceipt(payment, inv, totals) {
       "Receipt of a cheque is acknowledged subject to realisation. This receipt does not discharge the invoice "
       + "until the cheque has cleared.", { size: 8, font: "F3", color: L.MUTED });
 
-  L.signatures(doc, [{
-    forLine: `For ${seller.legalName || ""}`,
-    role: "Authorised Signatory",
-    note: "Computer-generated receipt.",
-  }]);
+  L.signatures(doc, [companySig(seller, theme, { unsigned: "Computer-generated receipt." })]);
 
   return finish(doc, seller, `Receipt · ${payment.receipt_no || payment.id.slice(0, 8)}`,
-    { stamp: numbered ? null : null });
+    { stamp: numbered ? null : null, theme, kind: "receipt" });
 }
 
 // ---------------------------------------------------------------------------
@@ -504,11 +524,12 @@ function renderReceipt(payment, inv, totals) {
 function renderStatement(customer, rows, ctx) {
   const doc = L.newDocument();
   const seller = ctx.seller || {};
+  const theme = ctx.theme || null;
 
   head(doc, seller, "STATEMENT OF ACCOUNT", [
     ["Period", `${longDate(ctx.from)} to ${longDate(ctx.to)}`],
     ["Printed", longDate(L.today())],
-  ], { subtitle: "Not a tax invoice" });
+  ], { subtitle: "Not a tax invoice", theme });
 
   parties(doc, {
     legalName: customer.legal_name,
@@ -567,7 +588,11 @@ function renderStatement(customer, rows, ctx) {
     + `within 15 days of its date${seller.email ? ` at ${seller.email}` : ""}; after that it is taken as agreed. `
     + "This statement is not a demand notice and not a tax invoice.");
 
-  return finish(doc, seller, `Statement of Account · ${customer.legal_name}`);
+  // A statement asks to be paid, so it says where to pay. The challan, packing
+  // list and warranty certificate deliberately do not carry this.
+  L.bankBlock(doc, seller.bank, { title: "Remit to" });
+
+  return finish(doc, seller, `Statement of Account · ${customer.legal_name}`, { theme, kind: "statement" });
 }
 
 module.exports = {

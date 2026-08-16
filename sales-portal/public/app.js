@@ -155,6 +155,9 @@ const TABS = [
   { id: "products", label: "Products", show: () => can("product:read"), render: renderProducts },
   { id: "inventory", label: "Inventory", show: () => can("serial:read"), render: renderSerials },
   { id: "audit", label: "Audit", show: () => can("audit:read"), render: renderAudit },
+  // I30 — logo, signature and footer notes. Owner-only, opened when the company
+  // is set up and rarely after, so the screen itself is fetched on demand.
+  { id: "documents", label: "Documents", show: () => can("staff:manage"), render: renderTheme },
 ];
 // R09 — a click only changes the hash; onRoute is the single thing that opens a
 // tab, so Back, Forward and a pasted link all behave exactly like a click.
@@ -261,6 +264,27 @@ function loadDashboard() {
     document.head.append(css, s);
   });
   return dashboardLoading;
+}
+
+// I30 — same on-demand shape as the dashboard above, and for the same reason:
+// this screen did not fit in app.js's remaining raw-JS budget. No stylesheet
+// beside it — its four presentation rules are set on the elements themselves
+// rather than costing every role a critical-path file.
+let themeLoading = null;
+function loadTheme() {
+  if (window.SalesTheme) return Promise.resolve();
+  themeLoading = themeLoading || new Promise((ok, no) => {
+    const s = el("script", { src: "/theme.js" });
+    s.onload = ok;
+    s.onerror = () => no(new Error("The documents screen could not be loaded."));
+    document.head.append(s);
+  });
+  return themeLoading;
+}
+
+async function renderTheme() {
+  await loadTheme();
+  await window.SalesTheme.render($("panel"));
 }
 
 async function renderOverview() {

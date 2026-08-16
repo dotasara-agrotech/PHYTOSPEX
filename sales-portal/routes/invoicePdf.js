@@ -16,10 +16,19 @@ const { fail } = require("../lib/http");
 const money = require("../lib/money");
 const { PDFDoc } = require("../lib/pdf");
 const { hydrate } = require("./invoices");
+const docTheme = require("../lib/docTheme");
 
 const R = (p) => money.toRupees(p).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function renderInvoice(inv) {
+/**
+ * @param specimen  draws a diagonal SPECIMEN across the page. Used by the I30
+ *                  theme preview, which renders a real invoice through the real
+ *                  press so what is previewed is what prints. An unstamped
+ *                  specimen invoice on a letterhead is a forgery kit, so the
+ *                  stamp is not optional decoration — it is the reason a live
+ *                  preview of this document is safe to offer at all.
+ */
+function renderInvoice(inv, theme = null, { specimen = false } = {}) {
   const doc = new PDFDoc();
   const M = doc.margin;
   const W = doc.size.w;
@@ -36,11 +45,20 @@ function renderInvoice(inv) {
   y -= 40;
 
   // --- seller ---
-  doc.text(seller.legalName || "—", M, y, { size: 11, font: "F2" });
+  // I30: the logo shifts the seller block right instead of sitting above it.
+  // This invoice is laid out at absolute y and is meant to be one page; giving
+  // the logo its own band would push the totals ladder toward the footer.
+  let sx = M;
+  if (theme && theme.logo) {
+    const { w, h } = doc.fit(theme.logo, 96, 34);
+    doc.image(theme.logo, M, y + 10 - h, w, h);
+    sx = M + w + 10;
+  }
+  doc.text(seller.legalName || "—", sx, y, { size: 11, font: "F2" });
   y -= 13;
-  if (seller.address) y = doc.wrap(seller.address, M, y, 300, { size: 8, leading: 10 });
-  doc.text(`GSTIN: ${seller.gstin || "—"}`, M, y, { size: 8, font: "F2" }); y -= 10;
-  if (seller.email) { doc.text(seller.email, M, y, { size: 8 }); y -= 10; }
+  if (seller.address) y = doc.wrap(seller.address, sx, y, 300 - (sx - M), { size: 8, leading: 10 });
+  doc.text(`GSTIN: ${seller.gstin || "—"}`, sx, y, { size: 8, font: "F2" }); y -= 10;
+  if (seller.email) { doc.text(seller.email, sx, y, { size: 8 }); y -= 10; }
 
   // --- invoice meta (right column) ---
   let my = doc.size.h - M - 40;
@@ -132,18 +150,55 @@ function renderInvoice(inv) {
   doc.text("Amount in words", M, y, { size: 8, color: [0.42, 0.4, 0.36] }); y -= 11;
   y = doc.wrap(inv.amount_words || money.amountInWords(inv.total_paise), M, y, right - M, { size: 8.5, font: "F2", leading: 11 });
 
+  // --- bank details (I30) ---
+  // Written INLINE rather than as the stacked block the statement of account
+  // uses. This document is a one-page object by design; six stacked rows here
+  // is the difference between a tax invoice that prints on one sheet and one
+  // that does not. The statement has room and gets the readable form.
+  const bank = seller.bank;
+  if (bank) {
+    const parts = [
+      [bank.accountName, ""],
+      [[bank.name, bank.branch].filter(Boolean).join(", "), ""],
+      [bank.accountNumber, "A/c "],
+      [bank.ifsc, "IFSC "],
+      [bank.swift, "SWIFT "],
+      [bank.upi, "UPI "],
+    ].filter(([v]) => v != null && String(v).trim() !== "")
+      .map(([v, label]) => `${label}${v}`);
+    if (parts.length) {
+      y -= 6;
+      doc.text("Bank details", M, y, { size: 8, color: [0.42, 0.4, 0.36] }); y -= 10;
+      y = doc.wrap(parts.join("  ·  "), M, y, right - M, { size: 7.5, leading: 9.5, font: "F2" });
+    }
+  }
+
   // --- footer ---
   y -= 10;
   doc.line(M, y, right, y); y -= 14;
-  y = doc.wrap(
+  const declaration = doc.wrap(
     "Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.",
     M, y, 300, { size: 7, leading: 9 },
   );
-  doc.textRight(`For ${seller.legalName || ""}`, right, y + 30, { size: 8 });
+  // I30 footer note — the deployment's standing line (jurisdiction, E&OE).
+  const note = theme && theme.note ? theme.note("invoice") : null;
+  y = note
+    ? doc.wrap(note, M, declaration - 4, 300, { size: 7, leading: 9, color: [0.42, 0.4, 0.36] })
+    : declaration;
+
+  // A stamped signature sits above the "Authorised Signatory" caption, in the
+  // air that was always left for a pen.
+  if (theme && theme.signature) {
+    const { w, h } = doc.fit(theme.signature, 150, 26);
+    doc.image(theme.signature, right - w, y + 6, w, h);
+  }
+  doc.textRight(`For ${seller.legalName || ""}`, right, y + 36, { size: 8 });
   doc.textRight("Authorised Signatory", right, y - 4, { size: 8 });
 
   if (inv.status === "void")
     doc.text("VOID - this invoice has been cancelled", M, y - 26, { size: 10, font: "F2", color: [0.7, 0.15, 0.1] });
+
+  if (specimen) doc.stamp("SPECIMEN");
 
   return doc.build();
 }
@@ -153,7 +208,7 @@ async function register(router) {
     const row = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!row) return fail(res, 404, "not_found", "No such invoice.");
     const inv = await hydrate(row);
-    const pdf = renderInvoice(inv);
+    const pdf = renderInvoice(inv, await docTheme.forRender());
 
     await audit.record(req, { action: "invoice.pdf_generated", subjectType: "invoice", subjectId: inv.id, meta: { number: inv.number } });
     res.writeHead(200, {

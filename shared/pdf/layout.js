@@ -35,16 +35,36 @@ function letterhead(doc, org = {}, { title, subtitle = null, meta = [] } = {}) {
   const R = doc.right;
   let y = doc.top;
 
-  doc.text(org.legalName || "—", L, y, { size: 14, font: "F2" });
+  // I30: a logo sits to the LEFT of the identity block and shifts it right,
+  // rather than stacking above it — stacking pushes every document down by the
+  // logo's height, which costs a statement of account a whole extra page.
+  // Capped at 120×40pt: past that it stops being a letterhead and starts being
+  // a poster, and the right-hand title column has nowhere to go.
+  let tx = L;
+  if (org.logo) {
+    const { w, h } = doc.fit(org.logo, 120, 40);
+    doc.image(org.logo, L, y + 10 - h, w, h);
+    tx = L + w + 12;
+  }
+
+  doc.text(org.legalName || "—", tx, y, { size: 14, font: "F2" });
   let ly = y - 15;
-  if (org.address) ly = doc.wrap(org.address, L, ly, doc.contentWidth * 0.5, { size: 8, leading: 10, color: MUTED });
+  // The address is the only wrapped line here, so it is the only one that feels
+  // the logo. Subtracting the logo's width from a half-page measure squeezed a
+  // one-line address onto two while the unwrapped GSTIN and contact lines
+  // underneath sat well short of the same edge — so with a logo the block's
+  // right edge moves out to 0.62, keeping roughly the width it had. Without a
+  // logo the measure is untouched, and unthemed documents render byte for byte
+  // as they did before.
+  const addrRight = L + doc.contentWidth * (org.logo ? 0.62 : 0.5);
+  if (org.address) ly = doc.wrap(org.address, tx, ly, addrRight - tx, { size: 8, leading: 10, color: MUTED });
   const idents = [
     org.cin ? `CIN: ${org.cin}` : null,
     org.gstin ? `GSTIN: ${org.gstin}` : null,
   ].filter(Boolean).join("   ");
-  if (idents) { doc.text(idents, L, ly, { size: 7.5, color: MUTED }); ly -= 10; }
+  if (idents) { doc.text(idents, tx, ly, { size: 7.5, color: MUTED }); ly -= 10; }
   const contact = [org.email, org.phone, org.website].filter(Boolean).join("   ");
-  if (contact) { doc.text(contact, L, ly, { size: 7.5, color: MUTED }); ly -= 10; }
+  if (contact) { doc.text(contact, tx, ly, { size: 7.5, color: MUTED }); ly -= 10; }
 
   // Right column: the title, then whatever reference lines the document needs.
   doc.textRight(title, R, y, { size: 12, font: "F2" });
@@ -232,6 +252,14 @@ function signatures(doc, blocks, { gap = 34, size = 8.5, ruleWidth = 210 } = {})
     let y = top;
     if (b.forLine) { doc.text(b.forLine, x, y, { size, font: "F2" }); y -= 34; }
     else y -= 34;
+    // I30: a signature image sits ON the rule, in the 34pt of air above it, so
+    // it reads as signed rather than as a picture near a line. 2pt of descent
+    // below the rule is what a real pen does. Capped so a big scan cannot climb
+    // over the "For the company" line above it.
+    if (b.image) {
+      const { w, h } = doc.fit(b.image, rule - 8, 30);
+      doc.image(b.image, x + 2, y - 2, w, h);
+    }
     doc.line(x, y, x + rule, y, { gray: 0.55 });
     y -= 11;
     if (b.name) { doc.text(b.name, x, y, { size, font: "F2" }); y -= 10; }
@@ -261,13 +289,61 @@ function callout(doc, text, { size = 8, tone = "neutral", pad = 7 } = {}) {
 }
 
 /**
+ * Bank details, for the documents where somebody is expected to pay: the
+ * invoice and the statement of account. Not the challan, not the warranty —
+ * an account number on a document that asks for no money is an invitation to
+ * a fraud that quotes it back.
+ *
+ * I30 note: `company.bank` has been accepted and stored by PUT /api/v1/company
+ * since I01 and read by NOTHING. This block is where it finally lands.
+ */
+function bankBlock(doc, bank, { title = "Bank details", size = 8 } = {}) {
+  if (!bank) return doc;
+  const pairs = [
+    ["Account name", bank.accountName],
+    ["Bank", [bank.name, bank.branch].filter(Boolean).join(", ")],
+    ["Account no.", bank.accountNumber],
+    ["IFSC", bank.ifsc],
+    ["SWIFT", bank.swift],
+    ["UPI", bank.upi],
+  ].filter(([, v]) => v != null && String(v).trim() !== "");
+  if (!pairs.length) return doc;
+
+  doc.ensure(pairs.length * 11 + 26);
+  doc.text(title, doc.left, doc.y, { size: size + 1, font: "F2" });
+  doc.y -= size + 6;
+  for (const [k, v] of pairs) {
+    doc.text(k, doc.left, doc.y, { size, color: MUTED });
+    doc.text(String(v), doc.left + 82, doc.y, { size, font: "F2" });
+    doc.y -= 11;
+  }
+  doc.y -= 4;
+  return doc;
+}
+
+/**
  * Footer on every page: an issuer line on the left, "Page n of m" on the right,
  * both above a hairline. Registered as a per-page callback, so it is drawn at
  * build() time when the total is known.
  */
-function footer(doc, text, { size = 7, showPages = true } = {}) {
+function footer(doc, text, { size = 7, showPages = true, note = null } = {}) {
+  // I30: `note` is the deployment's own footer line — jurisdiction, a
+  // registered-office line, "E&OE". It sits ABOVE the issuer rule rather than
+  // beside the issuer name, because those two are different voices: one is who
+  // sent this, the other is a standing legal condition. Wrapped, since a
+  // jurisdiction clause is longer than a page is wide more often than not.
+  const clean = note ? String(note).replace(/\s+/g, " ").trim() : "";
   doc.onEveryPage((d, pageNo, pageCount) => {
     const y = d.bottomMargin - 14;
+    if (clean) {
+      // Measured from the bottom up so a two-line note never collides with the
+      // rule; anything longer than two lines is the deployment's own problem
+      // and is clipped rather than allowed to walk up into the content.
+      const lines = Math.min(2, Math.ceil(d.measure(clean, d.contentWidth, { size: size - 0.5, leading: size + 1 }) / (size + 1)));
+      d.wrap(clean, d.left, y + 13 + lines * (size + 1), d.contentWidth, {
+        size: size - 0.5, leading: size + 1, color: MUTED,
+      });
+    }
     d.line(d.left, y + 11, d.right, y + 11, { gray: 0.88 });
     if (text) d.text(text, d.left, y, { size, color: MUTED });
     if (showPages) d.textRight(`Page ${pageNo} of ${pageCount}`, d.right, y, { size, color: MUTED });
@@ -309,7 +385,7 @@ const inr = (rupees) =>
 
 module.exports = {
   newDocument, letterhead, heading, para, list, fields, table, totals,
-  signatures, callout, footer,
+  signatures, callout, footer, bankBlock,
   longDate, shortDate, today, inr, win,
   MUTED, BAND, BAND_DARK, DANGER, RULE,
 };

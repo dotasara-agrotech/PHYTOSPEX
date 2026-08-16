@@ -133,6 +133,22 @@ const LAZY_BUDGETS = {
   // when either is first opened. Neither is the landing view and advisory staff
   // working the scan queue open neither in a normal day.
   "portal/public/ops.js": 12 * 1024,
+  // I30 — the sales portal's document theming screen: logo, signature, footer
+  // notes and the specimen link. Reachable only by `staff:manage`, and opened
+  // when somebody sets the company up and then approximately never. app.js had
+  // 4,867 bytes of raw-JS budget and 1,465 brotli of first-load headroom when
+  // this was split out, and the screen does not fit in either. It carries no
+  // stylesheet: its four presentation rules are set on the elements themselves
+  // rather than putting an admin-only screen's CSS on every role's first load.
+  //
+  // 12 kB — today 11,268 (3,618 brotli). The number was first guessed at 10 kB
+  // before the screen existed. The file was trimmed to fit it — repeated
+  // element shapes named, prose tightened, 9.3% off — and then GREW again, by
+  // ~850 bytes, for a real defect: the specimen preview was an <a href>, and
+  // this portal authenticates with a header rather than a cookie, so that link
+  // opened a tab carrying no token and got a 401. Fetch-plus-blob is the fix
+  // and it is not optional. Level with ops.js at 12 kB; the dashboard has 16.
+  "sales-portal/public/theme.js": 12 * 1024,
 };
 
 const PORTALS = [
