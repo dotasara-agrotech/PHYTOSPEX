@@ -36,6 +36,8 @@ require("./routes/dispatch").register(router);
 // Registered AFTER dispatch so /api/v1/warranty/:serial keeps its own handler
 // and only the /pdf variant lands here.
 require("./routes/documents").register(router);
+// I30 — logo, signature, footer notes and the stamped specimen preview.
+require("./routes/docTheme").register(router);
 
 // --- company settings (the seller identity on every invoice) ---
 router.get("/api/v1/company", auth.requireAuth, async (req, res) =>
@@ -88,6 +90,9 @@ router.get("/api/v1/capabilities", (req, res) =>
       "I23": "Commercial document set — delivery challan, packing/parts list, warranty certificate " +
         "(per invoice or per unit), numbered payment receipt, statement of account with aging. " +
         "All are reads: no number is allocated and no status moves when one is printed.",
+      I30: "Document theming — logo on the letterhead, signature above the rule, per-document footer " +
+        "notes, and the bank details from the company record printed on the invoice and statement. " +
+        "Previewed as a stamped specimen rendered by the same code that issues real invoices.",
       I11: "Payments, receivables aging, numbered receipts",
       I12: "Dispatch, delivery, warranty lookup",
       I14: "GST summary (partial — hand to the CA, not a filed return)",

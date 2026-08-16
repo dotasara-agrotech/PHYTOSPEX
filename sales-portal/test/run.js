@@ -1579,6 +1579,169 @@ function makeStaff(email, role, password = "staff-password-1234") {
     });
   }
 
+  // ── I30 — document theming ──────────────────────────────────────────────
+  //
+  // The engine gained the ability to draw a raster image, which is new surface
+  // in a file that issues legal documents. So the checks here are about what it
+  // refuses, who may set a signature, and the one place where adding a mark
+  // makes an existing sentence untrue.
+  section("Document theming (I30)");
+  {
+    const zlib = require("node:zlib");
+    const theme = require("../lib/docTheme");
+    const docs = require("../lib/salesDocs");
+    const { decode } = require("../../shared/pdf/image");
+    const { renderInvoice } = require("../routes/invoicePdf");
+
+    // Built here rather than committed as fixtures: a binary blob in the repo is
+    // a thing nobody can review.
+    const chunk = (type, body) => {
+      const len = Buffer.alloc(4); len.writeUInt32BE(body.length, 0);
+      const td = Buffer.concat([Buffer.from(type, "latin1"), body]);
+      const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td) >>> 0, 0);
+      return Buffer.concat([len, td, crc]);
+    };
+    const makePng = (w, h, px, { interlace = 0 } = {}) => {
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+      ihdr[8] = 8; ihdr[9] = 6; ihdr[12] = interlace;   // 8-bit RGBA
+      const raw = Buffer.alloc(h * (1 + w * 4));
+      let o = 0;
+      for (let y = 0; y < h; y++) {
+        raw[o++] = 0;                                   // filter: none
+        for (let x = 0; x < w; x++) { const p = px(x, y); raw[o++] = p[0]; raw[o++] = p[1]; raw[o++] = p[2]; raw[o++] = p[3]; }
+      }
+      return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0)),
+      ]);
+    };
+    const solid = (w, h, rgba) => makePng(w, h, () => rgba);
+    const b64 = (buf) => buf.toString("base64");
+
+    const bank = { accountName: "Dotasara Agrotech", name: "HDFC Bank", branch: "Hamirpur",
+                   accountNumber: "50100123456789", ifsc: "HDFC0001234" };
+    const sellerWithBank = { legalName: "Dotasara Agrotech", address: "Hamirpur, HP", gstin: "02AAPFU0939F1ZV", stateCode: "02", bank };
+    const UNITS = [{ serial_no: "PHX-T-1", product_name: "PHYTOSPEX", warranty_start: "2026-03-01", warranty_end: "2027-02-28" }];
+    const wctx = (extra) => ({ seller: sellerWithBank, customerName: "Y", invoiceNumber: "INV-1", invoiceDate: "2026-03-01", today: "2026-08-16", ...extra });
+
+    await check("the upload limit sits below the router's body cap, so the message is the real one", async () => {
+      // A raw ceiling at or above MAX_BODY can never be reached: base64 inflates
+      // by 4/3, so the request dies in the router with "Body too large" and the
+      // person uploading is told the wrong limit.
+      const { MAX_BODY } = { MAX_BODY: 512 * 1024 };
+      assert.ok(Math.ceil(theme.MAX_BYTES * 4 / 3) < MAX_BODY,
+        `a ${theme.MAX_BYTES} byte image encodes to ${Math.ceil(theme.MAX_BYTES * 4 / 3)}, over the ${MAX_BODY} body cap`);
+    });
+
+    await check("an image the engine cannot draw is refused with a reason, and nothing is stored", async () => {
+      const before = await theme.getTheme();
+      for (const [bad, wanted] of [
+        [solid(4, 4, [1, 2, 3, 255]).subarray(0, 20), /could not be read|decode/i],
+        [makePng(4, 4, () => [1, 2, 3, 255], { interlace: 1 }), /interlaced/i],
+        [Buffer.from("not an image at all"), /base64|read|Unrecognised/i],
+      ]) {
+        const r = await call("PUT", "/api/v1/doc-theme/images/logo", { token: owner, body: { image: b64(bad) } });
+        assert.strictEqual(r.status, 400, `that upload should have been refused: ${JSON.stringify(r.body)}`);
+        assert.match(r.body.message, wanted);
+      }
+      assert.deepStrictEqual(await theme.getTheme(), before, "a refused upload must leave the theme untouched");
+    });
+
+    await check("an accepted logo is measured, and the measurement is the server's own", async () => {
+      const r = await call("PUT", "/api/v1/doc-theme/images/logo", { token: owner, body: { image: b64(solid(64, 24, [200, 0, 200, 255])) } });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.strictEqual(r.body.width, 64);
+      assert.strictEqual(r.body.height, 24);
+      assert.strictEqual(r.body.mime, "image/png");
+      assert.strictEqual(r.body.hasAlpha, false, "a fully opaque image should not carry a soft mask");
+    });
+
+    await check("only staff:manage may set a signature or read its bytes back", async () => {
+      const img = b64(solid(40, 16, [0, 0, 0, 255]));
+      for (const [who, token] of [["sales", sales], ["store", store], ["viewer", viewer]]) {
+        const w = await call("PUT", "/api/v1/doc-theme/images/signature", { token, body: { image: img } });
+        assert.strictEqual(w.status, 403, `${who} must not be able to set the signature`);
+        const rd = await call("GET", "/api/v1/doc-theme/images/signature", { token });
+        assert.strictEqual(rd.status, 403, `${who} must not be able to read the signature bytes`);
+        const sp = await call("GET", "/api/v1/doc-theme/specimen.pdf", { token, raw: true });
+        assert.strictEqual(sp.status, 403, `${who} must not be able to render a specimen on the letterhead`);
+      }
+      // ...while the metadata, which every document already shows, is readable.
+      const meta = await call("GET", "/api/v1/doc-theme", { token: viewer });
+      assert.strictEqual(meta.status, 200);
+      assert.ok(!JSON.stringify(meta.body).includes("dataUrl"), "the list endpoint must not carry image bytes");
+    });
+
+    await check("a stamped signature removes the sentence that says there isn't one", async () => {
+      // The warranty certificate and the receipt both carry "valid without a
+      // physical signature". That is true of an unthemed document and false the
+      // moment a signature is drawn above it.
+      const sig = decode(solid(80, 30, [10, 10, 60, 255]));
+      const plain = docs.renderWarranty(UNITS, wctx()).toString("latin1");
+      const signed = docs.renderWarranty(UNITS, wctx({ theme: { signature: sig, signatory: { name: "R. D.", role: "Director" }, note: () => null } })).toString("latin1");
+      assert.ok(/valid without a physical signature/.test(plain), "the unthemed certificate must still disclaim");
+      assert.ok(!/valid without a physical signature/.test(signed), "a signed certificate must not disclaim the signature it carries");
+      assert.ok(/\/Subtype \/Image/.test(signed), "the signed certificate must actually embed an image");
+      assert.ok(!/\/Subtype \/Image/.test(plain), "the unthemed certificate must embed none");
+    });
+
+    await check("bank details print where money is owed, and nowhere else", async () => {
+      const inv = { number: "INV-1", date: "2026-08-16", status: "issued", seller: sellerWithBank,
+        buyer: { legalName: "B", billAddress: "S", gstin: null, stateCode: "02" }, lines: [], payments: [],
+        taxable_paise: 100, cgst_paise: 9, sgst_paise: 9, igst_paise: 0, round_off_paise: 0, total_paise: 118,
+        amount_words: "x", intra_state: true, reverse_charge: false, place_of_supply_state: "02" };
+      const has = (buf) => /50100123456789/.test(buf.toString("latin1"));
+      assert.ok(has(renderInvoice(inv)), "the tax invoice must say where to pay");
+      assert.ok(has(docs.renderStatement({ legal_name: "B", bill_address: "S" }, [],
+        { seller: sellerWithBank, from: "2026-04-01", to: "2026-08-16", openingPaise: 0, closingPaise: 0, aging: [] })),
+        "the statement of account must say where to pay");
+      // An account number on a document that asks for no money is something for
+      // a fraudster to quote back at the customer.
+      assert.ok(!has(docs.renderWarranty(UNITS, wctx())), "the warranty certificate must not carry bank details");
+      assert.ok(!has(docs.renderPackingList(inv, UNITS, [])), "the packing list must not carry bank details");
+      assert.ok(!has(docs.renderChallan(inv, null, UNITS)), "the challan must not carry bank details");
+    });
+
+    await check("a document's own footer note beats the default", async () => {
+      const notes = { default: "DEFAULT-LINE", warranty: "WARRANTY-LINE" };
+      const t = { note: (kind) => notes[kind] || notes.default || null };
+      const w = docs.renderWarranty(UNITS, wctx({ theme: t })).toString("latin1");
+      assert.ok(w.includes("WARRANTY-LINE"), "the warranty note must win");
+      assert.ok(!w.includes("DEFAULT-LINE"), "the default must not also appear");
+      // A document with no note of its own falls back.
+      assert.ok(docs.renderChallan({ ...UNITS[0], number: "I", date: "2026-08-16", seller: sellerWithBank, buyer: {}, lines: [] }, null, UNITS, t)
+        .toString("latin1").includes("DEFAULT-LINE"), "a document with no note of its own must fall back");
+    });
+
+    await check("every PDF declares a stream length equal to the bytes it contains", async () => {
+      // This was wrong for every document the system has ever issued: /Length
+      // was measured with Buffer.byteLength (UTF-8) while the file is written
+      // latin1, so one non-ASCII character — the "·" in every footer — inflated
+      // the declared length by a byte. Strict parsers are entitled to reject it.
+      const sig = decode(solid(40, 20, [0, 0, 0, 200]));
+      const bodies = [
+        docs.renderWarranty(UNITS, wctx()),
+        docs.renderWarranty(UNITS, wctx({ theme: { signature: sig, note: () => "·—é a latin-1 note" } })),
+        docs.renderStatement({ legal_name: "B·é", bill_address: "S" }, [],
+          { seller: sellerWithBank, from: "2026-04-01", to: "2026-08-16", openingPaise: 0, closingPaise: 0, aging: [] }),
+      ];
+      for (const buf of bodies) {
+        const s = buf.toString("latin1");
+        const re = /<< \/Length (\d+)[^>]*>>\nstream\n/g;
+        let m, seen = 0;
+        while ((m = re.exec(s)) !== null) {
+          const start = m.index + m[0].length;
+          const declared = Number(m[1]);
+          assert.strictEqual(s.slice(start + declared, start + declared + 10), "\nendstream",
+            `a stream declared ${declared} bytes but does not end there`);
+          seen++;
+        }
+        assert.ok(seen > 0, "every document has at least one stream");
+      }
+    });
+  }
+
   server.close();
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(56)}`);

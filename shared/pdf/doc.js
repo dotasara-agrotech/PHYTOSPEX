@@ -55,6 +55,11 @@ class PDFDoc {
     // Callbacks run once per page at build() time, when the page COUNT is
     // finally known. This is how "Page 2 of 3" gets written on page 1.
     this.perPage = [];
+    // Decoded images, in first-use order. Every page's /Resources gets the whole
+    // set: a letterhead logo appears on all of them anyway, and a name that
+    // resolves on one page and not another is a bug waiting for a two-page
+    // document to expose it.
+    this.images = [];
   }
 
   /** Ops of the page currently being drawn. `.push()` on this is the whole API. */
@@ -131,6 +136,36 @@ class PDFDoc {
   rect(x, y, w, h, { fill = [0.96, 0.94, 0.90] } = {}) {
     this.ops.push(`${fill[0]} ${fill[1]} ${fill[2]} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f 0 0 0 rg`);
     return this;
+  }
+
+  /**
+   * Draw a decoded image (see ./image.js) with its BOTTOM-left corner at x,y —
+   * the same corner rect() takes, so the two can be positioned against each
+   * other without a mental flip.
+   *
+   * A PDF image is painted into the unit square and placed by the current
+   * transformation matrix, so w/h here are points on the page, not pixels.
+   * Use fit() to get points that preserve the source aspect ratio.
+   */
+  image(img, x, y, w, h) {
+    if (!img || !img.data) throw new Error("image() needs a decoded image from shared/pdf/image.js");
+    let slot = this.images.indexOf(img);
+    if (slot === -1) slot = this.images.push(img) - 1;
+    this.ops.push(
+      `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im${slot} Do Q`,
+    );
+    return this;
+  }
+
+  /**
+   * Scale an image to fit a box without distorting it. Returns { w, h }.
+   * Never scales UP: a 60px signature blown across 200pt is a smear, and the
+   * honest result is a small sharp mark.
+   */
+  fit(img, maxW, maxH, { allowUpscale = false } = {}) {
+    const scale = Math.min(maxW / img.width, maxH / img.height);
+    const k = allowUpscale ? scale : Math.min(1, scale);
+    return { w: img.width * k, h: img.height * k };
   }
 
   /** Unfilled box — used for signature panels and the warranty terms frame. */
@@ -226,42 +261,85 @@ class PDFDoc {
     }
 
     const n = this.pages.length;
-    // 1 catalog, 2 pages tree, then per page: [page, content], then the fonts.
+    // 1 catalog, 2 pages tree, then per page: [page, content], then the fonts,
+    // then each image and — where it has transparency — its soft mask.
     const pageObjId = (i) => 3 + i * 2;
     const contentObjId = (i) => 4 + i * 2;
     const fontBase = 3 + n * 2;
     const fontNames = Object.keys(FONTS);
     const fontRes = fontNames.map((f, i) => `/${f} ${fontBase + i} 0 R`).join(" ");
 
+    // Image object ids have to be known before the page dictionaries are
+    // written, because /Resources references them.
+    const imageBase = fontBase + fontNames.length;
+    const imageIds = [];
+    let next = imageBase;
+    for (const img of this.images) {
+      imageIds.push({ id: next++, smaskId: img.smask ? next++ : null });
+    }
+    const xobjRes = this.images.length
+      ? ` /XObject << ${imageIds.map((r, i) => `/Im${i} ${r.id} 0 R`).join(" ")} >>`
+      : "";
+
+    // Objects are buffers from here down. A deflated image stream is arbitrary
+    // bytes, and the old string-and-byteLength approach measured them as UTF-8:
+    // every xref offset after the first image would have pointed into the middle
+    // of an object, which readers report as a damaged file.
+    const B = (s) => Buffer.from(s, "latin1");
     const objects = [
-      "<< /Type /Catalog /Pages 2 0 R >>",
-      `<< /Type /Pages /Kids [${this.pages.map((_, i) => `${pageObjId(i)} 0 R`).join(" ")}] /Count ${n} >>`,
+      B("<< /Type /Catalog /Pages 2 0 R >>"),
+      B(`<< /Type /Pages /Kids [${this.pages.map((_, i) => `${pageObjId(i)} 0 R`).join(" ")}] /Count ${n} >>`),
     ];
 
     for (let i = 0; i < n; i++) {
-      const content = this.pages[i].join("\n");
-      objects.push(
+      const content = Buffer.from(this.pages[i].join("\n"), "latin1");
+      objects.push(B(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.size.w.toFixed(2)} ${this.size.h.toFixed(2)}] ` +
-        `/Resources << /Font << ${fontRes} >> >> /Contents ${contentObjId(i)} 0 R >>`,
-      );
-      objects.push(`<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`);
+        `/Resources << /Font << ${fontRes} >>${xobjRes} >> /Contents ${contentObjId(i)} 0 R >>`,
+      ));
+      objects.push(Buffer.concat([
+        B(`<< /Length ${content.length} >>\nstream\n`), content, B("\nendstream"),
+      ]));
     }
 
     for (const f of fontNames)
-      objects.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${FONTS[f]} /Encoding /WinAnsiEncoding >>`);
+      objects.push(B(`<< /Type /Font /Subtype /Type1 /BaseFont /${FONTS[f]} /Encoding /WinAnsiEncoding >>`));
 
-    let out = "%PDF-1.4\n";
+    this.images.forEach((img, i) => {
+      const { smaskId } = imageIds[i];
+      const dict = (w, h, cs, filter, len, extra = "") =>
+        B(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /${cs} ` +
+          `/BitsPerComponent 8 /Filter /${filter} /Length ${len}${extra} >>\nstream\n`);
+      objects.push(Buffer.concat([
+        dict(img.width, img.height, img.colorSpace, img.filter, img.data.length,
+          smaskId ? ` /SMask ${smaskId} 0 R` : ""),
+        img.data, B("\nendstream"),
+      ]));
+      if (smaskId) {
+        objects.push(Buffer.concat([
+          dict(img.width, img.height, "DeviceGray", "FlateDecode", img.smask.length),
+          img.smask, B("\nendstream"),
+        ]));
+      }
+    });
+
+    const chunks = [B("%PDF-1.4\n")];
+    let at = chunks[0].length;
     const offsets = [0];
     objects.forEach((body, i) => {
-      offsets.push(Buffer.byteLength(out));
-      out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+      offsets.push(at);
+      const obj = Buffer.concat([B(`${i + 1} 0 obj\n`), body, B("\nendobj\n")]);
+      chunks.push(obj);
+      at += obj.length;
     });
-    const xrefAt = Buffer.byteLength(out);
-    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+
+    const xrefAt = at;
+    let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
     for (let i = 1; i <= objects.length; i++)
-      out += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-    out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
-    return Buffer.from(out, "latin1");
+      tail += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+    chunks.push(B(tail));
+    return Buffer.concat(chunks);
   }
 }
 

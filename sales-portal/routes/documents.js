@@ -20,6 +20,7 @@
 //    comes from the same place. If a dispatch was never recorded, the challan
 //    prints as a PRE-DISPATCH packing reference and says so.
 const { all, get, getSetting } = require("../lib/db");
+const docTheme = require("../lib/docTheme");
 const { requireAuth } = require("../lib/auth");
 const rbac = require("../lib/rbac");
 const audit = require("../lib/audit");
@@ -121,7 +122,7 @@ async function register(router) {
       if (fromUnits) dispatch.destination = fromUnits;
     }
 
-    const pdf = docs.renderChallan(inv, dispatch, units);
+    const pdf = docs.renderChallan(inv, dispatch, units, await docTheme.forRender());
 
     await audit.record(req, {
       action: "document.challan_generated", subjectType: "invoice", subjectId: inv.id,
@@ -135,7 +136,7 @@ async function register(router) {
     const row = await findInvoice(req.params.id);
     if (!row) return fail(res, 404, "not_found", "No such invoice.");
     const inv = await hydrate(row);
-    const pdf = docs.renderPackingList(inv, await serialsOn(inv.id));
+    const pdf = docs.renderPackingList(inv, await serialsOn(inv.id), [], await docTheme.forRender());
 
     await audit.record(req, {
       action: "document.packing_list_generated", subjectType: "invoice", subjectId: inv.id,
@@ -164,6 +165,7 @@ async function register(router) {
       invoiceNumber: inv.number,
       invoiceDate: inv.date,
       terms: await getSetting("warrantyTerms", null),
+      theme: await docTheme.forRender(),
       // K20 — only when the deployment publishes cards; an address that 404s on
       // a printed certificate is worse than no address at all.
       cardUrls: warrantyCard.enabled()
@@ -202,6 +204,7 @@ async function register(router) {
       invoiceNumber: s.invoice_number,
       invoiceDate: s.invoice_date,
       terms: await getSetting("warrantyTerms", null),
+      theme: await docTheme.forRender(),
       // K20 — only when the deployment publishes cards; an address that 404s on
       // a printed certificate is worse than no address at all.
       cardUrls: warrantyCard.enabled()
@@ -229,7 +232,8 @@ async function register(router) {
     const upTo = inv.payments.filter((x) => x.date < p.date || (x.date === p.date && x.created_at <= p.created_at));
     const paid = upTo.reduce((s, x) => s + x.amount_paise, 0);
 
-    const pdf = docs.renderReceipt(p, inv, { paidPaise: paid, balancePaise: inv.total_paise - paid });
+    const pdf = docs.renderReceipt(p, inv, { paidPaise: paid, balancePaise: inv.total_paise - paid },
+      await docTheme.forRender());
 
     await audit.record(req, {
       action: "document.receipt_generated", subjectType: "invoice", subjectId: inv.id,
@@ -289,6 +293,7 @@ async function register(router) {
     const pdf = docs.renderStatement(customer, inPeriod, {
       seller: await getSetting("company", null) || {},
       from, to, openingPaise: opening, closingPaise: closing, aging,
+      theme: await docTheme.forRender(),
     });
 
     await audit.record(req, {
