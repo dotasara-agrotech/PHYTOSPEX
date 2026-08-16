@@ -24,6 +24,12 @@ const EMPTY = {
   attendance: [],
   assets: [],
   lifecycle: [],
+  // J20 — the holiday calendar the leave engine did without. Public holidays
+  // close the office and belong to nobody's entitlement; restricted ones are a
+  // menu each employee chooses from and cost that employee a day. Both live
+  // here so the calendar can show them; only the public ones are excluded from
+  // a leave span. Nothing personal is stored — a holiday is a company fact.
+  holidays: [],
   // J17 — the ISSUANCE REGISTER for letters and certificates. It records that a
   // document was issued, to whom, by whom, under what number, and the SHA-256 of
   // the bytes that were issued. It does NOT record what the letter said. An
@@ -264,6 +270,35 @@ module.exports = {
   },
   leaveForEmployee(employeeId) {
     return read().leaveRequests.filter((r) => r.employeeId === employeeId);
+  },
+
+  // ---------- holidays (J20) ----------
+  allHolidays: () => read().holidays,
+  holidaysBetween(from, to) {
+    return read().holidays.filter((h) => h.date >= from && h.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+  },
+  findHoliday(id) {
+    return read().holidays.find((h) => h.id === id) || null;
+  },
+  /** One holiday per date. A second entry for a date somebody already declared
+   *  is a duplicate, not a second holiday, and would show twice in a calendar. */
+  holidayOn(date) {
+    return read().holidays.find((h) => h.date === date) || null;
+  },
+  addHoliday(h) {
+    const d = read();
+    d.holidays.push(h);
+    d.holidays.sort((a, b) => a.date.localeCompare(b.date));
+    write(d);
+    return h;
+  },
+  removeHoliday(id) {
+    const d = read();
+    const i = d.holidays.findIndex((h) => h.id === id);
+    if (i === -1) return null;
+    const [gone] = d.holidays.splice(i, 1);
+    write(d);
+    return gone;
   },
 
   // ---------- attendance ----------

@@ -284,9 +284,13 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
   const applied = await call("POST", "/api/v1/leave", {
     token: empS.token, body: { typeId: "casual", from: "2026-08-10", to: "2026-08-12", reason: "family" },
   });
-  await check("employee can apply; days computed inclusively", () => {
+  // 10–12 August 2026 is Monday to Wednesday, so this span costs three days
+  // under both the old inclusive rule and J20's working-day one. The name used
+  // to say "inclusively", which stopped being what the server does.
+  await check("employee can apply; days are counted as working days", () => {
     assert.strictEqual(applied.status, 201);
     assert.strictEqual(applied.body.request.days, 3);
+    assert.strictEqual(applied.body.request.daysRule, "working-days");
     assert.strictEqual(applied.body.request.status, "pending");
   });
   await check("overlapping request is refused", async () => {
@@ -1041,6 +1045,160 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.ok((res.headers.get("cache-control") || "").includes("no-store"));
     assert.ok((res.headers.get("content-security-policy") || "").includes("frame-ancestors 'none'"));
   });
+
+  // ── J20 — holiday calendar and working-day leave ────────────────────────
+  //
+  // The defect this phase fixes is quiet and expensive: leave was priced as a
+  // calendar span, so a Friday-to-Monday break cost four days of somebody's
+  // entitlement and a week over a national holiday cost the holiday too. These
+  // pin the new arithmetic, the two kinds of holiday, and the rule that history
+  // is not re-priced under the new engine.
+  section("Leave calendar & holidays (J20)");
+  {
+    const workdays = require("../lib/workdays");
+
+    // Fresh accounts and sessions. The suite's earlier ones are unusable by
+    // this point — the session-lifetime section above deliberately expires and
+    // rotates tokens — so reusing them here would fail on 401 and say nothing
+    // about leave. New accounts also keep this section independent of the
+    // password changes the B-series makes along the way.
+    const jAdminEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Cal Admin", empCode: "E700", department: "Ops" },
+    });
+    const jMgrEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Cal Manager", empCode: "E701", department: "Ops" },
+    });
+    const jEmpEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Cal Employee", empCode: "E702", department: "Ops", managerId: jMgrEmp.body.employee.id },
+    });
+    makeAccount("cal-admin@test.local", "hr_admin", jAdminEmp.body.employee.id);
+    makeAccount("cal-mgr@test.local", "hr_manager", jMgrEmp.body.employee.id);
+    makeAccount("cal-emp@test.local", "employee", jEmpEmp.body.employee.id);
+    const adminS = await signIn("cal-admin@test.local", "some-long-password-99");
+    const mgrS = await signIn("cal-mgr@test.local", "some-long-password-99");
+    const empS = await signIn("cal-emp@test.local", "some-long-password-99");
+    const empEmployeeId = jEmpEmp.body.employee.id;
+
+    await check("a public holiday and a weekly off cost nobody a day", async () => {
+      // 14 Aug 2026 is a Friday, 16th a Sunday, 17th a Monday.
+      const h = await call("POST", "/api/v1/holidays", {
+        token: adminS.token, body: { date: "2026-08-15", name: "Independence Day", kind: "public" },
+      });
+      assert.strictEqual(h.status, 201, JSON.stringify(h.body));
+      const q = await call("GET", "/api/v1/leave/preview?from=2026-08-14&to=2026-08-17", { token: empS.token });
+      assert.strictEqual(q.status, 200);
+      // Four calendar days; Saturday is a working day here because the default
+      // week is Sunday-off only. Friday + Monday = 2.
+      assert.strictEqual(q.body.days, 2, "Friday to Monday over a holiday must cost two days, not four");
+      assert.strictEqual(q.body.weeklyOff, 1);
+      assert.deepStrictEqual(q.body.holidays.map((x) => x.name), ["Independence Day"]);
+    });
+
+    await check("a restricted holiday is shown but still costs the employee a day", async () => {
+      const h = await call("POST", "/api/v1/holidays", {
+        token: adminS.token, body: { date: "2026-03-04", name: "Holi", kind: "restricted" },
+      });
+      assert.strictEqual(h.status, 201);
+      const q = await call("GET", "/api/v1/leave/preview?from=2026-03-04&to=2026-03-04", { token: empS.token });
+      // Restricted holidays are a menu each employee chooses from. Treating
+      // them as days off would hand everybody every festival for free.
+      assert.strictEqual(q.body.days, 1);
+      assert.strictEqual(q.body.holidays.length, 0);
+    });
+
+    await check("half days cost half a day, and only on a day that is worked", async () => {
+      const half = await call("GET", "/api/v1/leave/preview?from=2026-08-14&to=2026-08-14&startHalf=true", { token: empS.token });
+      assert.strictEqual(half.body.days, 0.5);
+      // A half day on a Sunday is a misunderstanding, not a saving.
+      const sunday = await call("GET", "/api/v1/leave/preview?from=2026-08-16&to=2026-08-16&startHalf=true", { token: empS.token });
+      assert.strictEqual(sunday.body.days, 0);
+      assert.match(sunday.body.error, /already a holiday or a weekly off/);
+      // ...and that case alone does NOT prove the guard works: a whole-day
+      // Sunday is zero either way, so the assertion above passes even if the
+      // half is wrongly subtracted. This one separates them — Sunday to
+      // Tuesday is two working days, and only a missing guard makes it 1.5.
+      const spanning = await call("GET", "/api/v1/leave/preview?from=2026-08-16&to=2026-08-18&startHalf=true", { token: empS.token });
+      assert.strictEqual(spanning.body.days, 2, "a half-day marker on a non-working first day must not discount anything");
+      const both = await call("GET", "/api/v1/leave/preview?from=2026-08-14&to=2026-08-14&startHalf=true&endHalf=true", { token: empS.token });
+      assert.match(both.body.error, /cannot be both/);
+    });
+
+    await check("leave that is entirely holiday is refused, with the reason", async () => {
+      const r = await call("POST", "/api/v1/leave", {
+        token: empS.token, body: { typeId: "casual", from: "2026-08-15", to: "2026-08-16" },
+      });
+      assert.strictEqual(r.status, 400);
+      assert.match(r.body.message, /already a holiday or a weekly off/);
+    });
+
+    await check("one holiday per date, and only leave:config may declare one", async () => {
+      const dup = await call("POST", "/api/v1/holidays", {
+        token: adminS.token, body: { date: "2026-08-15", name: "Something else", kind: "public" },
+      });
+      assert.strictEqual(dup.status, 409, "a second holiday on one date would draw twice in the calendar");
+      for (const [who, s] of [["employee", empS], ["manager", mgrS]]) {
+        const r = await call("POST", "/api/v1/holidays", {
+          token: s.token, body: { date: "2026-12-25", name: "Christmas", kind: "public" },
+        });
+        assert.strictEqual(r.status, 403, `${who} must not be able to declare a company holiday`);
+      }
+      // ...but everybody may read them, because planning leave requires it.
+      const read = await call("GET", "/api/v1/holidays?year=2026", { token: empS.token });
+      assert.strictEqual(read.status, 200);
+      assert.ok(read.body.holidays.length >= 2);
+    });
+
+    await check("a working week of seven days off is refused", async () => {
+      const r = await call("PUT", "/api/v1/leave/work-week", {
+        token: adminS.token, body: { weeklyOff: [0, 1, 2, 3, 4, 5, 6] },
+      });
+      assert.strictEqual(r.status, 400, "that would make every leave request free");
+      const bad = await call("PUT", "/api/v1/leave/work-week", { token: adminS.token, body: { weeklyOff: [9] } });
+      assert.strictEqual(bad.status, 400);
+      const nope = await call("PUT", "/api/v1/leave/work-week", { token: empS.token, body: { weeklyOff: [0] } });
+      assert.strictEqual(nope.status, 403);
+    });
+
+    await check("the calendar shows only leave the caller may already see", async () => {
+      const r = await call("GET", "/api/v1/leave/calendar?from=2026-08-01&to=2026-08-31", { token: empS.token });
+      assert.strictEqual(r.status, 200);
+      // An employee sees themselves. A calendar is not a way around rbac.visibleTo.
+      const others = r.body.requests.filter((x) => x.employeeId !== empEmployeeId);
+      assert.strictEqual(others.length, 0, `an employee saw ${others.length} other people's leave`);
+      const tooLong = await call("GET", "/api/v1/leave/calendar?from=2026-01-01&to=2027-12-31", { token: empS.token });
+      assert.strictEqual(tooLong.status, 400);
+    });
+
+    await check("what a request cost is frozen when it is granted", async () => {
+      const before = await call("POST", "/api/v1/leave", {
+        token: empS.token, body: { typeId: "casual", from: "2026-08-14", to: "2026-08-17" },
+      });
+      assert.strictEqual(before.status, 201, JSON.stringify(before.body));
+      assert.strictEqual(before.body.request.days, 2);
+      assert.deepStrictEqual(before.body.request.excluded.holidays.map((h) => h.name), ["Independence Day"]);
+
+      // Delete the holiday the request was costed against. The stored cost must
+      // not move: nobody should be re-billed for a day they already took off.
+      const all = await call("GET", "/api/v1/holidays?year=2026", { token: adminS.token });
+      const indep = all.body.holidays.find((h) => h.name === "Independence Day");
+      const del = await call("DELETE", `/api/v1/holidays/${indep.id}`, { token: adminS.token });
+      assert.strictEqual(del.status, 200);
+
+      const after = await call("GET", "/api/v1/leave", { token: empS.token });
+      const same = after.body.requests.find((r) => r.id === before.body.request.id);
+      assert.strictEqual(same.days, 2, "removing a holiday must not re-price leave already granted");
+      assert.deepStrictEqual(same.excluded.holidays.map((h) => h.name), ["Independence Day"]);
+    });
+
+    await check("history keeps the rule it was costed under", () => {
+      // The J04 counter is retained and exported precisely so old records stay
+      // explicable. Recomputing them would hand back days nobody granted.
+      const { dayCount } = require("../routes/leave");
+      assert.strictEqual(dayCount("2026-08-14", "2026-08-17"), 4, "the old inclusive rule must still be what it was");
+      const cfg = workdays.normaliseConfig({ weeklyOff: [0], holidays: [] });
+      assert.strictEqual(workdays.leaveCost("2026-08-14", "2026-08-17", cfg).days, 3, "and the new rule must differ from it");
+    });
+  }
 
   server.close();
   const total = pass + failures.length;

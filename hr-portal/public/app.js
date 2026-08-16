@@ -172,6 +172,8 @@ const TABS = [
   // employee, so the tab follows the same permission rather than an admin one.
   { id: "orgchart", label: "Org chart", show: () => can("employee:read.self"), render: renderOrgChart },
   { id: "leave", label: "Leave", show: () => can("leave:read.self"), render: renderLeave },
+  // J20 — the team calendar and, for hr_admin, the holiday list behind it.
+  { id: "calendar", label: "Calendar", show: () => can("leave:read.self"), render: renderCalendar },
   { id: "attendance", label: "Attendance", show: () => can("attendance:read.self"), render: renderAttendance },
   { id: "assets", label: "Assets", show: () => can("asset:read.self"), render: renderAssets },
   { id: "lifecycle", label: "Joiners & leavers", show: () => can("lifecycle:read"), render: renderLifecycle },
@@ -572,6 +574,19 @@ async function renderEmployee(id) {
 }
 
 // ──────────────────────────────── leave ───────────────────────────────
+// J20 — month grid, holiday list, work-week editor. Fetched on demand: app.js
+// had 1,944 bytes of raw-JS budget left and this is nowhere near that small.
+let calendarLoading = null;
+async function renderCalendar() {
+  calendarLoading = calendarLoading || new Promise((ok, no) => {
+    const s = el("script", { src: "/calendar.js" });
+    s.onload = ok; s.onerror = () => no(new Error("The calendar could not be loaded."));
+    document.head.append(s);
+  });
+  await calendarLoading;
+  await window.HRCalendar.render($("panel"));
+}
+
 async function renderLeave() {
   const [{ requests }, types] = await Promise.all([
     api("GET", "/api/v1/leave"),
@@ -593,21 +608,44 @@ async function renderLeave() {
     const sel = el("select");
     types.types.forEach((t) => sel.append(el("option", { value: t.id, textContent: t.name })));
     const from = el("input", { type: "date" }), to = el("input", { type: "date" }), reason = el("input");
+    const startHalf = el("input", { type: "checkbox" }), endHalf = el("input", { type: "checkbox" });
     const grid = el("div", { className: "grid two" }, [
       el("label", { textContent: "Type" }, sel),
       el("label", { textContent: "Reason" }, reason),
       el("label", { textContent: "From" }, from),
       el("label", { textContent: "To" }, to),
+      el("label", { textContent: "First day is a half day" }, startHalf),
+      el("label", { textContent: "Last day is a half day" }, endHalf),
     ]);
     const msg = el("div");
+    // J20 — quote the cost before it is spent, from the same engine that does
+    // the deducting. Friday to Monday used to take four days off a balance.
+    const quote = el("div", { className: "muted small" });
+    const requote = async () => {
+      quote.textContent = "";
+      if (!from.value || !to.value) return;
+      const q = new URLSearchParams({ from: from.value, to: to.value, startHalf: startHalf.checked, endHalf: endHalf.checked });
+      try {
+        const r = await api("GET", `/api/v1/leave/preview?${q}`);
+        if (r.error) { quote.textContent = r.error; return; }
+        const off = [r.weeklyOff ? `${r.weeklyOff} weekly off` : null]
+          .concat(r.holidays.map((h) => `${h.date} ${h.name}`)).filter(Boolean);
+        quote.textContent = `${r.days} day${r.days === 1 ? "" : "s"} from your balance`
+          + (off.length ? ` — not counted: ${off.join(", ")}` : "");
+      } catch { /* advisory only; Apply reports properly */ }
+    };
+    [from, to, startHalf, endHalf].forEach((i) => { i.onchange = requote; });
     const btn = el("button", { className: "btn", textContent: "Apply", type: "button" });
     btn.onclick = async () => {
       try {
-        await api("POST", "/api/v1/leave", { typeId: sel.value, from: from.value, to: to.value, reason: reason.value.trim() });
+        await api("POST", "/api/v1/leave", {
+          typeId: sel.value, from: from.value, to: to.value, reason: reason.value.trim(),
+          startHalf: startHalf.checked, endHalf: endHalf.checked,
+        });
         renderLeave();
       } catch (e) { msg.innerHTML = ""; msg.append(el("div", { className: "notice bad", textContent: e.message })); }
     };
-    apply.append(grid, el("div", { className: "row" }, btn), msg);
+    apply.append(grid, quote, el("div", { className: "row" }, btn), msg);
     p.append(apply);
   }
 

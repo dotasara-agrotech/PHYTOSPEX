@@ -413,6 +413,17 @@
             "*": "internal"
           }
         },
+        "holidays": {
+          "note": "J20 — company facts, not personal data. A holiday names a date and a festival, and says nothing about any employee. createdBy is a staff id.",
+          "fields": {
+            "id": "internal",
+            "date": "internal",
+            "name": "internal",
+            "kind": "internal",
+            "createdAt": "internal",
+            "createdBy": "internal"
+          }
+        },
         "lifecycle": {
           "fields": {
             "*": "internal"
