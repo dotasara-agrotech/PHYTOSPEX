@@ -90,7 +90,7 @@ thin in workflow: a scan list with a back button is a viewer, not a workspace.
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
 | **G10** ★ | Scan review workspace | The actual daily job: a triage queue, split view of spectrum and recommendation, keyboard shortcuts (`j`/`k` to move, `a`/`r` to accept or flag), and bulk action on a selection. This is the single highest-leverage screen in the portal | R02, R04 | L | ✅ |
-| **G11** | Saved views & filters | Crop, date range, org, device and status filters that persist per user and survive a reload | R09 | M | ⬜ |
+| **G11** | Saved views & filters | Crop, date range, org, device and status filters that persist per user and survive a reload | R09 | M | ✅ |
 | **G12** | Map view | Scans and devices plotted geographically — the question "where is this happening" currently has no answer in the UI | G05 | M | ⬜ |
 | **G13** | Device health timeline | Per-serial history in one view: calibration, firmware, faults, scan volume. Links across to the sales portal's serial record (`I05`) | G05 | M | ⬜ |
 | **G14** | Advisory diff & provenance | When a recommendation changes, show what changed and which source drove it. Advisory output is the product; its changes should be legible | H01 | M | ⬜ |

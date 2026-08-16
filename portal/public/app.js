@@ -79,7 +79,7 @@ async function logout() {
   try { await fetch("/api/v1/staff/logout", { method: "POST", headers: authHeaders() }); } catch {}
   forceLogout();
 }
-function startApp() {
+async function startApp() {
   $("login").hidden = true;
   $("app").hidden = false;
   const org = staffMe && staffMe.orgName ? ` · ${staffMe.orgName}` : "";
@@ -87,6 +87,8 @@ function startApp() {
   $("nav-team").hidden = !(staffMe && (staffMe.role === "admin" || staffMe.role === "superadmin"));
   setupOrgFilter();
   if (!started) { wireApp(); started = true; }
+  // Before the first route, so a reload onto a saved view's URL has its chips.
+  await loadSavedViews();
   if (!ROUTE) ROUTE = UI.router(onRoute);
   ROUTE.start();
   if (!ticker) ticker = setInterval(autoRefresh, 15000);
@@ -264,6 +266,47 @@ let reviewFilter = "unreviewed";
 let scanCursor = 0;
 let scanRows = [];
 
+// G11 — the queue's other filters, and the saved views built from them. All
+// five live in the URL: they were module variables, so filtering to "flagged
+// wheat" and reloading landed on the default queue. Measured: 2 rows, then 6.
+let deviceFilter = "";
+let fromFilter = "";
+let toFilter = "";
+let savedViews = [];
+
+/** The filter state. `omit` drops one: the review counts are measured within
+    the other filters but across every state, or "To review (5)" would just
+    restate the rows on screen. */
+function scanParams(omit) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries({ crop: scanFilter, review: reviewFilter,
+    device: deviceFilter, from: fromFilter, to: toFilter })) {
+    if (v && k !== omit) q.set(k, v);
+  }
+  return q;
+}
+const scanQuery = () => Object.fromEntries(scanParams());
+
+/** Writes the URL, which is what re-renders. `replace` because a filter
+    refines where you are: Back should leave the queue, not undo six chips. */
+function applyScanFilters() {
+  scanCursor = 0;
+  ROUTE.go("scans", { query: scanQuery(), replace: true });
+}
+
+// G11 — the admin-only Team screen lives in its own file (see team.js). Fetched
+// the first time somebody opens the tab; most staff never can.
+let teamJs = null;
+function loadTeam() {
+  return teamJs || (teamJs = new Promise((ok, fail) => {
+    const el = document.createElement("script");
+    el.src = "/team.js";
+    el.onload = ok;
+    el.onerror = () => fail(new Error("Could not load the team screen."));
+    document.head.append(el);
+  }));
+}
+
 // ---------- nav ----------
 const views = ["overview", "scans", "growers", "devices", "analytics", "fleetlearning", "ops", "team"];
 const titles = { overview: "Overview", scans: "Scans", growers: "Growers", devices: "Fleet", analytics: "Analytics", fleetlearning: "Fleet learning", ops: "Ops", team: "Team" };
@@ -287,8 +330,18 @@ function show(view) {
 }
 
 /** The only place a view is opened. */
-function onRoute({ view, id }) {
+function onRoute({ view, id, query }) {
   const target = views.includes(view) ? view : "overview";
+  // G11 — filters are read back before the view paints, so a shared link lands
+  // on exactly the queue its author was looking at.
+  if (target === "scans") {
+    const q = query || {};
+    scanFilter = q.crop || null;
+    reviewFilter = q.review === undefined ? reviewFilter : q.review;
+    deviceFilter = q.device || "";
+    fromFilter = q.from || "";
+    toFilter = q.to || "";
+  }
   if (target !== view) return ROUTE.go(target, { replace: true });
   if (target === "scans" && id) {
     // Paint the section first, then load the one scan into it.
@@ -310,7 +363,7 @@ async function render(view) {
     else if (view === "analytics") await renderAnalytics();
     else if (view === "fleetlearning") await renderFleetLearning();
     else if (view === "ops") await renderOps();
-    else if (view === "team") await renderTeam();
+    else if (view === "team") { await loadTeam(); await window.renderTeam(); }
   } catch (e) { /* unauthorized handled in api(); other errors = server starting */ }
 }
 
@@ -517,16 +570,72 @@ document.addEventListener("keydown", async (e) => {
   else if (key === "x" && current) { e.preventDefault(); if (await reviewScan(current.id, "excluded")) renderScans(); }
 });
 
+/**
+ * G11 — saved views, per staff member, on the server rather than in
+ * localStorage: the team shares laptops in the office and works from phones in
+ * the field, and a view that exists only on the machine that made it is not
+ * saved. The server keys them by session identity — nothing here says whose.
+ */
+async function loadSavedViews() {
+  try {
+    const r = await api("/api/v1/staff/views");
+    savedViews = Array.isArray(r.views) ? r.views : [];
+  } catch { savedViews = []; }   // a portal that cannot list views still works
+}
+
+async function persistViews(next) {
+  const r = await api("/api/v1/staff/views", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ views: next }),
+  });
+  // The server normalises and drops malformed entries, so its answer wins.
+  savedViews = Array.isArray(r.views) ? r.views : next;
+}
+
+/** The chip's title, so a name like "Mine" still says what it will do. */
+function describeView(v) {
+  const q = v.query || {};
+  const bits = [];
+  if (q.review) bits.push(q.review);
+  if (q.crop) bits.push(q.crop);
+  if (q.device) bits.push(q.device);
+  if (q.from || q.to) bits.push(`${q.from || "any"} to ${q.to || "any"}`);
+  return bits.length ? bits.join(" \u00b7 ") : "no filters";
+}
+
+async function saveCurrentView() {
+  const name = await UI.prompt("Name this view", { title: "Save view", required: true });
+  if (name == null) return;                       // cancelled, not empty
+  const query = {};
+  for (const [k, v] of Object.entries(scanQuery())) if (v) query[k] = v;
+  // Same name replaces: three "Wheat" chips doing different things is worse.
+  const next = savedViews.filter((v) => v.name.toLowerCase() !== name.trim().toLowerCase());
+  next.push({ name: name.trim(), view: "scans", query });
+  try {
+    await persistViews(next);
+    UI.toast(`Saved "${name.trim()}".`, "good");
+    renderScans();
+  } catch (e) { UI.toast(e.message || "Could not save the view.", "bad"); }
+}
+
 async function renderScans() {
-  const q = reviewFilter ? `?review=${encodeURIComponent(reviewFilter)}` : "";
-  const [scans, stats] = await Promise.all([api("/api/v1/scans" + q), api("/api/v1/stats")]);
-  // Counts come from the unfiltered set so the queue can show how much is left.
-  const allScans = reviewFilter ? await api("/api/v1/scans") : scans;
+  // G11 — crop, device and dates filter server-side now, next to review. Crop
+  // was applied here on the rows the client held; the endpoint had accepted
+  // ?crop= since G10 and nothing called it.
+  const [scans, stats] = await Promise.all([
+    api("/api/v1/scans?" + scanParams()), api("/api/v1/stats"),
+  ]);
+  const allScans = await api("/api/v1/scans?" + scanParams("review"));
   const counts = { unreviewed: 0, accepted: 0, flagged: 0, excluded: 0 };
   allScans.forEach((s) => { counts[(s.review && s.review.state) || "unreviewed"]++; });
 
   const crops = Object.keys(stats.byCrop || {});
-  scanRows = scans.filter((s) => !scanFilter || s.crop === scanFilter);
+  // Options from the scans in scope, not the whole fleet: a device with
+  // nothing to review is not a filter worth offering.
+  const devices = [...new Set(allScans.map((s) => s.deviceSerial).filter(Boolean))].sort();
+  if (deviceFilter && !devices.includes(deviceFilter)) devices.push(deviceFilter);
+  scanRows = scans;
   scanCursor = Math.min(scanCursor, Math.max(0, scanRows.length - 1));
 
   const stateChips = [["unreviewed", "To review"], ["accepted", "Accepted"], ["flagged", "Flagged"], ["excluded", "Excluded"], ["", "All"]]
@@ -550,11 +659,29 @@ async function renderScans() {
     ? "Nothing left to review. Every scan has been looked at."
     : "No scans match this filter.";
 
+  const anyFilter = [...scanParams("review").keys()].length > 0 || reviewFilter !== "unreviewed";
+  const viewChips = savedViews.map((v, i) =>
+    `<span class="chip" data-view-i="${i}" title="${esc(describeView(v))}">${esc(v.name)}
+       <button class="linkish" data-view-del="${i}" title="Forget this view" aria-label="Forget ${esc(v.name)}">\u00d7</button></span>`).join("");
+
   $("view-scans").innerHTML = `
     <div class="filters">${stateChips}</div>
     <div class="filters">${cropChips}
       <button class="btn ghost small" id="scan-export" ${scanRows.length ? "" : "disabled"}
         title="Download the ${scanRows.length} scan(s) shown, with the current filters applied">Export CSV</button>
+    </div>
+    <div class="filters">
+      <label class="filterfield">Device
+        <select id="f-device"><option value="">Any device</option>
+          ${devices.map((d) => `<option value="${esc(d)}" ${deviceFilter === d ? "selected" : ""}>${esc(d)}</option>`).join("")}
+        </select></label>
+      <label class="filterfield">From <input type="date" id="f-from" value="${esc(fromFilter)}"></label>
+      <label class="filterfield">To <input type="date" id="f-to" value="${esc(toFilter)}"></label>
+      ${anyFilter ? `<button class="btn ghost small" id="f-clear">Clear filters</button>` : ""}
+    </div>
+    <div class="filters" id="saved-views">
+      ${viewChips || '<span class="muted small">No saved views yet.</span>'}
+      <button class="btn ghost small" id="view-save">Save this view</button>
     </div>
     <div class="card wide">
       <div class="tablewrap k-table k-stack"><table>
@@ -596,10 +723,38 @@ async function renderScans() {
     );
   });
 
+  // G11 — every control writes the URL and nothing else, so a chip, a shared
+  // link, a saved view and the Back button all take one path into this view.
   document.querySelectorAll("#view-scans .chip[data-crop]").forEach((c) =>
-    c.addEventListener("click", () => { scanFilter = c.dataset.crop || null; scanCursor = 0; renderScans(); }));
+    c.addEventListener("click", () => { scanFilter = c.dataset.crop || null; applyScanFilters(); }));
   document.querySelectorAll("#view-scans .chip[data-review]").forEach((c) =>
-    c.addEventListener("click", () => { reviewFilter = c.dataset.review; scanCursor = 0; renderScans(); }));
+    c.addEventListener("click", () => { reviewFilter = c.dataset.review; applyScanFilters(); }));
+  $("f-device").addEventListener("change", (e) => { deviceFilter = e.target.value; applyScanFilters(); });
+  $("f-from").addEventListener("change", (e) => { fromFilter = e.target.value; applyScanFilters(); });
+  $("f-to").addEventListener("change", (e) => { toFilter = e.target.value; applyScanFilters(); });
+  const clear = $("f-clear");
+  if (clear) clear.addEventListener("click", () => {
+    scanFilter = null; reviewFilter = "unreviewed"; deviceFilter = ""; fromFilter = ""; toFilter = "";
+    applyScanFilters();
+  });
+
+  $("view-save").addEventListener("click", saveCurrentView);
+  document.querySelectorAll("#saved-views .chip[data-view-i]").forEach((c) =>
+    c.addEventListener("click", (ev) => {
+      if (ev.target.dataset.viewDel !== undefined) return;   // the × is its own action
+      const v = savedViews[Number(c.dataset.viewI)];
+      if (v) ROUTE.go(v.view, { query: v.query, replace: true });
+    }));
+  document.querySelectorAll("#saved-views [data-view-del]").forEach((b) =>
+    b.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const i = Number(b.dataset.viewDel);
+      const v = savedViews[i];
+      if (!v) return;
+      if (!(await UI.confirm(`Forget the saved view "${v.name}"?`, { confirmLabel: "Forget" }))) return;
+      await persistViews(savedViews.filter((_, n) => n !== i));
+      renderScans();
+    }));
   document.querySelectorAll("#view-scans .rev-actions button").forEach((b) =>
     b.addEventListener("click", async (ev) => {
       ev.stopPropagation();                       // do not also open the detail
@@ -860,85 +1015,5 @@ async function renderOps() {
 }
 
 // ---------- team (admin only) ----------
-async function renderTeam() {
-  const isSuper = staffMe && staffMe.role === "superadmin";
-  const [list, orgs] = await Promise.all([api("/api/v1/staff"), api("/api/v1/orgs")]);
-  const roleColor = (r) => (r === "superadmin" ? C.bad : r === "admin" ? C.info : C.muted);
-  const rows = list.map((s) => `<tr>
-    <td>${esc(s.name)}</td><td>${esc(s.email)}</td>
-    <td><span class="pill" style="background:${roleColor(s.role)}22;color:${roleColor(s.role)}">${esc(s.role)}</span></td>
-    <td>${esc(s.orgName) || "—"}</td>
-    <td>${fmtDay(s.createdAt)}</td>
-    <td>${s.id === (staffMe && staffMe.id) ? '<span class="muted small">you</span>' : `<button class="btn ghost small danger" data-del="${s.id}">Remove</button>`}</td></tr>`).join("");
-
-  const orgSelect = isSuper
-    ? `<label>Organization<select id="ns-org">${orgs.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("")}</select></label>` : "";
-  const roleOptions = isSuper
-    ? '<option value="staff">Staff (read-only)</option><option value="admin">Admin (manages org)</option><option value="superadmin">Superadmin (HQ · all orgs)</option>'
-    : '<option value="staff">Staff (read-only)</option><option value="admin">Admin (manages org)</option>';
-
-  const orgsCard = isSuper ? `
-      <div class="card"><h2>Organizations <span class="muted">· ${orgs.length}</span></h2>
-        <div class="tablewrap"><table><thead><tr><th>Name</th><th>Growers</th><th>Scans</th><th>Staff</th></tr></thead>
-        <tbody>${orgs.map((o) => `<tr><td>${esc(o.name)} ${o.kind === "hq" ? '<span class="chip small">HQ</span>' : ""}</td><td>${o.growers}</td><td>${o.scans}</td><td>${o.staff}</td></tr>`).join("")}</tbody></table></div>
-        <form id="add-org" class="stackform" style="margin-top:14px">
-          <label>New organization<input id="no-name" type="text" placeholder="e.g. Nashik FPO" required /></label>
-          <p id="no-error" class="login-error" hidden></p>
-          <button type="submit" class="btn">Create organization</button>
-        </form></div>` : "";
-
-  $("view-team").innerHTML = `
-    <div class="cards">
-      <div class="card wide"><h2>Staff accounts <span class="muted">· ${list.length}</span></h2>
-        <div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Org</th><th>Added</th><th></th></tr></thead>
-        <tbody>${rows}</tbody></table></div></div>
-      ${orgsCard}
-      <div class="card"><h2>Add staff member</h2>
-        <form id="add-staff" class="stackform">
-          <label>Name<input id="ns-name" type="text" /></label>
-          <label>Email<input id="ns-email" type="email" required /></label>
-          <label>Password <span class="muted small">· 8+ chars</span><input id="ns-pass" type="password" required minlength="8" /></label>
-          ${orgSelect}
-          <label>Role<select id="ns-role">${roleOptions}</select></label>
-          <p id="ns-error" class="login-error" hidden></p>
-          <button type="submit" class="btn">Add member</button>
-        </form></div>
-    </div>`;
-
-  document.querySelectorAll("#view-team [data-del]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("Remove this staff member? They will be signed out immediately.")) return;
-    try {
-      const r = await fetch("/api/v1/staff/" + b.dataset.del, { method: "DELETE", headers: authHeaders() });
-      if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.message || "Could not remove."); return; }
-    } catch {}
-    renderTeam();
-  }));
-
-  $("add-staff").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const err = $("ns-error"); err.hidden = true;
-    const body = { name: $("ns-name").value.trim(), email: $("ns-email").value.trim(), password: $("ns-pass").value, role: $("ns-role").value };
-    if (isSuper && $("ns-org")) body.orgId = $("ns-org").value;
-    try {
-      const r = await fetch("/api/v1/staff", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) { err.textContent = j.message || "Could not add member."; err.hidden = false; return; }
-      renderTeam();
-    } catch { err.textContent = "Network error."; err.hidden = false; }
-  });
-
-  if (isSuper) $("add-org").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const err = $("no-error"); err.hidden = true;
-    try {
-      const r = await fetch("/api/v1/orgs", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ name: $("no-name").value.trim() }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) { err.textContent = j.message || "Could not create organization."; err.hidden = false; return; }
-      setupOrgFilter(); // refresh the top-bar org filter
-      renderTeam();
-    } catch { err.textContent = "Network error."; err.hidden = false; }
-  });
-}
-
 // ---------- go ----------
 boot();

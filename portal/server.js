@@ -275,7 +275,69 @@ app.get("/api/v1/scans", requireStaff, (req, res) => {
   if (state) rows = rows.filter((s) => s.review.state === state);
   const crop = String(req.query.crop || "").trim();
   if (crop) rows = rows.filter((s) => (s.crop || "None") === crop);
+  // G11 — the other three filters the scan queue is meant to have. Server-side
+  // for the same reason `review` is: the client only ever holds the rows it was
+  // given, so filtering there would filter the page rather than the queue.
+  const device = String(req.query.device || "").trim();
+  if (device) rows = rows.filter((s) => (s.deviceSerial || "") === device);
+  // Dates are compared as ISO instants, and `to` is inclusive of the whole day
+  // a reviewer typed — an end date that silently excluded that day's scans
+  // would be a filter that lies about its own bounds.
+  const from = Date.parse(String(req.query.from || ""));
+  if (!Number.isNaN(from)) rows = rows.filter((s) => Date.parse(s.capturedAt || 0) >= from);
+  const to = Date.parse(String(req.query.to || ""));
+  if (!Number.isNaN(to)) {
+    const end = to + (String(req.query.to).length <= 10 ? 86399999 : 0);
+    rows = rows.filter((s) => Date.parse(s.capturedAt || 0) <= end);
+  }
   res.json(rows);
+});
+
+/**
+ * G11 — saved views, per staff member.
+ *
+ * WHERE THEY LIVE. db.setSetting is the existing small key-value store (price
+ * book, feature flags), keyed here by staff id. That is deliberate: it needs no
+ * new collection, so the D08 registry already covers it — `settings` is
+ * classified `internal` with a wildcard — and nothing about the store's shape
+ * changes for a feature that is a handful of strings per user.
+ *
+ * WHOSE VIEWS. The key is built from req.staff.id, never from anything the
+ * request sends, so a staff member cannot read or overwrite somebody else's
+ * views by asking. The UI hides what a role cannot do; this is the server
+ * refusing it.
+ */
+const viewsKey = (staffId) => `savedViews:${staffId}`;
+const MAX_VIEWS = 20;
+
+app.get("/api/v1/staff/views", requireStaff, (req, res) => {
+  res.json({ views: db.getSetting(viewsKey(req.staff.id), []) });
+});
+
+app.put("/api/v1/staff/views", requireStaff, (req, res) => {
+  const incoming = Array.isArray(req.body && req.body.views) ? req.body.views : null;
+  if (!incoming) return res.status(400).json({ error: "invalid", message: "views must be an array." });
+  if (incoming.length > MAX_VIEWS)
+    return res.status(400).json({ error: "too_many", message: `At most ${MAX_VIEWS} saved views.` });
+
+  // Normalised rather than trusted. These strings are echoed back into a URL
+  // and rendered as a label, so the shape is pinned here: a name, a view, and a
+  // flat map of string filters. Anything else in the payload is dropped.
+  const clean = [];
+  for (const v of incoming) {
+    const name = String((v && v.name) || "").trim().slice(0, 60);
+    const view = String((v && v.view) || "").trim().slice(0, 40);
+    if (!name || !view) continue;
+    const query = {};
+    for (const [k, val] of Object.entries((v && v.query) || {})) {
+      if (typeof k !== "string" || k.length > 24) continue;
+      const sv = String(val == null ? "" : val).slice(0, 120);
+      if (sv) query[k] = sv;
+    }
+    clean.push({ name, view, query });
+  }
+  db.setSetting(viewsKey(req.staff.id), clean);
+  res.json({ views: clean });
 });
 app.get("/api/v1/scans/:id", requireStaff, (req, res) => {
   const s = db.getScan(req.params.id);
