@@ -87,27 +87,6 @@ tbody tr.click:hover { background: var(--cream-muted); }
 .bar-fill { height: 100%; border-radius: 20px; }
 .barrow .val { text-align: right; color: var(--muted); }
 
-/* Kit components (R02). UI.notice and UI.tag build class="notice"/"tag", styled
-   in each portal's own stylesheet — HR and sales since R02, this portal never.
-   A call here would have rendered unstyled: a "bad" notice indistinguishable
-   from a good one. Nothing calls them yet, which is why it went unnoticed and
-   why the first call site should not be what discovers it.
-   Their honest home is shared/ui/kit.css, so three stylesheets stop restating
-   them. It does not fit: kit.css is at 14,239 of 14,336 bytes, and R12's note
-   says a third ceiling raise is the moment to split instead. */
-.tag { display: inline-block; font-size: 11px; letter-spacing: 0.05em;
-  padding: 3px 9px; border-radius: 999px; border: 1px solid var(--hairline); color: var(--ink-muted); }
-.tag.good { color: var(--good); border-color: var(--good); }
-.tag.warn { color: var(--warn); border-color: var(--warn); }
-.tag.bad { color: var(--bad); border-color: var(--bad); }
-
-.notice { border: 1px solid var(--hairline); border-left: 3px solid var(--warn);
-  background: var(--cream-muted); border-radius: var(--radius-sm);
-  padding: 11px 14px; font-size: 13px; margin-bottom: 14px; }
-.notice.bad { border-left-color: var(--bad); }
-.notice.good { border-left-color: var(--good); }
-.notice > :last-child { margin-bottom: 0; }
-
 /* filters */
 .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .chip { border: 1px solid var(--hair); background: var(--cream); border-radius: 20px; padding: 6px 13px; font-size: 13px; cursor: pointer; }
