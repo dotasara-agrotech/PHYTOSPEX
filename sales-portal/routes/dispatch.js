@@ -16,6 +16,7 @@ const audit = require("../lib/audit");
 const { json, fail } = require("../lib/http");
 const money = require("../lib/money");
 const { nextNumber } = require("../lib/numbering");
+const warrantyCard = require("../lib/warrantyCard");
 
 const EWAY_THRESHOLD_PAISE = 50_000_00; // ₹50,000
 const clean = (s) => String(s ?? "").trim();
@@ -92,11 +93,69 @@ async function register(router) {
       for (const s of serials)
         await run("UPDATE serial_unit SET status='delivered', location=? WHERE id=?", clean((req.body || {}).destination) || "customer", s.id);
     });
+    // K20 — publish each unit's public warranty card at the moment cover becomes
+    // a thing the customer holds equipment for. Written from the joined row, so
+    // the card states what the certificate states.
+    const published = await publishCards(inv.id);
+
     await audit.record(req, {
       action: "invoice.delivered", subjectType: "invoice", subjectId: inv.id,
-      meta: { number: inv.number, units: serials.length },
+      meta: { number: inv.number, units: serials.length, warrantyCards: published.length },
     });
-    json(res, 200, { delivered: serials.length, serials: serials.map((s) => s.serial_no) });
+    json(res, 200, {
+      delivered: serials.length,
+      serials: serials.map((s) => s.serial_no),
+      warrantyCards: warrantyCard.enabled() ? published.length : null,
+    });
+  });
+
+  /**
+   * K20 — render the public cards for every delivered unit on an invoice.
+   *
+   * Reads the same joined row the warranty certificate is built from, and hands
+   * it to warrantyCard.publicFields, which is the only thing that decides what
+   * may leave this origin. A failure here must not fail the delivery: the stock
+   * has moved whether or not a static file was written, and rolling back a
+   * delivery because a disk was full would be the worse outcome. It is reported
+   * instead, and republishing is one call away.
+   */
+  async function publishCards(invoiceId) {
+    if (!warrantyCard.enabled()) return [];
+    const rows = await all(`SELECT s.*, p.name AS product_name, p.warranty_months
+                              FROM serial_unit s LEFT JOIN product p ON p.id = s.product_id
+                             WHERE s.invoice_id = ? AND s.status = 'delivered'`, invoiceId);
+    const out = [];
+    for (const u of rows) {
+      try { out.push({ serial: u.serial_no, path: warrantyCard.writeCard(u) }); }
+      catch (e) { console.error(`[warranty-card] ${u.serial_no}: ${e.message}`); }
+    }
+    return out;
+  }
+
+  /**
+   * Republish, for the units delivered before this existed and for a deployment
+   * that has just been given a card directory. Staff-only and idempotent: it
+   * rewrites files whose content is a pure function of the row.
+   */
+  router.post("/api/v1/warranty/cards/publish", requireAuth, rbac.require("dispatch:write"), async (req, res) => {
+    if (!warrantyCard.enabled())
+      return fail(res, 503, "not_configured",
+        "Warranty cards are not being published: set WARRANTY_CARD_SECRET and WARRANTY_CARD_DIR.");
+    const one = clean((req.body || {}).serial);
+    const rows = await all(`SELECT s.*, p.name AS product_name, p.warranty_months
+                              FROM serial_unit s LEFT JOIN product p ON p.id = s.product_id
+                             WHERE s.status = 'delivered' ${one ? "AND s.serial_no = ?" : ""}`,
+      ...(one ? [one] : []));
+    const out = [];
+    for (const u of rows) {
+      try { out.push({ serial: u.serial_no, path: warrantyCard.writeCard(u) }); }
+      catch (e) { out.push({ serial: u.serial_no, error: e.message }); }
+    }
+    await audit.record(req, {
+      action: "warranty.cards_published", subjectType: "serial", subjectId: one || "all",
+      meta: { units: out.length },
+    });
+    json(res, 200, { published: out.length, cards: out });
   });
 
   // --- warranty lookup by serial (the support desk's question) ---

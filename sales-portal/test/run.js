@@ -1508,6 +1508,77 @@ function makeStaff(email, role, password = "staff-password-1234") {
       "the sessions-never-expire caveat is now false and must be gone");
   });
 
+  // ── K20 — the public warranty card ──────────────────────────────────────
+  //
+  // This is the one artefact in this service that is meant to be readable by
+  // anybody, so what it may NOT contain is the thing worth pinning. The rest
+  // guards the capability URL: if the slug stops depending on the secret, every
+  // card path becomes guessable and the set of files becomes an inventory
+  // listing of everything the company has ever shipped.
+  {
+    const freshCard = (env) => {
+      const before = { ...process.env };
+      Object.assign(process.env, env);
+      delete require.cache[require.resolve("../lib/warrantyCard")];
+      const mod = require("../lib/warrantyCard");
+      process.env = before;
+      return mod;
+    };
+    const UNIT = {
+      serial_no: "PHX-TEST-1", product_name: "PHYTOSPEX", hw_rev: "B2",
+      warranty_months: 12, warranty_start: "2026-03-01", warranty_end: "2027-02-28",
+      customer_name: "Ravi Kumar", invoice_number: "INV-2026-27-0009", price_paise: 4500000,
+    };
+
+    await check("a warranty card names no customer, no invoice and no price", async () => {
+      const wc = freshCard({ WARRANTY_CARD_SECRET: "s1", WARRANTY_CARD_DIR: "/tmp/none" });
+      const html = wc.renderCard(UNIT, { today: "2026-08-16" });
+      for (const secret of ["Ravi", "Kumar", "INV-2026-27-0009", "4500000", "45000"])
+        assert.ok(!html.includes(secret), `the card leaked ${secret}`);
+      assert.ok(html.includes("PHX-TEST-1"), "it must still name the unit");
+      assert.ok(!/<script/i.test(html), "the card must ship no script");
+      assert.ok(!/https?:\/\/(?!www\.w3)/.test(html.replace(/mailto:[^"']+/g, "")),
+        "the card must fetch nothing from anywhere");
+    });
+
+    await check("publicFields is the only projection, and it drops the private columns", async () => {
+      const wc = freshCard({ WARRANTY_CARD_SECRET: "s1", WARRANTY_CARD_DIR: "/tmp/none" });
+      const f = wc.publicFields(UNIT, "2026-08-16");
+      assert.deepEqual(Object.keys(f).sort(),
+        ["end", "hwRev", "live", "months", "product", "serial", "start", "state"]);
+      assert.equal(f.live, true);
+      assert.equal(wc.publicFields({ ...UNIT, warranty_end: "2026-01-01" }, "2026-08-16").state, "expired");
+      assert.equal(wc.publicFields({ ...UNIT, warranty_start: null }, "2026-08-16").state, "not-sold");
+    });
+
+    await check("the card path depends on the secret, so it cannot be guessed", async () => {
+      const a = freshCard({ WARRANTY_CARD_SECRET: "secret-a", WARRANTY_CARD_DIR: "/tmp/none" });
+      const b = freshCard({ WARRANTY_CARD_SECRET: "secret-b", WARRANTY_CARD_DIR: "/tmp/none" });
+      assert.notEqual(a.cardPath("PHX-1"), b.cardPath("PHX-1"), "same serial, different secret, same path");
+      assert.notEqual(a.cardPath("PHX-1"), a.cardPath("PHX-2"), "different serials share a path");
+      assert.equal(a.cardPath("PHX-1"), a.cardPath("PHX-1"), "the path must be stable");
+      assert.match(a.cardPath("PHX-1"), /^\/w\/PHX-1-[A-Za-z0-9_-]{12}\.html$/);
+    });
+
+    await check("publishing stays off unless it has both a secret and somewhere to write", async () => {
+      assert.equal(freshCard({ WARRANTY_CARD_SECRET: "", WARRANTY_CARD_DIR: "" }).enabled(), false);
+      assert.equal(freshCard({ WARRANTY_CARD_SECRET: "s", WARRANTY_CARD_DIR: "" }).enabled(), false);
+      assert.equal(freshCard({ WARRANTY_CARD_SECRET: "", WARRANTY_CARD_DIR: "/tmp/x" }).enabled(), false);
+      assert.equal(freshCard({ WARRANTY_CARD_SECRET: "s", WARRANTY_CARD_DIR: "/tmp/x" }).enabled(), true);
+      // Never a fallback secret: a constant would make every path derivable.
+      assert.throws(() => freshCard({ WARRANTY_CARD_SECRET: "", WARRANTY_CARD_DIR: "/tmp/x" }).slug("PHX-1"));
+    });
+
+    await check("the certificate prints card addresses only when cards are published", async () => {
+      const docs = require("../lib/salesDocs");
+      const ctx = { seller: { legalName: "X" }, customerName: "Y", invoiceNumber: "INV-1",
+                    invoiceDate: "2026-03-01", today: "2026-08-16" };
+      const off = docs.renderWarranty([UNIT], { ...ctx, cardUrls: null }).toString("latin1");
+      const on = docs.renderWarranty([UNIT], { ...ctx, cardUrls: { "PHX-TEST-1": "https://example.test/w/x.html" } }).toString("latin1");
+      assert.ok(on.length > off.length, "the QR and address must add something to the document");
+    });
+  }
+
   server.close();
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(56)}`);

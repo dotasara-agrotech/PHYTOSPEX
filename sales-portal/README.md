@@ -7,7 +7,7 @@ which serial went where. Product-agnostic from day one.
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4300 (Node >= 22.5)
 node ../scripts/ops/hash-password.js               # -> SALES_OWNER_PASSWORD_HASH
 npm run seed       # demo company, product, customer, 5 serials — empty DB only
-npm test           # 83 checks
+npm test           # 129 checks
 ```
 
 `IDENTITY_MFA_KEY` encrypts TOTP secrets at rest. Without it the portal still runs,
@@ -15,6 +15,17 @@ but stores second factors in plain text and says so on boot and in
 `/api/v1/capabilities`. Since B04 it is **shared** with the HR and grower portals so
 one person enrols ONE authenticator entry; that gave up the per-service key
 separation this portal used to have — see SECURITY_ARCHITECTURE §3.6.
+
+`WARRANTY_CARD_SECRET` and `WARRANTY_CARD_DIR` turn on K20's public warranty
+cards. When a unit is delivered the portal writes a small static HTML page for it
+into `WARRANTY_CARD_DIR`, which the deployment publishes to the public origin
+(`WARRANTY_CARD_BASE_URL`, default `https://www.dotasaraagrotech.in`), and the
+warranty certificate prints its address and a QR code. The path carries a
+truncated HMAC of the serial under the secret, so cards cannot be enumerated —
+rotating the secret orphans every card already printed, so treat it as permanent
+per deployment. With either variable unset, publishing is **off**: no files are
+written and the certificate prints no address, which is the correct behaviour
+rather than a degraded one. `POST /api/v1/warranty/cards/publish` backfills.
 
 The container image builds from the **repo root**, because the service shares
 `shared/identity` with the HR portal:

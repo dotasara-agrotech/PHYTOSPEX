@@ -20,6 +20,7 @@
 // "Rs. 1,234.00". See shared/pdf/doc.js.
 
 const L = require("../../shared/pdf/layout");
+const { encodeMatrix } = require("../../shared/identity/qr");
 const money = require("./money");
 
 // longDate for prose and reference blocks; shortDate inside table cells, where
@@ -279,6 +280,39 @@ function renderPackingList(inv, serialRows = [], accessories = []) {
  *                  warranty_end, hw_rev, batch_no, mfg_date, status }]
  * @param ctx    { seller, customerName, invoiceNumber, invoiceDate, terms, today }
  */
+/**
+ * K20 — draw a QR code with the PDF primitives already here.
+ *
+ * The encoder is shared/identity/qr.js, which this service already loads for
+ * TOTP enrolment: zero dependencies, and the sales portal's one-package rule
+ * (pg, and nothing else) survives untouched. Modules are filled rectangles, so
+ * nothing new is needed in shared/pdf either.
+ *
+ * Drawn at whole-point module sizes. A QR whose modules land on fractional
+ * points renders with seams at some zoom levels and a phone camera has to work
+ * harder for it, which is the wrong place to save two millimetres.
+ */
+function drawQr(doc, text, x, yTop, box) {
+  // { matrix, size, ... }, not a bare array — reading it as one made every
+  // coordinate NaN, and a NaN in a content stream draws nothing without
+  // throwing: the section rendered its heading and paragraph and then silently
+  // omitted every code and address under it.
+  const { matrix, size: n } = encodeMatrix(text);
+  const m = matrix;
+  const quiet = 2;
+  const unit = Math.max(1, Math.floor((box / (n + quiet * 2)) * 2) / 2);
+  const side = unit * (n + quiet * 2);
+  // White ground: a QR on the certificate's tinted stock is not reliably read.
+  doc.rect(x, yTop - side, side, side, { fill: [1, 1, 1] });
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (!m[r][c]) continue;
+      doc.rect(x + (c + quiet) * unit, yTop - (r + quiet + 1) * unit, unit, unit, { fill: [0, 0, 0] });
+    }
+  }
+  return side;
+}
+
 function renderWarranty(units, ctx) {
   const doc = L.newDocument();
   const seller = ctx.seller || {};
@@ -339,6 +373,42 @@ function renderWarranty(units, ctx) {
 
   L.heading(doc, "Conditions", { rule: true });
   L.list(doc, terms, { numbered: true, size: 8, leading: 11 });
+
+  // K20 — the public card. Only printed when the deployment actually publishes
+  // cards: an address on a certificate that 404s is worse than no address, and
+  // whether publishing is on is not this renderer's business to know, so the
+  // caller passes the URLs or passes nothing.
+  const cardUrls = ctx.cardUrls || {};
+  const withCards = units.filter((u) => cardUrls[u.serial_no]);
+  if (withCards.length) {
+    L.heading(doc, "Check this cover at any time", { rule: true });
+    L.para(doc,
+      "Scan the code, or type the address, printed against the unit. The page shows that unit's cover and "
+      + "nothing about who owns it — no name, no invoice, no price — so it is safe to share with a dealer or "
+      + "a service centre. It needs no sign-in.", { size: 8.5 });
+
+    // Four is what fits without pushing the conditions onto a third page; past
+    // that the addresses are listed instead, which is still usable and does not
+    // silently drop units off the end.
+    const QR_LIMIT = 4;
+    for (const u of withCards.slice(0, QR_LIMIT)) {
+      const url = cardUrls[u.serial_no];
+      // 72pt is one inch. The first pass drew 46pt and the modules came out
+      // finer than a phone reliably reads off paper at arm's length, which is
+      // the only place this code is ever used.
+      const box = 72;
+      doc.ensure(box + 16);   // the doc knows its own bottom margin
+      const top = doc.y;
+      const side = drawQr(doc, url, doc.left, top, box);
+      doc.text(u.serial_no, doc.left + side + 12, top - 14, { size: 9.5, font: "F2" });
+      doc.text(url, doc.left + side + 12, top - 27, { size: 7.5, color: L.MUTED });
+      doc.y = top - Math.max(side, 34) - 14;
+    }
+    if (withCards.length > QR_LIMIT) {
+      L.para(doc, "The remaining units:", { size: 8.5 });
+      L.list(doc, withCards.slice(QR_LIMIT).map((u) => `${u.serial_no} — ${cardUrls[u.serial_no]}`), { size: 7.5, leading: 10 });
+    }
+  }
 
   L.heading(doc, "How to claim");
   L.para(doc,
