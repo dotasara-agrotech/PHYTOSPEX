@@ -94,7 +94,7 @@ thin in workflow: a scan list with a back button is a viewer, not a workspace.
 | **G12** | Map view | Scans and devices plotted geographically — the question "where is this happening" currently has no answer in the UI | G05 | M | ⬜ |
 | **G13** | Device health timeline | Per-serial history in one view: calibration, firmware, faults, scan volume. Links across to the sales portal's serial record (`I05`) | G05 | M | ⬜ |
 | **G14** | Advisory diff & provenance | When a recommendation changes, show what changed and which source drove it. Advisory output is the product; its changes should be legible | H01 | M | ⬜ |
-| **G15** | Bulk grower import + dedupe | CSV in, with a merge/dedupe review step before anything is written | R04 | M | ⬜ |
+| **G15** | Bulk grower import + dedupe | CSV in, with a merge/dedupe review step before anything is written | R04 | M | ✅ |
 | **G16** | Notification centre | Device offline, calibration due, failed scan batch, anomaly — in-app first, email later | R02 | M | ✅ |
 | **G17** | Export on every table | CSV/XLSX from any list view, honouring the active filter | R04 | S | ✅ |
 | **G18** | Command palette | `⌘K` to jump straight to a grower, serial, scan or org by ID. The fastest possible navigation for people who already know what they want | R09 | S | ✅ |
