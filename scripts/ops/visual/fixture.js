@@ -310,6 +310,66 @@
     return blob.text().then((txt) => { csvSample = txt.split("\r\n")[1] || "(no data row)"; });
   }
 
+  /**
+   * Does any CSS rule actually SET font-weight on this element?
+   *
+   * This separates two things the computed value cannot. Under the pinned
+   * Chromium 124 an element with no font-weight rule of its own reports 400
+   * rather than the 300 it inherits — confirmed by walking the ancestor chain,
+   * by matching every rule in every sheet, and it survives a forced style and
+   * layout flush. That artefact is why per-element weight was dropped from the
+   * fingerprint entirely, and dropping it is why a heading quietly turning bold
+   * stopped failing this gate.
+   *
+   * Where a rule DOES set the weight the computed value is correct. So the
+   * fingerprint records the number in that case and the string "inherit"
+   * otherwise. Every artefact element falls in the second group, so it reads
+   * "inherit" on every run and never fires; a real change fires either way —
+   * editing a declaration moves the number, and adding one where there was none
+   * moves "inherit" to a number.
+   *
+   * Cheap per element: three stylesheets, a few hundred rules.
+   */
+  function declaresWeight(node) {
+    if (node.style && node.style.fontWeight) return true;
+    const scan = (rules) => {
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        // `&& .length` is load-bearing. A plain CSSStyleRule exposes an EMPTY
+        // CSSRuleList, not undefined, and an empty list is truthy — so a bare
+        // `if (rule.cssRules)` treats every ordinary rule as a container,
+        // recurses into nothing and never tests it. That version reported zero
+        // font-weight declarations across all five stylesheets, which is what
+        // made the whole field read "inherit" everywhere.
+        if (rule.cssRules && rule.cssRules.length) {
+          const q = rule.media ? rule.media.mediaText : rule.conditionText;
+          if (q && !matchMedia(q).matches) continue;
+          if (scan(rule.cssRules)) return true;
+          continue;
+        }
+        if (!rule.style || !rule.selectorText) continue;
+        // cssText, not getPropertyValue: the portals write
+        // `font-weight: var(--weight-ui)`, and for a value that references a
+        // custom property Chromium returns "" from the longhand getter. Reading
+        // the serialised text also catches the `font:` shorthand, which is how
+        // .k-toast button sets its weight.
+        if (rule.cssText.indexOf("font-weight") === -1) continue;
+        // A selector this element cannot match now (:hover) is simply false; an
+        // unsupported one throws and is skipped rather than failing the capture.
+        try { if (node.matches(rule.selectorText)) return true; } catch { /* skip */ }
+      }
+      return false;
+    };
+    for (const sheet of document.styleSheets) {
+      // Same-origin only. Everything here is local, but a sheet that refuses
+      // .cssRules must not take the capture down with it.
+      let rules = null;
+      try { rules = sheet.cssRules; } catch { continue; }
+      if (rules && scan(rules)) return true;
+    }
+    return false;
+  }
+
   /** Everything worth diffing about one element. */
   function measure(node) {
     const r = node.getBoundingClientRect();
@@ -331,14 +391,15 @@
       border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
       borderLeftColor: cs.borderLeftColor,
       radius: cs.borderTopLeftRadius,
-      // Size and line-height only. Weight is deliberately NOT here: under the
-      // pinned Chromium a plain <div> reports 400 while its parent reports the
-      // inherited 300, with no rule setting it, so asserting per-element weight
-      // fails on captures nothing touched — it went red on `density` in a PR that
-      // changed neither. bodyFont below carries the real weight signal, and an
-      // assertion that fires at random is worse than one that is absent, because
-      // it teaches people to ignore the gate.
+      // Size and line-height. Weight is recorded separately, and only where a
+      // rule actually sets it — see declaresWeight for why the computed value
+      // alone cannot be trusted here.
       font: `${cs.fontSize}/${cs.lineHeight}`,
+      // The weight signal this fingerprint used to lack. It was dropped whole
+      // after firing at random on elements nothing had touched; "inherit" is how
+      // those same elements report now, stably, while a heading turning bold
+      // still moves the value and fails the gate.
+      fontWeight: declaresWeight(node) ? cs.fontWeight : "inherit",
       display: cs.display,
       // Pins the reduced-motion contract: with prefers-reduced-motion emulated
       // (as the harness does), kit.css sets this to none. If that media block
