@@ -155,7 +155,7 @@ The only property a customer sees before they buy. It already carries real CI ga
 | **K20** | Public warranty & serial lookup | A farmer or dealer checks cover by serial number, with no login — reading the same source as the sales portal's warranty certificate | I12 | S | ⬜ |
 | **K21** | Case studies & field results | Real measured outcomes with named institutions. The strongest available trust signal for FPO and government buyers | K10 | M | ⬜ |
 | **K22** | Accessibility gate | Extend the existing CI budget philosophy to `pa11y` on every built page, so accessibility regressions fail a PR like a payload regression already does | K09, R05 | S | ✅ |
-| **K23** | Dealer one-pager | A printable, offline-usable product sheet a field rep can hand over — print stylesheet plus the `K17` PDF | K17, R11 | S | ⬜ |
+| **K23** | Dealer one-pager | A printable, offline-usable product sheet a field rep can hand over — print stylesheet plus the `K17` PDF | K17, R11 | S | ✅ |
 
 ---
 

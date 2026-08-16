@@ -75,6 +75,13 @@ jobs:
               # Same reasoning that already puts shared/** in all three service
               # filters.
               - 'shared/ui/**'
+              # The gates that run INSIDE this job live outside website/, so a
+              # change to one of them would otherwise skip the job it belongs to
+              # — and a skipped job reads as green, which is the same trap the
+              # permissions note above documents. A gate you can edit without
+              # running is not a gate.
+              - 'scripts/ops/check-a11y.js'
+              - 'scripts/ops/check-print.js'
               - '.github/workflows/ci.yml'
             # R13 — the visual regression harness renders the shared kit on top of
             # each portal's own stylesheet, so it is those four files plus the
@@ -344,6 +351,16 @@ jobs:
       - name: Structural accessibility (K22)
         working-directory: ${{ github.workspace }}
         run: node scripts/ops/check-a11y.js --ci
+
+      # K23 — the print path. Same argument as the a11y and payload gates: a
+      # promise that is measurable should be measured on every PR. The specific
+      # regression it exists to catch is invisible on screen — Astro emits its
+      # bundled stylesheet after anything the layout puts in <head>, so a print
+      # rule placed there loses the cascade and the dealer sheet quietly grows a
+      # second page. Dependency-free, runs in about a second.
+      - name: The dealer sheet still prints (K23)
+        working-directory: ${{ github.workspace }}
+        run: node scripts/ops/check-print.js --ci
 
       - name: Every page must carry a canonical + hreflang
         working-directory: website

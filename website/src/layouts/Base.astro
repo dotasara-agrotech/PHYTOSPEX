@@ -81,5 +81,41 @@ const orgSchema = {
       <slot />
     </main>
     <Footer locale={locale} />
+
+    {/*
+      K23 — what a printed sheet carries instead of the navigation it loses.
+
+      Paper has no links. A dealer sheet that drops the site chrome (print.css)
+      and says nothing else leaves a reader holding a specification with no way
+      to check whether it is still current and no way to reach anybody. This is
+      that way back, and it is deliberately built from `canonical` — the same
+      URL the <link rel="canonical"> above uses — so the address on the paper is
+      always the address of the page that was printed.
+
+      Hidden on screen, where the footer already says all of it.
+    */}
+    <div class="print-only print-contact">
+      <p class="print-contact__name">{company.legalName}</p>
+      <p>{canonical}</p>
+      <p>{company.email}</p>
+      <p>{t("print.revision")}</p>
+    </div>
+
+    {/*
+      K23 — the print stylesheet, and it is at the END OF THE BODY on purpose.
+
+      In <head> it does not work. Astro emits its own <style> and the bundled
+      Base.*.css AFTER whatever this template puts in the head, so a print rule
+      lost every tie on document order to the screen rule it was written to
+      override — `.section { padding-block: 0 }` was still measuring 53px of
+      padding top and bottom on a sheet trying to be one page. Here it is
+      unambiguously last, because the body always follows the head, and that
+      holds however the bundler orders its own assets.
+
+      media="print" means it blocks no render and costs nothing on the critical
+      path wherever it sits, so nothing is given up by moving it. CI asserts both
+      the link and this ordering — see scripts/ops/check-print.js.
+    */}
+    <link rel="stylesheet" href="/print.css" media="print" />
   </body>
 </html>
