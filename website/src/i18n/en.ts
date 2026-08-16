@@ -260,6 +260,10 @@ export const en = {
   "footer.rights": "All rights reserved.",
   "footer.builtIn": "Built in India.",
 
+  // K23 — printed sheets only. A specification on paper has no revision date on
+  // it and no way to show one, so it says where the current one lives instead.
+  "print.revision": "Specifications may be revised. Confirm the current revision at the address above before quoting or ordering.",
+
   /* --- Credibility strip (home) --- */
   "proof.title": "Built on published agronomy, not guesswork",
   "proof.lede":

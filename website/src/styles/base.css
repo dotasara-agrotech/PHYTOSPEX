@@ -348,6 +348,14 @@ hr {
   border: 0;
 }
 
+/* K23 — content that exists only on paper. The printed sheet loses the site
+   chrome, so Base.astro adds a block carrying the page's own URL and the
+   company's address; print.css reveals it. On screen the footer already says
+   all of it, so showing it here would be duplication. */
+.print-only {
+  display: none;
+}
+
 .skip-link {
   position: absolute;
   left: var(--s-4);

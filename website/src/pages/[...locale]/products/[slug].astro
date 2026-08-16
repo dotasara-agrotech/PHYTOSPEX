@@ -57,7 +57,11 @@ const schema = [
 <Base locale={locale} path={path} title={product.name} description={tagline} schema={schema}>
   <section class="section">
     <div class="wrap">
-      <p class="eyebrow">
+      {/* K23 — its own class because print.css hides the breadcrumb, and hiding
+          the LINK alone leaves an empty paragraph holding its margin: 63px at
+          the top of a sheet that is trying to be one page. `.eyebrow` cannot be
+          hidden wholesale — elsewhere it is a real section label. */}
+      <p class="eyebrow product__crumb">
         <a href={localePath(locale, "/products")}>{t("cta.allProducts")}</a>
       </p>
 

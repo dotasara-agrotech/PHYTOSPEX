@@ -256,6 +256,9 @@ export const hi: Record<keyof typeof en, string> = {
   "footer.rights": "सर्वाधिकार सुरक्षित।",
   "footer.builtIn": "भारत में निर्मित।",
 
+  // K23 — केवल छपे हुए पन्ने के लिए।
+  "print.revision": "विवरण में बदलाव संभव है। कोटेशन या ऑर्डर से पहले ऊपर दिए पते पर मौजूदा संस्करण की पुष्टि करें।",
+
   /* --- Credibility strip (home) --- */
   "proof.title": "अनुमान नहीं — प्रकाशित कृषि विज्ञान पर आधारित",
   "proof.lede":
