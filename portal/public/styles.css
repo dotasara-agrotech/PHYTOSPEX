@@ -92,6 +92,12 @@ tbody tr.click:hover { background: var(--cream-muted); }
 .chip { border: 1px solid var(--hair); background: var(--cream); border-radius: 20px; padding: 6px 13px; font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--tint-sage); border-color: var(--sage); color: var(--sage-dark); }
 
+/* G15 — the import screen's paste box. Full width because a pasted roster is
+   wide, and monospaced so a misaligned column is visible before it is parsed. */
+#imp-text { width: 100%; font: 13px/1.5 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  color: var(--ink); background: var(--cream); border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm); padding: 10px 12px; }
+
 /* G11 — the date and device controls sit in the same row as the chips, so they
    are sized to match one rather than to the form fields elsewhere. */
 .filterfield { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); }

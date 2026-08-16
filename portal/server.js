@@ -577,11 +577,153 @@ app.get("/api/v1/growers", requireStaff, (req, res) => {
     const last = mine[0]; // scans stored newest-first
     return {
       id: u.id, name: u.name, email: u.email, createdAt: u.createdAt,
+      // G15 — a roster entry imported from a CSV has no email and no password,
+      // so the list has to distinguish it from somebody who signed up. Without
+      // this the two are one blank cell apart and look like a data fault.
+      phone: u.phone || "",
+      registered: !!u.passwordHash,
       scanCount: mine.length,
       lastScanAt: last ? last.capturedAt : null,
       lastScore: last ? last.score : null,
     };
   }));
+});
+
+/**
+ * G15 — bulk grower import, with the dedupe review the roadmap asks for.
+ *
+ * ONE ENDPOINT, TWO MODES. `apply: false` returns the plan and writes nothing;
+ * `apply: true` writes it. The planner is the same code both times, so what the
+ * reviewer approved is what runs — a preview computed by a different path is a
+ * preview of nothing.
+ *
+ * WHY AN IMPORTED ROW NEVER CARRIES ITS EMAIL ADDRESS. Growers create their own
+ * accounts through /api/v1/auth/register, which refuses an address that already
+ * exists (409). There is no password reset and no invite flow, so a record
+ * written here holding somebody's email would lock that farmer out of
+ * registering, permanently, with no way back. Imported rows are roster entries,
+ * not accounts: they are stored with `email: ""` and no passwordHash, and the
+ * farmer's own registration later is what creates their account. The review
+ * says this per row rather than dropping the address silently.
+ *
+ * AND WHY `email: ""` RATHER THAN OMITTING IT. db.findUserByEmail does
+ * `u.email.toLowerCase()` over every user, and it runs on every grower register
+ * and every grower login. Measured on a scratch store: a record with no email
+ * key throws `Cannot read properties of undefined`, and `email: null` throws the
+ * same way — so a single imported row would have taken down sign-in for every
+ * grower in the org. The empty string is the one shape that survives, and it
+ * cannot collide, because register rejects an empty address before it looks.
+ */
+const phoneKey = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+const emailKey = (v) => String(v || "").trim().toLowerCase();
+const MAX_IMPORT_ROWS = 2000;
+
+app.post("/api/v1/growers/import", requireStaff, (req, res) => {
+  const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : null;
+  if (!rows) return res.status(400).json({ error: "invalid", message: "rows must be an array." });
+  if (rows.length > MAX_IMPORT_ROWS)
+    return res.status(400).json({ error: "too_many", message: `At most ${MAX_IMPORT_ROWS} rows per import.` });
+  const apply = req.body.apply === true;
+
+  // Matching is against what this staff member can already see, so an import
+  // cannot discover or edit a grower in another org by guessing a phone number.
+  const existing = visibleUsers(req);
+  const byEmail = new Map();
+  const byPhone = new Map();
+  for (const u of existing) {
+    const e = emailKey(u.email);
+    if (e) byEmail.set(e, (byEmail.get(e) || []).concat(u));
+    const p = phoneKey(u.phone);
+    if (p) byPhone.set(p, (byPhone.get(p) || []).concat(u));
+  }
+
+  const seenEmail = new Map();
+  const seenPhone = new Map();
+  const plan = rows.map((raw, i) => {
+    const name = String((raw && raw.name) || "").trim().slice(0, 120);
+    const email = emailKey(raw && raw.email);
+    const phone = phoneKey(raw && raw.phone);
+    const line = Number(raw && raw.line) || i + 1;
+    const base = { line, name, email, phone };
+
+    if (!name) return { ...base, action: "invalid", reason: "No name in this row." };
+    if (!email && !phone)
+      return { ...base, action: "invalid", reason: "No email or phone, so this row cannot be matched or re-imported." };
+
+    // Duplicates WITHIN the file, before touching the store: a list that names
+    // the same farmer twice should not create them twice.
+    const dupOf = (email && seenEmail.get(email)) || (phone && seenPhone.get(phone));
+    if (dupOf) return { ...base, action: "duplicate", reason: `Same person as row ${dupOf} in this file.` };
+    if (email) seenEmail.set(email, line);
+    if (phone) seenPhone.set(phone, line);
+
+    const hits = [...new Set([...(byEmail.get(email) || []), ...(byPhone.get(phone) || [])])];
+    if (hits.length > 1)
+      return { ...base, action: "conflict", reason: `Matches ${hits.length} existing growers — resolve by hand.`,
+        matches: hits.map((u) => ({ id: u.id, name: u.name, email: u.email })) };
+
+    if (hits.length === 1) {
+      const u = hits[0];
+      const fills = [];
+      if (phone && !phoneKey(u.phone)) fills.push("phone");
+      if (name && !String(u.name || "").trim()) fills.push("name");
+      const match = { id: u.id, name: u.name, email: u.email };
+      return fills.length
+        ? { ...base, action: "merge", match, fills, reason: `Fills in ${fills.join(" and ")} on the existing record.` }
+        : { ...base, action: "unchanged", match, reason: "Already on file with nothing new to add." };
+    }
+
+    // A create needs something to match on NEXT time. The email cannot be it —
+    // it is not stored, for the reason in the header — so without a phone the
+    // record would be unmatchable and the same file would create the same
+    // person again on every import. Measured: re-running an identical CSV
+    // re-created the one row that had an email and no phone.
+    if (!phone) {
+      return { ...base, action: "invalid",
+        reason: "Only an email, and an imported record cannot store one. There would be nothing to "
+          + "recognise this farmer by, so re-importing would create them again. Add a phone number." };
+    }
+
+    return {
+      ...base, action: "create",
+      reason: email
+        ? "New roster entry. The email is NOT stored — see below — so this farmer can still register in the app."
+        : "New roster entry.",
+      dropsEmail: !!email,
+    };
+  });
+
+  const counts = plan.reduce((a, r) => ({ ...a, [r.action]: (a[r.action] || 0) + 1 }), {});
+  if (!apply) return res.json({ applied: false, counts, plan });
+
+  // --- write ---------------------------------------------------------------
+  const org = req.staff.orgId ? { id: req.staff.orgId } : db.defaultOrg();
+  let created = 0, merged = 0;
+  for (const r of plan) {
+    if (r.action === "create") {
+      db.addUser({
+        id: crypto.randomUUID(),
+        name: r.name,
+        email: "",                       // see the header — never the CSV's address
+        phone: r.phone || "",
+        orgId: org ? org.id : null,
+        createdAt: new Date().toISOString(),
+        importedAt: new Date().toISOString(),
+        // No passwordHash and no consent: this is a roster entry, not an
+        // account, and consent is the grower's to give in the app.
+      });
+      created++;
+    } else if (r.action === "merge") {
+      const patch = {};
+      if (r.fills.includes("phone")) patch.phone = r.phone;
+      if (r.fills.includes("name")) patch.name = r.name;
+      db.updateUser(r.match.id, patch);
+      merged++;
+    }
+  }
+  db.logEvent("growers.imported", `${created} grower(s) imported, ${merged} merged`, org ? org.id : null,
+    { created, merged, rows: rows.length });
+  res.json({ applied: true, counts, created, merged, plan });
 });
 
 // --- Devices / fleet (derived from scans) ---
