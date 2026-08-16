@@ -12,6 +12,8 @@ there) ·
 
 Same conventions as the master program: **E** = effort (S days · M 1–2 weeks · L 3–6 weeks ·
 XL 2 months+), **St** = status, **★** = do not defer. IDs are stable — never renumber.
+A dropped phase is marked **⊘** and keeps its row: the ID stays spent, and the reason it was
+dropped is more useful to whoever asks again than a deleted line.
 
 ---
 
@@ -72,7 +74,7 @@ phases further down.
 | **R07** | Dark mode & reduced motion | `prefers-color-scheme` and `prefers-reduced-motion` honoured. The tokens are already structured for it | R01 | S | ✅ |
 | **R08** | Loading, empty and error states | Skeletons instead of "Loading…", per-card error surfaces with retry, and form state preserved across a failed submit. Kills finding #6 | R02 | M | ✅ |
 | **R09** | Deep links & history | Hash routing (`#/invoices/INV-2026-27-0001`), restored scroll position, working back button. Kills finding #4 | R02 | M | ✅ |
-| **R10** | Portal UI in Hindi | The website already ships EN/HI; the staff portals are English-only. Needed before org admins outside the office use them | G08 | M | ⬜ |
+| **R10** | ~~Portal UI in Hindi~~ | **Dropped.** The staff portals stay English-only — the people who use them work in English, and a second locale is upkeep on every screen for a reader who does not exist. The public website keeps its EN/HI | G08 | M | ⊘ |
 | **R11** | Print stylesheets | Audit trail, receivables, org chart and leave calendar print legibly. Distinct from the PDF generators — this is the browser path | R01 | S | ✅ |
 | **R12** | Portal performance budget | The bundle-size and render discipline the website already has in CI, applied to the portals | R02 | S | ✅ |
 | **R13** | Visual regression harness | Screenshot the key screen of each portal in CI and diff on every PR, so a token change cannot quietly break a layout | R01, C03 | M | ✅ |
@@ -108,7 +110,7 @@ tables and one irreversible form.
 |---|---|---|---|---|---|
 | **I24** ★ | Invoice builder rebuild | Line editor with a **running tax preview** (CGST/SGST vs IGST resolved live from place of supply), product search, draft autosave, duplicate-invoice guard, and a full confirm step. Issuing is irreversible by design — the UI should act like it | R02, R03 | L | ✅ |
 | **I25** ★ | Customer 360 | One page per customer: contact, invoices, payments, balance, serials owned, warranty status, statement. Today these are five separate lookups | R09 | M | ✅ |
-| **I26** | Dashboard rebuild | Aged receivables chart, monthly revenue trend, top customers, stock cover, next invoice number — replacing three KPI tiles and a ten-row table | R04 | M | ⬜ |
+| **I26** | Dashboard rebuild | Aged receivables chart, monthly revenue trend, top customers, stock cover, next invoice number — replacing three KPI tiles and a ten-row table | R04 | M | ✅ |
 | **I27** | Serial timeline | `in_stock → allocated → dispatched → delivered → warranty` as a visual history per unit, with the documents issued at each step | R02 | M | ✅ |
 | **I28** | Global search | One box: serial, invoice number, GSTIN, customer name, phone | R09 | M | ✅ |
 | **I29** | Bulk actions | Multi-select invoices → print, dispatch, or record payment. The warehouse ships in batches; the UI makes them work one at a time | R04 | M | ✅ |
@@ -149,7 +151,7 @@ The only property a customer sees before they buy. It already carries real CI ga
 |---|---|---|---|---|---|
 | **K17** ★ | Product page depth | Full spec tables, side-by-side comparison, and a downloadable spec-sheet PDF generated from the same catalogue record the page renders from — reusing `shared/pdf`, so the sheet cannot drift from the page | K04 | M | ✅ |
 | **K18** | Scroll-driven "how it works" | The spectrum explainer as a CSS-only scroll narrative. **Must not break the 0-JS budget** — if it cannot be done without script, the budget wins and the design changes | K02, R07 | M | ⬜ |
-| **K19** | Regional locales | Punjabi, Marathi, Telugu on the existing EN/HI scaffolding, with hreflang and locale-aware number and date formatting | K03 | M | ⬜ |
+| **K19** | ~~Regional locales~~ | **Dropped** with `R10`. Punjabi, Marathi and Telugu on the EN/HI scaffolding is real reach, but every locale is a permanent translation obligation on a site whose copy still changes weekly, and nothing measured says a buyer bounced for want of one. Reopen it when a region asks | K03 | M | ⊘ |
 | **K20** | Public warranty & serial lookup | A farmer or dealer checks cover by serial number, with no login — reading the same source as the sales portal's warranty certificate | I12 | S | ⬜ |
 | **K21** | Case studies & field results | Real measured outcomes with named institutions. The strongest available trust signal for FPO and government buyers | K10 | M | ⬜ |
 | **K22** | Accessibility gate | Extend the existing CI budget philosophy to `pa11y` on every built page, so accessibility regressions fail a PR like a payload regression already does | K09, R05 | S | ✅ |
