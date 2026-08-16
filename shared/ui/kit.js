@@ -25,6 +25,11 @@
 (function (global) {
   "use strict";
 
+  // Read during evaluation — currentScript is null once anything is async. Used
+  // to resolve dialog.js/.css next to this file, so the portals (/shared/kit.js)
+  // and the R13 fixture (a relative file:// path) both work without a literal.
+  const KIT_SRC = (document.currentScript && document.currentScript.src) || "";
+
   // ── elements ────────────────────────────────────────────────────────────
   /** el("div", { className: "x" }, [child, "text"]) */
   function el(tag, props, kids) {
@@ -47,179 +52,90 @@
 
   const text = (s) => document.createTextNode(s == null ? "" : String(s));
 
-  // ── toasts (R03) ────────────────────────────────────────────────────────
-  let toastHost = null;
-  function toastLayer() {
-    if (!toastHost) {
-      toastHost = el("div", { className: "k-toasts" });
-      // polite, not assertive: a success confirmation should not interrupt a
-      // screen reader mid-sentence. Errors raise it to assertive below.
-      attrs(toastHost, { role: "status", "aria-live": "polite" });
-      document.body.append(toastHost);
+  // ── dialogs, loaded on demand (R03) ─────────────────────────────────────
+  //
+  // toast, modal and the alert/confirm/prompt built on it live in dialog.js and
+  // dialog.css — 7.1 kB of script and 2.9 kB of CSS that first paint never
+  // needs, because all fifteen call sites across the three portals sit inside
+  // event handlers. What stays here is the constant, five stubs and the loader.
+
+  /** Returned from an action's onClick to validate without closing. Stays in
+      the kit so `UI.KEEP_OPEN` is a stable value before dialog.js has loaded;
+      dialog.js reads this one rather than minting a second Symbol. */
+  const KEEP_OPEN = Symbol("keep-open");
+
+  let dialogLoad = null;
+  /** Resolves true once dialog.js has replaced the stubs, false if it cannot. */
+  function loadDialog() {
+    if (!dialogLoad) {
+      const base = KIT_SRC.replace(/kit\.js(\?.*)?$/, "");
+      const once = (tag, props) => new Promise((ok) => {
+        const n = el(tag, props);
+        n.onload = () => ok(true);
+        n.onerror = () => ok(false);
+        document.head.append(n);
+      });
+      // Both are awaited, and the stylesheet is requested first: a dialog that
+      // paints before its CSS arrives is a full-screen unstyled overlay.
+      dialogLoad = Promise.all([
+        once("link", { rel: "stylesheet", href: base + "dialog.css" }),
+        once("script", { src: base + "dialog.js" }),
+      ]).then((r) => r.every(Boolean) && UI.modal !== stubModal);
     }
-    return toastHost;
+    return dialogLoad;
   }
 
+  // Warmed on the first interaction rather than the first dialog. Every call
+  // site is behind a user action, so the fetch finishes long before anything
+  // needs it — while a session that never touches the page, a screen left open
+  // on a wallboard, still pays nothing.
+  const warm = () => { loadDialog(); };
+  addEventListener("pointerdown", warm, { once: true, passive: true });
+  addEventListener("keydown", warm, { once: true });
+
   /**
-   * A transient message. Returns a dismiss function.
-   * `kind` is one of "" | "good" | "warn" | "bad". Errors persist until
-   * dismissed — an error that vanishes before it is read is not a report.
+   * When dialog.js cannot be fetched, the message must still arrive: the
+   * commonest reason to open a dialog is that something has already failed, and
+   * swallowing that is the one outcome worse than an ugly one. Inline styles,
+   * because the stylesheet is precisely what is missing.
    */
-  function toast(message, kind = "", { timeout } = {}) {
-    const host = toastLayer();
-    attrs(host, { "aria-live": kind === "bad" ? "assertive" : "polite" });
-    const node = el("div", { className: `k-toast ${kind}`.trim() });
-    const close = () => { node.remove(); if (!host.childElementCount) attrs(host, { "aria-live": "polite" }); };
-    const btn = el("button", { type: "button", textContent: "×", title: "Dismiss" });
-    btn.setAttribute("aria-label", "Dismiss notification");
-    btn.onclick = close;
-    node.append(el("p", { textContent: message }), btn);
-    host.append(node);
-    const ms = timeout != null ? timeout : (kind === "bad" ? 0 : 5000);
-    if (ms > 0) setTimeout(close, ms);
+  function fallbackNotice(message) {
+    const n = el("div", { textContent: String(message) });
+    attrs(n, { role: "alert" });
+    n.style.cssText = "position:fixed;left:1rem;right:1rem;bottom:1rem;z-index:9999;margin:auto;"
+      + "max-width:32rem;padding:.75rem 1rem;border:1px solid;background:#fff;color:#000";
+    document.body.append(n);
+    const close = () => n.remove();
+    setTimeout(close, 8000);
     return close;
   }
 
-  // ── modal (R03) ─────────────────────────────────────────────────────────
-  let openModals = 0;
-
   /**
-   * A focus-trapped, escapable dialog. Resolves with whatever `actions`
-   * returns, or `null` if dismissed.
-   *
-   * Focus handling is the whole reason this is not twenty lines: the element
-   * that opened the dialog must get focus back when it closes, or a keyboard
-   * user is dumped at the top of the document.
+   * Returns a dismiss handle synchronously, as the real toast does, even though
+   * the real one does not exist yet: the handle closes whichever toast ends up
+   * being shown, and closes it retroactively if dismissed before it appears.
    */
-  function modal({ title, body, actions = [], size, dismissible = true } = {}) {
-    return new Promise((resolve) => {
-      const opener = document.activeElement;
-      const backdrop = el("div", { className: "k-backdrop" });
-      const box = el("div", { className: "k-modal" });
-      if (size) box.style.maxWidth = size;
-      const titleId = `k-modal-title-${++openModals}`;
-      attrs(box, { role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, tabindex: "-1" });
-
-      const h = el("h2", { textContent: title || "" });
-      h.id = titleId;
-      box.append(h);
-
-      const bodyBox = el("div", { className: "k-modal-body" });
-      box.append(bodyBox);
-
-      let settled = false;
-      const close = (value) => {
-        if (settled) return;
-        settled = true;
-        document.removeEventListener("keydown", onKey, true);
-        backdrop.remove();
-        if (opener && typeof opener.focus === "function") opener.focus();
-        resolve(value);
-      };
-
-      // `body` may be a function, so content that is itself interactive can close
-      // the dialog it sits in. G18's command palette closes on its own Enter, not
-      // on an action button, and without this it would have to fake an Escape.
-      const content = typeof body === "function" ? body({ close }) : body;
-      if (typeof content === "string") bodyBox.append(el("p", { textContent: content }));
-      else if (content) bodyBox.append(content);
-
-      const actionRow = el("div", { className: "k-modal-actions" });
-      for (const a of actions) {
-        const b = el("button", {
-          type: "button",
-          className: `btn${a.variant === "ghost" ? " ghost" : ""}`,
-          textContent: a.label,
-        });
-        if (a.danger) b.classList.add("danger");
-        b.onclick = async () => {
-          // An action may validate and refuse to close by returning UI.KEEP_OPEN.
-          const v = a.onClick ? await a.onClick({ close, box }) : a.value;
-          if (v !== KEEP_OPEN) close(v === undefined ? a.value : v);
-        };
-        actionRow.append(b);
-      }
-      box.append(actionRow);
-      backdrop.append(box);
-
-      function onKey(e) {
-        if (e.key === "Escape" && dismissible) { e.stopPropagation(); close(null); return; }
-        if (e.key !== "Tab") return;
-        // Trap: cycle focus inside the dialog.
-        const focusables = box.querySelectorAll(
-          'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
-        );
-        if (!focusables.length) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-      }
-      document.addEventListener("keydown", onKey, true);
-
-      if (dismissible) backdrop.onclick = (e) => { if (e.target === backdrop) close(null); };
-
-      document.body.append(backdrop);
-      const firstField = box.querySelector("input, textarea, select");
-      (firstField || box).focus();
+  function stubToast(...args) {
+    let dismiss = null;
+    let cancelled = false;
+    loadDialog().then((ok) => {
+      const d = (ok ? UI.toast : fallbackNotice)(...args);
+      if (cancelled) d(); else dismiss = d;
     });
+    return () => { cancelled = true; if (dismiss) dismiss(); };
   }
 
-  /** Returned from an action's onClick to validate without closing. */
-  const KEEP_OPEN = Symbol("keep-open");
-
-  /** Replaces alert(). Resolves when acknowledged. */
-  const alert_ = (message, { title = "Notice" } = {}) =>
-    modal({ title, body: message, actions: [{ label: "OK", value: true }] });
-
-  /**
-   * Replaces confirm(). Resolves true/false.
-   * A destructive action gets a red button and a deliberately non-default
-   * label — "OK" on a dialog that deletes something tells the reader nothing.
-   */
-  const confirm_ = (message, { title = "Are you sure?", confirmLabel = "Confirm", danger = false } = {}) =>
-    modal({
-      title,
-      body: message,
-      actions: [
-        { label: "Cancel", variant: "ghost", value: false },
-        { label: confirmLabel, value: true, danger },
-      ],
-    }).then((v) => v === true);
-
-  /**
-   * Replaces prompt(). Resolves with the string, or null if cancelled —
-   * the caller can distinguish "cancelled" from "submitted empty".
-   * `required` refuses to close on an empty value rather than returning "".
-   */
-  function prompt_(label, { title = "", value = "", required = false, multiline = false, placeholder = "", confirmLabel = "Save" } = {}) {
-    const field = multiline
-      ? el("textarea", { rows: 3, value, placeholder })
-      : el("input", { type: "text", value, placeholder });
-    const error = el("p", { className: "k-sr" });
-    const wrap = el("label", { textContent: label }, [field, error]);
-    return modal({
-      title: title || label,
-      body: wrap,
-      actions: [
-        { label: "Cancel", variant: "ghost", value: null },
-        {
-          label: confirmLabel,
-          onClick: () => {
-            const v = field.value.trim();
-            if (required && !v) {
-              error.className = "";
-              error.textContent = "This is required.";
-              error.style.color = "var(--status-bad-ink)";
-              field.focus();
-              return KEEP_OPEN;
-            }
-            return v;
-          },
-        },
-      ],
-    });
-  }
+  const stubModal = (...a) => loadDialog().then((ok) => (ok ? UI.modal(...a) : null));
+  const stubAlert = (m, ...a) => loadDialog().then((ok) => {
+    if (ok) return UI.alert(m, ...a);
+    fallbackNotice(m);
+    return null;
+  });
+  // The two that ask a question fail CLOSED. With no dialog there is no answer,
+  // and reading silence as consent on screens whose confirmations guard voiding
+  // an invoice is not a trade worth making.
+  const stubConfirm = (...a) => loadDialog().then((ok) => (ok ? UI.confirm(...a) : false));
+  const stubPrompt = (...a) => loadDialog().then((ok) => (ok ? UI.prompt(...a) : null));
 
   // ── small pieces ────────────────────────────────────────────────────────
   const notice = (message, kind = "") =>
@@ -679,7 +595,10 @@
 
   global.UI = {
     el, attrs, text,
-    toast, modal, alert: alert_, confirm: confirm_, prompt: prompt_, KEEP_OPEN,
+    // The lazy stubs; dialog.js overwrites all five with the real thing the
+    // first time one is needed. KEEP_OPEN is real from the start.
+    toast: stubToast, modal: stubModal, alert: stubAlert,
+    confirm: stubConfirm, prompt: stubPrompt, KEEP_OPEN,
     notice, tag, emptyState, skeleton,
     dataTable, table, toCsv, downloadCsv,
     wireTablist, router, lazyPalette,
