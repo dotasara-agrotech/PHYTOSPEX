@@ -92,6 +92,18 @@ tbody tr.click:hover { background: var(--cream-muted); }
 .chip { border: 1px solid var(--hair); background: var(--cream); border-radius: 20px; padding: 6px 13px; font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--tint-sage); border-color: var(--sage); color: var(--sage-dark); }
 
+/* G11 — the date and device controls sit in the same row as the chips, so they
+   are sized to match one rather than to the form fields elsewhere. */
+.filterfield { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); }
+.filterfield select, .filterfield input { font: inherit; font-size: 13px; color: var(--ink);
+  background: var(--cream); border: 1px solid var(--hairline); border-radius: 20px; padding: 5px 10px; min-height: 32px; }
+
+/* The × on a saved-view chip. A button, not a span, because forgetting a view
+   is an action and a keyboard has to reach it. */
+.linkish { border: 0; background: none; color: var(--ink-muted); cursor: pointer; font: inherit;
+  padding: 0 0 0 6px; line-height: 1; }
+.linkish:hover { color: var(--bad); }
+
 /* detail */
 .detailgrid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
 .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--cream-muted); font-size: 14px; }

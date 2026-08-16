@@ -117,6 +117,11 @@ const LAZY_BUDGETS = {
   // kit.js fetches both on the first pointerdown or keydown.
   "shared/ui/dialog.js": 12 * 1024,
   "shared/ui/dialog.css": 6 * 1024,
+  // G11 — the grower portal's admin-only Team screen, fetched when that tab is
+  // first opened. `nav-team` is hidden for every role below admin, so most
+  // sessions never render it; carrying it in app.js was what put the portal
+  // over its first-load budget when the scan queue gained its filters.
+  "portal/public/team.js": 8 * 1024,
 };
 
 const PORTALS = [

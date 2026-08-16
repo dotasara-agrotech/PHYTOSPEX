@@ -543,14 +543,36 @@
    */
   function router(onRoute) {
     const parse = () => {
-      const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+      const raw = location.hash.replace(/^#\/?/, "");
+      // G11 — everything after ? is filter state, not route. Kept out of the
+      // path so `parts` means what it always meant and no existing caller has
+      // to know this exists.
+      const cut = raw.indexOf("?");
+      const query = {};
+      if (cut >= 0) {
+        try {
+          new URLSearchParams(raw.slice(cut + 1)).forEach((v, k) => { query[k] = v; });
+        } catch { /* a hand-mangled hash is not worth failing a render over */ }
+      }
+      const parts = (cut < 0 ? raw : raw.slice(0, cut)).split("/").filter(Boolean);
       let decoded;
       try { decoded = parts.map(decodeURIComponent); } catch { decoded = parts; }
-      return { view: decoded[0] || null, id: decoded[1] || null, parts: decoded };
+      return { view: decoded[0] || null, id: decoded[1] || null, parts: decoded, query };
     };
 
-    const go = (path, { replace = false } = {}) => {
-      const target = "#/" + String(path).replace(/^#?\/?/, "");
+    const go = (path, { replace = false, query = null } = {}) => {
+      let target = "#/" + String(path).replace(/^#?\/?/, "");
+      if (query) {
+        // Empty and null values are dropped rather than serialised: a URL that
+        // says crop= is a filter set to nothing, and reading it back would turn
+        // "no crop filter" into "crop is the empty string".
+        const qs = new URLSearchParams();
+        for (const [k, v] of Object.entries(query)) {
+          if (v != null && v !== "") qs.set(k, String(v));
+        }
+        const str = qs.toString();
+        if (str) target += "?" + str;
+      }
       if (location.hash === target) { onRoute(parse()); return; }
       if (replace) {
         history.replaceState(null, "", target);
