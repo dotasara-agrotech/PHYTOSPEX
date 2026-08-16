@@ -124,6 +124,39 @@
       vr("tag.bad", UI.tag("overdue", "bad")),
     ]));
 
+    // --- kit: toast and modal (R03), rendered flat ---------------------------
+    // These moved to dialog.css when it was split out of kit.css, and until now
+    // nothing here rendered either — 2.9 kB of CSS moved with no capture able to
+    // say whether it still applied. Both live in overlays the fixture cannot
+    // open (a toast times out, a modal traps focus and would swallow the run),
+    // so the markup is built by hand in its visible state, exactly as the
+    // palette above already is.
+    {
+      const toasts = el("div", "k-toasts");
+      for (const [key, kind, msg] of [
+        ["toast", "", "Saved."],
+        ["toast.good", "good", "Invoice INV-2026-27-0001 issued."],
+        ["toast.bad", "bad", "Could not reach the server."],
+      ]) {
+        const t = vr(key, el("div", "k-toast " + kind));
+        t.append(el("p", "", msg), el("button", "", "\u00d7"));
+        toasts.append(t);
+      }
+      root.append(section("toast (R03)", toasts, { block: true }));
+
+      const box = vr("modal", el("div", "k-modal"));
+      box.append(el("h2", "", "Void this invoice?"));
+      const mbody = vr("modal.body", el("div", "k-modal-body"));
+      mbody.append(el("p", "", "Voiding is recorded on the register and cannot be undone."));
+      const acts = vr("modal.actions", el("div", "k-modal-actions"));
+      acts.append(el("button", "btn ghost", "Cancel"), el("button", "btn danger", "Void"));
+      box.append(mbody, acts);
+      // The backdrop is position:fixed and would cover every other capture, so
+      // only the dialog itself is rendered — it is where all the type, spacing
+      // and border rules live anyway.
+      root.append(section("modal (R03)", box, { block: true }));
+    }
+
     // --- kit: empty state and skeleton -------------------------------------
     root.append(section("emptyState", vr("empty", UI.emptyState({
       title: "No scans yet",

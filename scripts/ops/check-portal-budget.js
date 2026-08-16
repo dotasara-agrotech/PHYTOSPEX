@@ -111,6 +111,12 @@ const LAZY_BUDGETS = {
   // per-portal walk cannot see it. Charged to nobody on first load — and the HR
   // portal, which has no palette, now stops paying for one entirely.
   "shared/ui/palette.css": 4 * 1024,
+  // R03's dialogs — toast, modal, and the alert/confirm/prompt on top of them.
+  // Split out of kit.js and kit.css because every one of their fifteen call
+  // sites is inside an event handler, so first paint never needs either file.
+  // kit.js fetches both on the first pointerdown or keydown.
+  "shared/ui/dialog.js": 12 * 1024,
+  "shared/ui/dialog.css": 6 * 1024,
 };
 
 const PORTALS = [

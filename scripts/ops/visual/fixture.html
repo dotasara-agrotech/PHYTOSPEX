@@ -42,6 +42,11 @@
      blockified as a flex item, and the split showed up as a layout change it
      did not cause. Here the cascade is exactly what it was. -->
 <link rel="stylesheet" href="../../../shared/ui/palette.css">
+<!-- dialog.css, split out of kit.css with dialog.js. Same reason and the same
+     position as palette.css above: the fixture builds toast and modal markup by
+     hand and never triggers a real dialog, and these rules were the head of
+     kit.css, so they must sit here for the cascade to be what it was. -->
+<link rel="stylesheet" href="../../../shared/ui/dialog.css">
 <style>
   /* Fixture-only scaffolding. Deliberately minimal and unthemed so it cannot
      mask a token regression: no colours, no borders, no radii. */
