@@ -154,6 +154,108 @@ async function register(router) {
     });
   });
 
+  // --- revenue trend and top customers (I26) ---
+  //
+  // WHY THIS IS A SERVER AGGREGATE AND NOT A CLIENT-SIDE reduce().
+  // Everything below can be derived from GET /api/v1/invoices, and the first
+  // sketch of the dashboard did exactly that. Measured against a seeded ledger:
+  // that list is ~1,003 bytes per invoice, because it carries seller_json,
+  // buyer_json and amount_words for every row. Twenty-two invoices is 22 kB;
+  // five hundred is ~490 kB — to draw one bar chart, on a portal whose ENTIRE
+  // first load is 35 kB brotli and which is used on field phones. The fields a
+  // trend actually needs weigh 1.5 kB for the same data, 14.7x less. So the
+  // arithmetic happens where the rows already are.
+  //
+  // TWO DELIBERATE CHOICES IN THE NUMBERS.
+  //
+  // 1. `invoicedPaise` is bucketed by INVOICE date and `collectedPaise` by
+  //    PAYMENT date. They are therefore not two views of the same money: a
+  //    March invoice paid in May raises March's invoiced and May's collected.
+  //    That is the honest pairing for "what did we bill, what did we bank" and
+  //    the UI says so; summing the two would produce a number meaning nothing.
+  //
+  // 2. Empty months are FILLED WITH ZEROS rather than omitted. A GROUP BY skips
+  //    a month with no invoices, and a chart drawn from the sparse result draws
+  //    a continuous line across the gap — it silently reads as "flat" when the
+  //    truth is "nothing sold". The gap is the signal.
+  router.get("/api/v1/reports/revenue", requireAuth, rbac.require("report:read"), async (req, res) => {
+    // Clamped, not trusted: `?months=100000` would otherwise build a 100,000
+    // element array server-side from a single unauthenticated-shaped query param.
+    const asked = Number.parseInt(clean(req.query.months), 10);
+    const months = Math.min(36, Math.max(1, Number.isFinite(asked) ? asked : 12));
+
+    // LEFT(date, 7) rather than a date cast: `date` is TEXT holding YYYY-MM-DD
+    // (the whole schema stores dates that way), so this is a substring, not a
+    // parse that could throw on one malformed row and take the report with it.
+    const invoiced = await all(
+      `SELECT LEFT(date, 7) AS month, SUM(total_paise) AS total, COUNT(*) AS n
+         FROM invoice WHERE status != 'void' GROUP BY LEFT(date, 7)`);
+    const collected = await all(
+      `SELECT LEFT(p.date, 7) AS month, SUM(p.amount_paise) AS total
+         FROM payment p JOIN invoice i ON i.id = p.invoice_id
+        WHERE i.status != 'void' GROUP BY LEFT(p.date, 7)`);
+
+    // Units, not just money, because stock cover is a count question: "how long
+    // does 48 in stock last" cannot be answered from rupees when the catalogue
+    // has more than one price. Summed from the LINES rather than counting
+    // invoices — one invoice for six units is six units of cover, and
+    // invoiceCount already answers the other question.
+    const units = await all(
+      `SELECT LEFT(i.date, 7) AS month, SUM(l.qty) AS units
+         FROM invoice_line l JOIN invoice i ON i.id = l.invoice_id
+        WHERE i.status != 'void' GROUP BY LEFT(i.date, 7)`);
+
+    const inv = new Map(invoiced.map((r) => [r.month, r]));
+    const col = new Map(collected.map((r) => [r.month, r]));
+    const qty = new Map(units.map((r) => [r.month, r]));
+
+    // Walk back from this month so the series always ends at "now" even when the
+    // last invoice was months ago — a trend that stops early looks like missing
+    // data rather than a quiet quarter.
+    const now = new Date();
+    const series = [];
+    for (let i = months - 1; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const key = d.toISOString().slice(0, 7);
+      series.push({
+        month: key,
+        invoicedPaise: inv.get(key)?.total || 0,
+        collectedPaise: col.get(key)?.total || 0,
+        invoiceCount: inv.get(key)?.n || 0,
+        unitsInvoiced: qty.get(key)?.units || 0,
+      });
+    }
+
+    // Top customers by what they have been billed, with what they still owe
+    // alongside it. Both matter and they rank differently: the biggest customer
+    // and the biggest debtor are not usually the same row, which is the whole
+    // reason for showing them together.
+    const top = await all(
+      `SELECT c.id, c.legal_name AS name,
+              SUM(i.total_paise) AS invoiced,
+              COUNT(*) AS n,
+              SUM(i.total_paise) - COALESCE((
+                SELECT SUM(p.amount_paise) FROM payment p
+                 WHERE p.invoice_id IN (SELECT id FROM invoice
+                                         WHERE customer_id = c.id AND status != 'void')), 0) AS outstanding
+         FROM invoice i JOIN customer c ON c.id = i.customer_id
+        WHERE i.status != 'void'
+        GROUP BY c.id, c.legal_name
+        ORDER BY invoiced DESC
+        LIMIT 8`);
+
+    json(res, 200, {
+      months,
+      series,
+      topCustomers: top.map((r) => ({
+        id: r.id, name: r.name, invoicedPaise: r.invoiced,
+        outstandingPaise: Math.max(0, r.outstanding), invoiceCount: r.n,
+      })),
+      note: "Invoiced is bucketed by invoice date, collected by payment date — "
+        + "an invoice raised in one month and paid in another appears in both, in different months.",
+    });
+  });
+
   router.get("/api/v1/meta/payment-modes", requireAuth, (req, res) => json(res, 200, { modes: MODES }));
 }
 

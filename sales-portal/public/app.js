@@ -233,11 +233,39 @@ const table = (headers, rows, opts) => UI.table(headers, rows, opts);
 const num = (node) => ({ num: true, node: typeof node === "string" ? document.createTextNode(node) : node });
 
 // ───────────────────────── overview
+//
+// I26 — the analytics half of this screen lives in dashboard.js, fetched the
+// first time the overview is opened and only for a role that may read a report.
+// `sales` and `store` get the invoice number and the honest capability list and
+// never download a screen the server would refuse them.
+// Its stylesheet comes with it rather than living in style.css. That is a
+// budget decision with a measured reason: the chart rules are 2,720 bytes
+// (792 brotli) and putting them on the critical path took the sales portal's
+// first-load headroom from 1,822 to 1,030 bytes — spent on rules that two of
+// the five roles can never render. Fetched here, they are paid by the people
+// who see them, and neither file is a BLOCKING request either way.
+let dashboardLoading = null;
+function loadDashboard() {
+  if (window.SalesDashboard) return Promise.resolve();
+  dashboardLoading = dashboardLoading || new Promise((ok, no) => {
+    const css = el("link", { rel: "stylesheet", href: "/dashboard.css" });
+    const s = el("script", { src: "/dashboard.js" });
+    let pending = 2;
+    const done = () => { if (--pending === 0) ok(); };
+    // The stylesheet resolves on error too: a dashboard with unstyled charts is
+    // worth showing, a dashboard that refuses to open because a CSS file 404'd
+    // is not. The script is the one that must actually arrive.
+    css.onload = css.onerror = done;
+    s.onload = done;
+    s.onerror = () => no(new Error("The dashboard could not be loaded."));
+    document.head.append(css, s);
+  });
+  return dashboardLoading;
+}
+
 async function renderOverview() {
-  const [health, caps, recv, gst] = await Promise.all([
+  const [health, caps] = await Promise.all([
     api("GET", "/api/v1/health"), api("GET", "/api/v1/capabilities"),
-    can("report:read") ? api("GET", "/api/v1/reports/receivables") : Promise.resolve(null),
-    can("report:read") ? api("GET", "/api/v1/reports/gst") : Promise.resolve(null),
   ]);
   const p = $("panel"); p.innerHTML = "";
   p.append(el("h1", { textContent: "Overview" }));
@@ -246,23 +274,14 @@ async function renderOverview() {
     p.append(el("div", { className: "notice bad", textContent:
       "Company GSTIN is not configured. No invoice can be issued until it is — this is deliberate (GST registration is phase A02)." }));
 
-  const kpis = el("div", { className: "grid three" });
-  const kpi = (label, value) => el("div", { className: "card" },
-    el("div", { className: "kpi", textContent: value }, el("small", { textContent: label })));
-  kpis.append(kpi("Next invoice no.", `${health.nextInvoice.fy} · ${String(health.nextInvoice.next).padStart(4, "0")}`));
-  if (recv) kpis.append(kpi("Outstanding", inr(recv.outstandingPaise)));
-  if (gst) kpis.append(kpi(`Tax collected ${gst.fy}`, inr(gst.totalTaxPaise)));
-  p.append(kpis);
-
-  if (recv && recv.rows.length) {
-    const c = el("div", { className: "card" });
-    c.append(el("h2", { textContent: "Receivables aging" }));
-    c.append(table(["Invoice", "Customer", { label: "Balance", num: true }, { label: "Days overdue", num: true }, "Bucket"],
-      recv.rows.slice(0, 10).map((r) => [
-        r.number, r.customer, num(inr(r.balancePaise)), num(String(r.daysOverdue)),
-        { node: el("span", { className: `tag ${r.bucket === "current" ? "" : r.bucket === "over90" ? "bad" : "warn"}`, textContent: r.bucket }) },
-      ]), { exportName: "receivables" }));
-    p.append(c);
+  if (can("report:read")) {
+    await loadDashboard();
+    await window.SalesDashboard.render(p, health);
+  } else {
+    p.append(el("div", { className: "grid three" },
+      el("div", { className: "card" },
+        el("div", { className: "kpi", textContent: `${health.nextInvoice.fy} · ${String(health.nextInvoice.next).padStart(4, "0")}` },
+          el("small", { textContent: "Next invoice no." })))));
   }
 
   const blocked = el("div", { className: "card" });

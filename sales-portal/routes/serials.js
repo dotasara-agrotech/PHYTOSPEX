@@ -32,9 +32,40 @@ const STATUSES = Object.keys(TRANSITIONS);
 const clean = (s) => String(s ?? "").trim();
 const canMove = (from, to) => (TRANSITIONS[from] || []).includes(to);
 
+/**
+ * How many units sit in each status, every status present even at zero.
+ *
+ * Seeding the object from STATUSES first is what makes an empty status report
+ * as 0 rather than being absent: a caller reading `counts.rma_open` on a store
+ * with no RMAs would otherwise get `undefined`, and `undefined` renders as a
+ * blank cell where the true answer is a number.
+ */
+async function statusTally() {
+  const counts = {};
+  for (const s of STATUSES) counts[s] = 0;
+  // The parentheses are load-bearing. `await all(...).forEach(...)` parses as
+  // `await (all(...).forEach(...))` — .forEach called on the Promise, not on
+  // the rows — which threw on every request to this endpoint.
+  for (const r of await all("SELECT status, COUNT(*) AS n FROM serial_unit GROUP BY status"))
+    counts[r.status] = r.n;
+  return counts;
+}
+
 async function register(router) {
   router.get("/api/v1/serials", requireAuth, rbac.require("serial:read"), async (req, res) => {
     const { status, productId, customerId, q } = req.query;
+
+    // I26 — `?counts=1` answers with the status tally and nothing else.
+    //
+    // The dashboard's stock-cover panel needs five integers. Measured against a
+    // seeded store of 90 units, the full response is 50,044 bytes and the part
+    // it uses is 146 — 343x more than it needs, and it scales with the store:
+    // ~2.7 MB at 5,000 units, to render "29 in stock". The counts are computed
+    // below regardless, so this returns early rather than assembling and
+    // serialising every row to throw them away in the browser.
+    if (clean(req.query.counts) === "1")
+      return json(res, 200, { statusCounts: await statusTally(), countsOnly: true });
+
     let rows = await all(`SELECT s.*, p.name AS product_name, p.sku AS product_sku,
                            c.legal_name AS customer_name
                     FROM serial_unit s
@@ -46,15 +77,7 @@ async function register(router) {
     if (customerId) rows = rows.filter((r) => r.customer_id === customerId);
     if (q) rows = rows.filter((r) => (r.serial_no || "").toLowerCase().includes(clean(q).toLowerCase()));
 
-    const counts = {};
-    for (const s of STATUSES) counts[s] = 0;
-    // The parentheses are load-bearing. `await all(...).forEach(...)` parses as
-    // `await (all(...).forEach(...))` — .forEach called on the Promise, not on
-    // the rows — which threw on every request to this endpoint.
-    for (const r of await all("SELECT status, COUNT(*) AS n FROM serial_unit GROUP BY status"))
-      counts[r.status] = r.n;
-
-    json(res, 200, { serials: rows, count: rows.length, statusCounts: counts });
+    json(res, 200, { serials: rows, count: rows.length, statusCounts: await statusTally() });
   });
 
   router.get("/api/v1/serials/:serial", requireAuth, rbac.require("serial:read"), async (req, res) => {

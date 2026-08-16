@@ -93,6 +93,18 @@ const SHARED_BUDGETS = {
 // right move is to ask why a single screen needs that much, not to raise this.
 const LAZY_BUDGETS = {
   "hr-portal/public/dashboard.js": 8 * 1024,
+  // I26 — the sales dashboard, fetched when the overview is first opened and
+  // only for a role holding report:read. Bigger than the HR screen at 16 kB
+  // because it is a different kind of screen: two hand-built SVG charts, an
+  // aging legend, a stock-cover projection and three tables, against HR's four
+  // count cards. It is deliberately NOT in app.js — that had 3,698 bytes of
+  // raw-JS budget left and this is 14.7 kB.
+  "sales-portal/public/dashboard.js": 16 * 1024,
+  // Its stylesheet, split out for the same reason and measured in app.js's
+  // loadDashboard(): on the critical path these rules cost 792 brotli bytes of
+  // a first-load budget with 1,822 to spare, charged to every role including
+  // the two that cannot render a chart.
+  "sales-portal/public/dashboard.css": 4 * 1024,
 };
 
 const PORTALS = [
