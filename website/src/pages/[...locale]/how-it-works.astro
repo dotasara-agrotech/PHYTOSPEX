@@ -1,6 +1,7 @@
 ---
 import CtaBand from "../../components/CtaBand.astro";
 import Base from "../../layouts/Base.astro";
+import SpectrumFigure from "../../components/SpectrumFigure.astro";
 import { localeFrom, localePaths, useTranslations } from "../../i18n";
 
 export function getStaticPaths() {
@@ -46,21 +47,37 @@ const schema = {
       <h1>{t("how.title")}</h1>
       <p class="lede">{t("how.lede")}</p>
 
-      <ol class="steps">
-        {
-          steps.map((step, i) => (
-            <li class="steps__item">
-              <span class="steps__num" aria-hidden="true">
-                {String(i + 1).padStart(2, "0")}
-              </span>
-              <div>
-                <h2>{step.title}</h2>
-                <p>{step.body}</p>
-              </div>
-            </li>
-          ))
-        }
-      </ol>
+      {/*
+        K18 — the narrative. The figure holds still while the four steps move
+        past it, which is the whole of the "scroll-driven" idea and needs no
+        script to do: `position: sticky` has been in every browser that matters
+        for years. The reading order in the markup is figure, then steps, so a
+        screen reader and a printout both get the diagram introduced before the
+        prose that refers to it — the visual column being on the right at wide
+        sizes is a grid placement, not a source order.
+      */}
+      <div class="how__narrative">
+        <div class="how__figure">
+          <SpectrumFigure />
+          <p class="how__figureNote">{t("product.phytospex.body1")}</p>
+        </div>
+
+        <ol class="steps">
+          {
+            steps.map((step, i) => (
+              <li class="steps__item">
+                <span class="steps__num" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <h2>{step.title}</h2>
+                  <p>{step.body}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
 
       {/* Standing principle 10 — safety-first advisory, stated publicly. */}
       <div class="notice notice--info how__safety">
@@ -73,6 +90,78 @@ const schema = {
 </Base>
 
 <style>
+  /* K18 — a scroll narrative with no JavaScript, because the site ships none
+     and CI counts the files. Two ideas, in order of how much they matter:
+
+     1. STICKY, which does the actual work. The diagram pins under the header
+        while the four steps scroll past it, so the reflectance curve stays in
+        view exactly while the prose explains what is being done to it. This is
+        the narrative, and it works in every browser the site supports.
+
+     2. A scroll-driven fade, which is decoration. `animation-timeline` is not
+        everywhere yet, so it sits behind @supports and — this is the part worth
+        getting right — the step's RESTING state is fully visible. Reveal-on-
+        scroll written the usual way starts at opacity 0 and depends on the
+        animation to undo it; in a browser without support that is a page of
+        invisible text. Here an unsupported browser simply gets the finished
+        state, which is the same page without the flourish.
+
+     The reduced-motion guard is explicit rather than inherited. base.css
+     disables motion site-wide by forcing animation-duration to 0.01ms, and that
+     does nothing to a scroll-driven animation: its progress comes from scroll
+     position, not from time, so the duration it ignores was never running it. */
+  .how__narrative {
+    display: grid;
+    gap: var(--s-8);
+    margin: var(--s-12) 0;
+  }
+
+  .how__figureNote {
+    margin: var(--s-4) 0 0;
+    font-size: var(--step-sm);
+    color: var(--ink-muted);
+  }
+
+  @media (min-width: 60rem) {
+    .how__narrative {
+      grid-template-columns: 1fr minmax(20rem, 26rem);
+      gap: var(--s-12);
+      align-items: start;
+    }
+
+    /* Source order is figure-then-steps; on a wide screen the figure belongs on
+       the right, beside the prose rather than above it. */
+    .how__figure {
+      grid-column: 2;
+      grid-row: 1;
+      position: sticky;
+      /* Clear of the sticky site header, which sits at top: 0. */
+      top: calc(var(--s-16, 4rem) + var(--s-6));
+    }
+
+    .steps {
+      grid-column: 1;
+      grid-row: 1;
+      margin: 0;
+    }
+
+    /* Each step gets most of a screen. Not padding for its own sake: a sticky
+       figure only tells a story for as long as its container is taller than it
+       is, and four short paragraphs left the diagram pinned for about 390px —
+       it arrived and left before it had explained anything. At this height the
+       curve stays with the reader through all four steps, which is the point of
+       putting it there. Wide screens only; on a phone the figure sits above the
+       prose and stretching the steps would just be scrolling. */
+    .steps__item {
+      min-height: 48vh;
+      align-content: start;
+    }
+
+    .steps__item:last-child {
+      min-height: 0;
+    }
+  }
+
   .steps {
     list-style: none;
     padding: 0;
@@ -122,5 +211,34 @@ const schema = {
   .how__safetyTitle {
     font-size: var(--step-h3);
     margin-bottom: var(--s-2);
+  }
+
+  /* The decoration, and only where it is both supported and wanted. Note the
+     resting state above is untouched: this adds a start point, it does not
+     depend on the animation to restore an end point. */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .steps__item {
+        animation: step-in linear both;
+        animation-timeline: view();
+        /* Finished well before the step reaches the middle of the screen —
+           text that is still arriving as you try to read it is worse than
+           text that never moved. */
+        animation-range: entry 5% cover 28%;
+      }
+
+      /* 0.4, not 0. Even where this runs, a step that never quite reaches its
+         end state stays legible rather than blank. */
+      @keyframes step-in {
+        from {
+          opacity: 0.4;
+          transform: translateY(0.5rem);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+    }
   }
 </style>
