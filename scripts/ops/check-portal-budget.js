@@ -53,29 +53,25 @@ const SHARED_UI = path.join(ROOT, "shared", "ui");
 const BUDGETS = {
   // Per-portal first load: everything index.html pulls in, plus index.html.
   wire: 36 * 1024,       // 36,864 B — worst portal today 31,902 (13% headroom)
-  // 96,256 B — worst portal today 92,323 (hr-portal). RAISED from 90 kB by J20,
-  // and the raise is worth reading rather than copying.
+  // 92,160 B — worst portal today 82,226 (hr-portal).
   //
-  // What it bought: half-day leave, and a quote of what a request will actually
-  // cost before it is submitted. J04 charged a calendar span, so Friday to
-  // Monday took four days off somebody's entitlement and a week over Diwali
-  // took the holiday too. Both of those belong in the apply form — a cost you
-  // learn after spending it is not a cost anybody can plan around — and the
-  // apply form is on the critical path by definition.
+  // This went to 94 kB in J20 and is back. The raise was honest — hr-portal was
+  // at 97.9% before that phase and half-day leave belongs in the apply form,
+  // which is on the critical path by definition — but it was a GLOBAL number,
+  // so grower and sales were handed slack neither asked for, and the note left
+  // behind said the real fix was splitting hr-portal/public/app.js rather than
+  // moving this again.
   //
-  // Why it was raised rather than absorbed: hr-portal was at 90,216 of 92,160
-  // BEFORE this phase, 97.9% full, and every byte of the ~2.1 kB this needed
-  // was trimmed twice first. This is a global number, so grower and sales get
-  // the slack too, and neither asked for it.
+  // That split is now done. The letter issue form (8.3 kB, eleven kinds' worth
+  // of field building, opened when somebody joins or leaves) and the accounts
+  // screen (3.7 kB, admin-only) are fetched on demand. app.js went from 63.2 kB
+  // to 53.4 kB and the portal has ~10 kB of headroom again.
   //
-  // THE STRUCTURAL FIX IS A SPLIT, NOT THIS. hr-portal/public/app.js is 63.8 kB
-  // in one file with only dashboard.js broken out, while the grower portal has
-  // four lazy screens. `renderAccounts` is admin-only and `renderAudit` is
-  // close, which is the same profile that justified portal/public/team.js.
-  // Doing that inside a leave-calendar change would have been scope creep, so
-  // it is named here instead: the next phase that needs HR bytes should split
-  // one of those out rather than move this number again.
-  rawJs: 94 * 1024,
+  // The lesson worth keeping: when one portal is full, the cheap move is to
+  // raise the number all three share and the correct one is to ask why a single
+  // file needs that much. The second is more work and it is what J24 got to
+  // spend instead of another raise.
+  rawJs: 90 * 1024,
   // Subresources only — the navigation request itself is not negotiable. Every
   // portal loads 5 today (three stylesheets, two scripts), so this allows one
   // more and then wants a conversation.
@@ -188,6 +184,13 @@ const LAZY_BUDGETS = {
   // the employee picker lives here rather than as multi-select on the People
   // screen, which is opened constantly and pays nothing for this.
   "hr-portal/public/batch.js": 8 * 1024,
+  // Split out of hr-portal/public/app.js so the daily path stops carrying them.
+  // The letter issue form is the largest non-daily screen in the portal —
+  // eleven kinds' worth of field building, opened when somebody joins, leaves
+  // or asks for proof of employment. The accounts screen is admin-only, the
+  // same profile that justified portal/public/team.js.
+  "hr-portal/public/issue.js": 12 * 1024,
+  "hr-portal/public/accounts.js": 6 * 1024,
 };
 
 const PORTALS = [

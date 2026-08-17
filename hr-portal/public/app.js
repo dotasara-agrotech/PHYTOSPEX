@@ -162,6 +162,25 @@ async function renderToday() {
   return window.HRDashboard.render();
 }
 
+// Split out of this file so the daily path stops paying for them: the letter
+// issue form (8.3 kB, used when somebody joins or leaves) and the accounts
+// screen (3.7 kB, admin-only). Both are watched by name in LAZY_BUDGETS.
+const lazyScreen = (src, globalName, label) => {
+  let loading = null;
+  return async () => {
+    loading = loading || new Promise((ok, no) => {
+      const s = el("script", { src });
+      s.onload = ok;
+      s.onerror = () => no(new Error(`The ${label} screen could not be loaded.`));
+      document.head.append(s);
+    });
+    await loading;
+    await window[globalName].render($("panel"));
+  };
+};
+const renderLetters = lazyScreen("/issue.js", "HRIssue", "letters");
+const renderAccounts = lazyScreen("/accounts.js", "HRAccounts", "accounts");
+
 const TABS = [
   // First, and therefore the landing screen: a manager arriving at the portal
   // was being shown a directory rather than the decisions waiting on them.
@@ -580,6 +599,7 @@ async function renderEmployee(id) {
 // ──────────────────────────────── leave ───────────────────────────────
 // J20 — month grid, holiday list, work-week editor. Fetched on demand: app.js
 // had 1,944 bytes of raw-JS budget left and this is nowhere near that small.
+
 // J22 — the batch issue screen, fetched on demand.
 let batchLoading = null;
 async function renderBatch() {
@@ -888,7 +908,6 @@ function fieldLabel(name, labels = {}) {
 // declaration (kinds[].dateFields / moneyFields), not from a regex over the
 // field name — /to$/i also matches "reportingTo", which turned a text box into
 // a date picker and made the server reject a valid offer letter.
-const LONG_FIELD = /details|address|clearance|conduct|purpose|subject|correction/i;
 
 /* The letter endpoint is a POST that answers with a PDF, so it cannot be a
  * plain link — fetch it with the bearer token and open the blob. */
@@ -916,189 +935,7 @@ async function fetchLetter(kind, body, buttonEl) {
   } finally { buttonEl.textContent = label; buttonEl.disabled = false; }
 }
 
-async function renderLetters() {
-  const [{ kinds, blocked, note }, { employees }, org] = await Promise.all([
-    api("GET", "/api/v1/letters/kinds"),
-    api("GET", "/api/v1/employees"),
-    api("GET", "/api/v1/organisation"),
-  ]);
-  const p = $("panel"); p.innerHTML = "";
-  p.append(el("h1", { textContent: "Documents" }));
 
-  if (!org.organisation || !org.organisation.legalName) {
-    p.append(el("div", { className: "notice bad", textContent:
-      "No issuing entity is configured, so there is no letterhead to print on. An administrator must set it "
-      + "(PUT /api/v1/organisation) before any letter can be issued." }));
-  }
-
-  if (can("letter:issue")) {
-    const card = el("div", { className: "card" });
-    card.append(el("h2", { textContent: "Issue a document" }));
-    card.append(el("div", { className: "notice", textContent: note }));
-
-    const kindSel = el("select");
-    kinds.forEach((k) => kindSel.append(el("option", { value: k.key, textContent: k.label })));
-    const empSel = el("select");
-    employees.forEach((e) => empSel.append(el("option", { value: e.id, textContent: `${e.name} (${e.empCode})` })));
-
-    card.append(el("div", { className: "grid two" }, [
-      el("label", { textContent: "Document" }, kindSel),
-      el("label", { textContent: "Employee" }, empSel),
-    ]));
-
-    const about = el("p", { className: "muted small" });
-    const fieldBox = el("div", { className: "grid two" });
-    const msg = el("div");
-    let inputs = {};
-
-    // Rebuild the field set whenever the template changes: each one declares
-    // what it needs, and showing a "joining date" box on a warning letter would
-    // only invite somebody to fill it in.
-    const buildFields = () => {
-      const k = kinds.find((x) => x.key === kindSel.value);
-      fieldBox.innerHTML = ""; inputs = {};
-      about.textContent = k.summary
-        + (k.requiresStatus ? ` Requires the employee to be "${k.requiresStatus}".` : "");
-
-      const dates = new Set(k.dateFields || []);
-      const monies = new Set(k.moneyFields || []);
-      const bools = new Set(k.boolFields || []);
-      const add = (name, required) => {
-        let input;
-        if (bools.has(name)) {
-          input = el("select");
-          [["", "No"], ["true", "Yes"]].forEach(([v, t]) =>
-            input.append(el("option", { value: v, textContent: t })));
-        } else if (LONG_FIELD.test(name)) {
-          input = el("textarea", { rows: 3 });
-        } else {
-          input = el("input", dates.has(name) ? { type: "date" }
-            : monies.has(name) || /Months$|Days$|Warnings$/.test(name) ? { type: "number", min: "0" }
-              : { type: "text" });
-        }
-        inputs[name] = input;
-        fieldBox.append(el("label", { textContent: fieldLabel(name, k.labels) + (required ? " *" : "") }, input));
-      };
-      k.needs.forEach((f) => add(f, true));
-      (k.optional || []).forEach((f) => add(f, false));
-
-      if (k.carriesCompensation)
-        fieldBox.append(el("div", { className: "notice", textContent:
-          "Any figure you enter is printed on the letter and then discarded. It is never saved, so reissuing "
-          + "this letter means typing it again." }));
-    };
-    kindSel.onchange = buildFields;
-    buildFields();
-
-    card.append(about, fieldBox);
-
-    const collect = () => {
-      const body = { employeeId: empSel.value };
-      Object.entries(inputs).forEach(([k, i]) => {
-        const v = String(i.value ?? "").trim();
-        if (!v) return;
-        body[k] = /^(true|false)$/.test(v) ? v === "true" : v;
-      });
-      return body;
-    };
-
-    const preview = el("button", { className: "btn ghost", type: "button", textContent: "Preview (specimen)" });
-    preview.onclick = async () => {
-      msg.innerHTML = "";
-      try { await fetchLetter(kindSel.value, { ...collect(), draft: true }, preview); }
-      catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
-    };
-
-    const issue = el("button", { className: "btn", type: "button", textContent: "Issue" });
-    issue.onclick = async () => {
-      msg.innerHTML = "";
-      try {
-        const no = await fetchLetter(kindSel.value, collect(), issue);
-        // R03 — a toast outlives the panel re-render below. The inline notice
-        // this replaces was destroyed by the refresh before it could be read,
-        // so the document number never reached the person who issued it.
-        UI.toast(`Issued as ${no}. The PDF has opened in a new tab.`, "good", { timeout: 9000 });
-        renderLetters();
-      } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
-    };
-
-    card.append(el("div", { className: "row" }, [preview, issue]), msg);
-    p.append(card);
-  }
-
-  // --- the register ---
-  const { documents, count } = await api("GET", "/api/v1/letters/register");
-  const reg = el("div", { className: "card" });
-  reg.append(el("div", { className: "spread" }, [
-    el("h2", { textContent: "Issued documents" }),
-    el("span", { className: "muted small", textContent: `${count} on record` }),
-  ]));
-
-  if (!documents.length) {
-    reg.append(el("p", { className: "muted", textContent: "Nothing has been issued yet." }));
-  } else {
-    reg.append(table(
-      ["Number", "Document", "Employee", "Issued", "By", "Fingerprint", ""],
-      documents.map((d) => {
-        const actions = el("div", { className: "row" });
-        if (can("letter:issue") && !d.revokedAt) {
-          const b = el("button", { className: "btn small ghost", type: "button", textContent: "Revoke" });
-          b.onclick = async () => {
-            // The server refuses a revocation with no reason, so `required`
-            // here matches it rather than letting the request fail. A null
-            // result means cancelled; an empty string can no longer happen.
-            const reason = await UI.prompt("Why is this document being revoked?", {
-              title: `Revoke ${d.docNo}`,
-              multiline: true,
-              required: true,
-              placeholder: "e.g. superseded by a corrected offer",
-              confirmLabel: "Revoke document",
-            });
-            if (reason == null) return;
-            try {
-              await api("POST", `/api/v1/letters/${d.id}/revoke`, { reason });
-              UI.toast(`${d.docNo} revoked. It stays on the register and verification now reports it.`, "good");
-              renderLetters();
-            } catch (e) { UI.toast(e.message, "bad"); }
-          };
-          actions.append(b);
-        }
-        return [
-          el("span", { className: "mono", textContent: esc(d.docNo) }),
-          el("span", {}, [
-            el("span", { textContent: esc(d.kindLabel) }),
-            ...(d.revokedAt ? [el("span", { className: "tag bad", textContent: "revoked" })] : []),
-          ]),
-          `${esc(d.employeeName)} (${esc(d.employeeCode || "—")})`,
-          el("span", { className: "small", textContent: new Date(d.issuedAt).toLocaleDateString() }),
-          el("span", { className: "small", textContent: esc(d.issuedByEmail || "—") }),
-          // The SHA-256 is what makes a letter somebody produces years later
-          // checkable — the portal keeps this instead of the document.
-          el("span", { className: "mono small", title: d.sha256, textContent: String(d.sha256).slice(0, 12) + "…" }),
-          actions,
-        ];
-      }),
-    ));
-    reg.append(el("p", { className: "muted small", textContent:
-      "The register records that a document was issued and the fingerprint of the exact file. It does not keep "
-      + "the document, and it never keeps a salary figure — so a letter carrying compensation cannot be "
-      + "regenerated from here." }));
-  }
-  p.append(reg);
-
-  // --- what is refused, and why ---
-  const b = el("div", { className: "card" });
-  b.append(el("h2", { textContent: "Not available" }));
-  b.append(el("p", { className: "small muted", textContent:
-    "These are computed from payroll, and payroll does not exist yet. The portal refuses them by name rather "
-    + "than printing a figure no payroll run ever produced." }));
-  const ul = el("ul", { className: "small" });
-  blocked.forEach((x) => ul.append(el("li", {
-    textContent: `${x.name} — blocked by ${x.blockedBy.join(", ")}`,
-  })));
-  b.append(ul);
-  p.append(b);
-}
 
 // ─────────────────────────────── org chart ────────────────────────────
 //
@@ -1290,81 +1127,4 @@ if (TOKEN) start().catch(() => signOut());
 // and every level; an admin sees only the HR portal and can only hand out
 // Manager or Staff. A manager or staff member never reaches this tab at all —
 // and if they call the endpoints directly, the server refuses them too.
-async function renderAccounts() {
-  const { accounts } = await api("GET", "/api/v1/accounts");
-  const p = $("panel"); p.innerHTML = "";
 
-  p.append(el("div", { className: "spread" }, [
-    el("h1", { textContent: "Accounts" }),
-    el("span", { className: "muted small", textContent: `${accounts.length} account(s) you can manage` }),
-  ]));
-
-  p.append(el("div", { className: "notice", textContent:
-    ACCOUNTS.yourLevel === "superadmin"
-      ? "You can create accounts for any portal at any level. One person gets ONE login and ONE authenticator entry across everything you grant them."
-      : "You can add Manager and Staff accounts to the HR portal. Only a superadmin can grant the grower or sales portals, or create another admin." }));
-
-  // --- create ---
-  const msg = el("div");
-  const f = { name: el("input", { type: "text", placeholder: "Full name" }),
-              email: el("input", { type: "email", placeholder: "name@dotasaraagrotech.in" }),
-              password: el("input", { type: "text", placeholder: "at least 12 characters" }) };
-
-  // One level picker per portal this actor may grant. "No access" is the
-  // default for every portal — access should be chosen, never inherited.
-  const pickers = ACCOUNTS.services.map((svc) => {
-    const sel = el("select");
-    sel.append(el("option", { value: "", textContent: "No access" }));
-    ACCOUNTS.levels.forEach((l) => sel.append(el("option", { value: l.key, textContent: l.label })));
-    return { svc, sel, row: el("label", { textContent: svc.label || svc.key }, [sel]) };
-  });
-
-  const create = el("button", { className: "btn", type: "button", textContent: "Create account" });
-  create.onclick = async () => {
-    const grants = {};
-    pickers.forEach(({ svc, sel }) => { if (sel.value) grants[svc.key] = sel.value; });
-    try {
-      const r = await api("POST", "/api/v1/accounts", {
-        name: f.name.value.trim(), email: f.email.value.trim(),
-        password: f.password.value, grants,
-      });
-      note(msg.id || "panel", "");
-      msg.innerHTML = "";
-      msg.append(el("div", { className: "notice good", textContent: r.message }));
-      renderAccounts();
-    } catch (e) {
-      msg.innerHTML = "";
-      msg.append(el("div", { className: "notice bad", textContent: e.message }));
-    }
-  };
-
-  const form = el("div", { className: "card" }, [
-    el("h2", { textContent: "Add someone" }),
-    el("p", { className: "muted small", textContent:
-      "You choose the password and give it to them. They must change it and enrol an authenticator at their first sign-in." }),
-    el("label", { textContent: "Name" }, [f.name]),
-    el("label", { textContent: "Work email" }, [f.email]),
-    el("label", { textContent: "Temporary password" }, [f.password]),
-    ...pickers.map((x) => x.row),
-    create, msg,
-  ]);
-  p.append(form);
-
-  // --- existing ---
-  const levelNames = Object.fromEntries(ACCOUNTS.levels.map((l) => [l.key, l.label]));
-  const describe = (grants) => Object.entries(grants)
-    .map(([svc, lvl]) => `${svc}: ${levelNames[lvl] || lvl}`).join(" · ") || "no access";
-
-  p.append(el("h2", { textContent: "Existing accounts" }));
-  p.append(table(
-    ["Name", "Email", "Access", "2FA", "Status"],
-    accounts.map((a) => [
-      esc(a.name),
-      el("span", { className: "mono", textContent: esc(a.email) }),
-      el("span", { className: "small", textContent: describe(a.grants) }),
-      el("span", { className: `tag ${a.totpEnabled ? "good" : "warn"}`,
-                   textContent: a.totpEnabled ? "enrolled" : "not yet" }),
-      el("span", { className: `tag ${a.disabledAt ? "bad" : "good"}`,
-                   textContent: a.disabledAt ? "disabled" : "active" }),
-    ]), { exportName: "accounts" }));
-}
