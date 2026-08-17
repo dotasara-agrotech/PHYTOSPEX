@@ -127,6 +127,25 @@ const KINDS = {
     optional: ["expectedCorrection", "responseDueDate", "priorWarnings"],
     summary: "Records a formal warning, what prompted it and what must change.",
   },
+
+  // J22 — the two documents that are issued to a ROOM rather than a person.
+  // `batch: true` says the parameters are the same for everybody in the run,
+  // which is what makes them safe to issue to a list: an offer letter is not
+  // batchable at any price, because its terms are individual.
+  policy_acknowledgement: {
+    series: "PAK", title: "Policy Acknowledgement", label: "Policy acknowledgement",
+    needs: ["policyName", "effectiveDate"],
+    optional: ["policyVersion", "acknowledgeBy", "policyLocation"],
+    batch: true,
+    summary: "Sends a named policy to an employee and records that it was issued to them.",
+  },
+  induction: {
+    series: "IND", title: "Induction", label: "Induction letter",
+    needs: ["inductionDate"],
+    optional: ["inductionTime", "venue", "hostName", "hostContact", "bringItems"],
+    batch: true,
+    summary: "Calls a group to an induction session, with the where and when.",
+  },
 };
 
 /** Documents this portal refuses by name, and the phase that blocks each. */
@@ -658,6 +677,77 @@ const TEMPLATES = {
       + "of the matters stated in it.", { size: 7.5, tone: "warn" });
 
     close(doc, org, ctx, { accepted: true, acceptLabel: "Receipt acknowledged" });
+  },
+
+  // J22 ---------------------------------------------------------------------
+
+  policy_acknowledgement(doc, ctx) {
+    const { emp, org, params: p } = ctx;
+    addressee(doc, emp);
+    subject(doc, `${p.policyName}${p.policyVersion ? ` (version ${p.policyVersion})` : ""}`);
+
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("policy_acknowledgement", "intro", {
+      ...baseVars(ctx),
+      policyName: p.policyName,
+      versionPhrase: p.policyVersion ? `, version ${p.policyVersion},` : "",
+      effectiveDate: longDate(p.effectiveDate),
+    }));
+
+    L.heading(doc, "The policy");
+    L.fields(doc, [
+      ["Policy", p.policyName],
+      ["Version", p.policyVersion || "—"],
+      ["Effective from", longDate(p.effectiveDate)],
+      ["Where to read it", p.policyLocation || "The HR portal"],
+    ]);
+
+    // LOCKED. This is the sentence the document exists to create, and the one
+    // that decides what happens when somebody does not sign it. It is not copy.
+    L.list(doc, [
+      "You are required to read this policy and to comply with it from the effective date stated above.",
+      "The policy applies to you from that date whether or not this acknowledgement is returned. Signing "
+      + "records that you received it; it is not what makes it binding.",
+      "If anything in the policy is unclear, ask HR before the date by which acknowledgement is due.",
+    ], { numbered: true });
+
+    if (p.acknowledgeBy)
+      L.para(doc, ctx.copy("policy_acknowledgement", "dueBy", {
+        ...baseVars(ctx), dueDate: longDate(p.acknowledgeBy),
+      }));
+
+    close(doc, org, ctx, { accepted: true, acceptLabel: "Acknowledged" });
+  },
+
+  induction(doc, ctx) {
+    const { emp, org, params: p } = ctx;
+    addressee(doc, emp);
+    subject(doc, "Induction");
+
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("induction", "intro", {
+      ...baseVars(ctx),
+      inductionDate: longDate(p.inductionDate),
+      timePhrase: p.inductionTime ? ` at ${p.inductionTime}` : "",
+      venuePhrase: p.venue ? `, at ${p.venue}` : "",
+    }));
+
+    L.heading(doc, "Where and when");
+    L.fields(doc, [
+      ["Date", longDate(p.inductionDate)],
+      ["Time", p.inductionTime || "To be confirmed"],
+      ["Venue", p.venue || "To be confirmed"],
+      ...(p.hostName ? [["Host", p.hostName]] : []),
+      ...(p.hostContact ? [["Contact", p.hostContact]] : []),
+    ]);
+
+    if (p.bringItems) {
+      L.heading(doc, "Please bring");
+      L.list(doc, String(p.bringItems).split(/\s*[;\n]\s*/).filter(Boolean));
+    }
+
+    L.para(doc, ctx.copy("induction", "outro", baseVars(ctx)));
+    close(doc, org, ctx);
   },
 };
 

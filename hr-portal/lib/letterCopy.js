@@ -220,6 +220,36 @@ const SLOTS = {
     },
   },
 
+  // J22 — the two batch documents. What each letter REQUIRES of the reader is
+  // locked in the template; how it is introduced is copy.
+  policy_acknowledgement: {
+    intro: {
+      label: "Opening paragraph",
+      vars: ["policyName", "versionPhrase", "effectiveDate"],
+      default: "{{orgName}} has issued {{policyName}}{{versionPhrase}} which takes effect on "
+        + "{{effectiveDate}}. A copy is enclosed with this letter.",
+    },
+    dueBy: {
+      label: "Acknowledgement due paragraph",
+      help: "Printed only when a date is given on the issue form.",
+      vars: ["dueDate"],
+      default: "Please return a signed copy of this acknowledgement by {{dueDate}}.",
+    },
+  },
+  induction: {
+    intro: {
+      label: "Opening paragraph",
+      vars: ["inductionDate", "timePhrase", "venuePhrase"],
+      default: "You are invited to an induction session on {{inductionDate}}{{timePhrase}}{{venuePhrase}}. "
+        + "It covers how {{orgName}} works, who does what, and the policies that apply to your role.",
+    },
+    outro: {
+      label: "Closing line",
+      vars: [],
+      default: "If you cannot attend, tell HR as soon as possible so a place can be held on the next session.",
+    },
+  },
+
   warning_letter: {
     intro: {
       label: "Opening paragraph",

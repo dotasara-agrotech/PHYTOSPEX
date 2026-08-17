@@ -183,6 +183,11 @@ const LAZY_BUDGETS = {
   // which is rarer than never. It carries no stylesheet of its own; it is
   // built from the shared kit's cards, fields and details.
   "hr-portal/public/lettercopy.js": 8 * 1024,
+  // J22 — the batch issue screen: pick a letter, fill the shared parameters,
+  // choose the people. Opened a few times a year when a policy goes round, so
+  // the employee picker lives here rather than as multi-select on the People
+  // screen, which is opened constantly and pays nothing for this.
+  "hr-portal/public/batch.js": 8 * 1024,
 };
 
 const PORTALS = [
