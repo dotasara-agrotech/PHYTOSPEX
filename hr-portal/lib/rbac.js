@@ -55,6 +55,10 @@ const MATRIX = {
   // that is oversight — but may not issue it.
   "letter:read": ["hr_admin", "hr_manager"],
   "letter:issue": ["hr_admin"],
+  // J23 — editing the wording of the letters this company issues. Admin only,
+  // and deliberately separate from letter:issue: issuing a letter uses the copy
+  // as it stands, changing it changes every letter issued from then on.
+  "letter:copy": ["hr_admin"],
 
   // Oversight
   "audit:read": ["hr_admin"],

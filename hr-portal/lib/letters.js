@@ -25,6 +25,7 @@
 // fabrication on company letterhead. routes/letters.js refuses them by name.
 
 const L = require("../../shared/pdf/layout");
+const letterCopy = require("./letterCopy");
 
 const { longDate, inr } = L;
 
@@ -143,6 +144,18 @@ const BLOCKED_KINDS = {
 
 const orgName = (org) => org.legalName || "the Company";
 
+/**
+ * J23 — the placeholders every editable slot may use, whatever the letter.
+ * Composed once per render rather than per paragraph so a template cannot
+ * accidentally hand one slot a different {{orgName}} from the next.
+ */
+const baseVars = (ctx) => ({
+  firstName: String(ctx.emp.name || "").split(/\s+/)[0],
+  fullName: ctx.emp.name,
+  empCode: ctx.emp.empCode || "",
+  orgName: orgName(ctx.org),
+});
+
 /** Standard letterhead + "Ref / Date" block, used by every template. */
 function open(doc, org, kind, ctx) {
   L.letterhead(doc, org, {
@@ -178,7 +191,7 @@ function subject(doc, text) {
 
 /** Closing salutation + signature panel + the standing footer. */
 function close(doc, org, ctx, { accepted = false, acceptLabel = "Accepted and agreed" } = {}) {
-  L.para(doc, "Yours sincerely,", { gap: 4 });
+  L.para(doc, ctx.copy("shared", "signOff", baseVars(ctx)), { gap: 4 });
   const blocks = [{
     forLine: `For ${orgName(org)}`,
     name: ctx.signatoryName || org.signatoryName || "",
@@ -231,12 +244,14 @@ const TEMPLATES = {
     addressee(doc, emp);
     subject(doc, `Offer of employment — ${p.designation}`);
 
-    L.para(doc, `Dear ${emp.name.split(/\s+/)[0]},`);
-    L.para(doc,
-      `We are pleased to offer you employment with ${orgName(org)} as ${p.designation}`
-      + `${p.location ? `, based at ${p.location}` : ""}`
-      + `${p.reportingTo ? `, reporting to ${p.reportingTo}` : ""}. `
-      + `Your employment will commence on ${longDate(p.joiningDate)}.`);
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("offer_letter", "intro", {
+      ...baseVars(ctx),
+      designation: p.designation,
+      atLocation: p.location ? `, based at ${p.location}` : "",
+      reportingToPhrase: p.reportingTo ? `, reporting to ${p.reportingTo}` : "",
+      joiningDate: longDate(p.joiningDate),
+    }));
 
     L.heading(doc, "Position");
     L.fields(doc, [
@@ -258,12 +273,12 @@ const TEMPLATES = {
       workingHours: p.workingHours || "9:30 am to 6:30 pm, Monday to Friday",
     }), { numbered: true });
 
-    L.para(doc,
-      `Please confirm your acceptance by signing and returning a copy of this letter`
-      + `${p.offerValidTill ? ` on or before ${longDate(p.offerValidTill)}` : ""}. `
-      + "A formal letter of appointment setting out the complete terms will be issued to you on joining.");
+    L.para(doc, ctx.copy("offer_letter", "acceptance", {
+      ...baseVars(ctx),
+      validTillPhrase: p.offerValidTill ? ` on or before ${longDate(p.offerValidTill)}` : "",
+    }));
 
-    L.para(doc, "We look forward to working with you.");
+    L.para(doc, ctx.copy("offer_letter", "outro", baseVars(ctx)));
     close(doc, org, ctx, { accepted: true });
   },
 
@@ -272,12 +287,12 @@ const TEMPLATES = {
     addressee(doc, emp);
     subject(doc, `Appointment as ${p.designation}`);
 
-    L.para(doc, `Dear ${emp.name.split(/\s+/)[0]},`);
-    L.para(doc,
-      `Further to your acceptance of our offer, we confirm your appointment with ${orgName(org)} `
-      + `as ${p.designation} with effect from ${longDate(p.joiningDate)}. `
-      + "This letter, together with the Company's policies in force from time to time, records the terms "
-      + "of your employment.");
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("appointment_letter", "intro", {
+      ...baseVars(ctx),
+      designation: p.designation,
+      joiningDate: longDate(p.joiningDate),
+    }));
 
     L.heading(doc, "Particulars of appointment");
     L.fields(doc, [
@@ -308,7 +323,7 @@ const TEMPLATES = {
       "This letter supersedes all prior discussions, correspondence and representations, whether oral or written.",
     ], { numbered: true, startAt: 8 });
 
-    L.para(doc, "Please sign the duplicate copy of this letter in token of your acceptance.");
+    L.para(doc, ctx.copy("appointment_letter", "acceptance", baseVars(ctx)));
     close(doc, org, ctx, { accepted: true });
   },
 
@@ -317,12 +332,15 @@ const TEMPLATES = {
     addressee(doc, emp);
     subject(doc, `Internship — ${p.designation}`);
 
-    L.para(doc, `Dear ${emp.name.split(/\s+/)[0]},`);
-    L.para(doc,
-      `We are pleased to offer you an internship with ${orgName(org)} as ${p.designation}. `
-      + `The internship runs from ${longDate(p.joiningDate)} to ${longDate(p.endDate)}`
-      + `${p.mode ? `, ${p.mode}` : ""}`
-      + `${p.location ? `, at ${p.location}` : ""}.`);
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("internship_offer", "intro", {
+      ...baseVars(ctx),
+      designation: p.designation,
+      startDate: longDate(p.joiningDate),
+      endDate: longDate(p.endDate),
+      modePhrase: p.mode ? `, ${p.mode}` : "",
+      atLocationPhrase: p.location ? `, at ${p.location}` : "",
+    }));
 
     L.heading(doc, "Particulars");
     L.fields(doc, [
@@ -350,19 +368,21 @@ const TEMPLATES = {
       + "and conduct.",
     ], { numbered: true });
 
-    L.para(doc, "Please sign and return a copy of this letter to confirm your acceptance.");
+    L.para(doc, ctx.copy("internship_offer", "acceptance", baseVars(ctx)));
     close(doc, org, ctx, { accepted: true });
   },
 
   internship_completion(doc, ctx) {
     const { emp, org, params: p } = ctx;
-    L.para(doc, "TO WHOMSOEVER IT MAY CONCERN", { size: 10, font: "F2", gap: 14 });
+    L.para(doc, ctx.copy("shared", "whomsoever", baseVars(ctx)), { size: 10, font: "F2", gap: 14 });
 
-    L.para(doc,
-      `This is to certify that ${emp.name}${emp.empCode ? ` (employee code ${emp.empCode})` : ""} `
-      + `has successfully completed an internship with ${orgName(org)} `
-      + `as ${p.designation || emp.designation || "Intern"} `
-      + `from ${longDate(p.startDate)} to ${longDate(p.endDate)}.`);
+    L.para(doc, ctx.copy("internship_completion", "certify", {
+      ...baseVars(ctx),
+      codePhrase: emp.empCode ? ` (employee code ${emp.empCode})` : "",
+      designation: p.designation || emp.designation || "Intern",
+      startDate: longDate(p.startDate),
+      endDate: longDate(p.endDate),
+    }));
 
     if (p.projectTitle)
       L.para(doc, `During this period ${emp.name.split(/\s+/)[0]} worked on ${p.projectTitle}`
@@ -382,7 +402,7 @@ const TEMPLATES = {
       p.performance
         ? `Conduct and performance during the internship were ${p.performance}.`
         : "Conduct and performance during the internship were satisfactory.");
-    L.para(doc, `We wish ${emp.name.split(/\s+/)[0]} every success.`);
+    L.para(doc, ctx.copy("internship_completion", "wish", baseVars(ctx)));
     close(doc, org, ctx);
   },
 
@@ -391,12 +411,13 @@ const TEMPLATES = {
     addressee(doc, emp);
     subject(doc, `Pre-placement offer — ${p.designation}`);
 
-    L.para(doc, `Dear ${emp.name.split(/\s+/)[0]},`);
-    L.para(doc,
-      `On the strength of your performance during your internship with ${orgName(org)}`
-      + `${p.internshipFrom ? ` (${longDate(p.internshipFrom)} to ${longDate(p.internshipTo)})` : ""}, `
-      + `we are pleased to extend you a pre-placement offer for the position of ${p.designation}, `
-      + `to commence on ${longDate(p.joiningDate)}.`);
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("ppo", "intro", {
+      ...baseVars(ctx),
+      internshipPhrase: p.internshipFrom ? ` (${longDate(p.internshipFrom)} to ${longDate(p.internshipTo)})` : "",
+      designation: p.designation,
+      joiningDate: longDate(p.joiningDate),
+    }));
 
     L.heading(doc, "The offer");
     L.fields(doc, [
@@ -420,9 +441,10 @@ const TEMPLATES = {
       "A formal letter of appointment with the full terms of employment will be issued on joining.",
     ], { numbered: true });
 
-    L.para(doc,
-      `Please confirm your acceptance by signing and returning a copy of this letter`
-      + `${p.offerValidTill ? ` on or before ${longDate(p.offerValidTill)}` : ""}.`);
+    L.para(doc, ctx.copy("ppo", "acceptance", {
+      ...baseVars(ctx),
+      validTillPhrase: p.offerValidTill ? ` on or before ${longDate(p.offerValidTill)}` : "",
+    }));
     close(doc, org, ctx, { accepted: true });
   },
 
@@ -431,12 +453,13 @@ const TEMPLATES = {
     addressee(doc, emp);
     subject(doc, "Confirmation of employment on completion of probation");
 
-    L.para(doc, `Dear ${emp.name.split(/\s+/)[0]},`);
-    L.para(doc,
-      `We are pleased to inform you that, having completed your probationary period of `
-      + `${p.probationMonths || 6} months to our satisfaction, your services with ${orgName(org)} `
-      + `are hereby confirmed with effect from ${longDate(p.confirmationDate)} `
-      + `in the position of ${p.designation || emp.designation || "your current role"}.`);
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("confirmation_letter", "intro", {
+      ...baseVars(ctx),
+      probationMonths: p.probationMonths || 6,
+      confirmationDate: longDate(p.confirmationDate),
+      designation: p.designation || emp.designation || "your current role",
+    }));
 
     L.heading(doc, "What changes");
     L.list(doc, [
@@ -445,23 +468,25 @@ const TEMPLATES = {
       "All other terms of your appointment remain unchanged and continue to apply.",
     ], { numbered: true });
 
-    L.para(doc,
-      "We record our appreciation of your contribution so far and look forward to your continued association "
-      + "with the Company.");
+    L.para(doc, ctx.copy("confirmation_letter", "outro", baseVars(ctx)));
     close(doc, org, ctx);
   },
 
   experience_letter(doc, ctx) {
     const { emp, org, params: p } = ctx;
-    L.para(doc, "TO WHOMSOEVER IT MAY CONCERN", { size: 10, font: "F2", gap: 14 });
+    L.para(doc, ctx.copy("shared", "whomsoever", baseVars(ctx)), { size: 10, font: "F2", gap: 14 });
 
-    L.para(doc,
-      `This is to certify that ${emp.name}${emp.empCode ? ` (employee code ${emp.empCode})` : ""} `
-      + `was employed with ${orgName(org)} from ${longDate(emp.joinedOn)} to ${longDate(emp.exitedOn)}.`);
-    L.para(doc,
-      `At the time of leaving ${emp.name.split(/\s+/)[0]} held the position of `
-      + `${p.lastDesignation || emp.designation || "—"}`
-      + `${emp.department ? ` in the ${emp.department} department` : ""}.`);
+    L.para(doc, ctx.copy("experience_letter", "certify", {
+      ...baseVars(ctx),
+      codePhrase: emp.empCode ? ` (employee code ${emp.empCode})` : "",
+      fromDate: longDate(emp.joinedOn),
+      toDate: longDate(emp.exitedOn),
+    }));
+    L.para(doc, ctx.copy("experience_letter", "position", {
+      ...baseVars(ctx),
+      designation: p.lastDesignation || emp.designation || "\u2014",
+      departmentPhrase: emp.department ? ` in the ${emp.department} department` : "",
+    }));
 
     L.heading(doc, "Particulars of service");
     L.fields(doc, [
@@ -475,7 +500,7 @@ const TEMPLATES = {
 
     L.para(doc,
       `${p.conductRemark || "Conduct and performance during this period were found to be satisfactory."} `
-      + `We wish ${emp.name.split(/\s+/)[0]} every success in future endeavours.`);
+      + ctx.copy("experience_letter", "wish", baseVars(ctx)));
 
     L.callout(doc,
       "This certificate states the period of service and the position held. It is issued at the request of the "
@@ -488,11 +513,12 @@ const TEMPLATES = {
     addressee(doc, emp);
     subject(doc, "Relieving from the services of the Company");
 
-    L.para(doc, `Dear ${emp.name.split(/\s+/)[0]},`);
-    L.para(doc,
-      `${p.resignationDate ? `With reference to your resignation dated ${longDate(p.resignationDate)}, this ` : "This "}`
-      + `is to confirm that you have been relieved from the services of ${orgName(org)} `
-      + `at the close of business on ${longDate(emp.exitedOn)}.`);
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("relieving_letter", "intro", {
+      ...baseVars(ctx),
+      resignationPhrase: p.resignationDate ? `With reference to your resignation dated ${longDate(p.resignationDate)}, this ` : "This ",
+      lastDay: longDate(emp.exitedOn),
+    }));
 
     L.heading(doc, "Record of service");
     L.fields(doc, [
@@ -516,7 +542,7 @@ const TEMPLATES = {
       "Full and final settlement is handled separately and is not covered by this letter. The payroll engine "
       + "(J05) is not yet operational, so settlement is processed outside this system.", { size: 7.5, tone: "warn" });
 
-    L.para(doc, `We thank you for your service and wish you well.`);
+    L.para(doc, ctx.copy("relieving_letter", "thanks", baseVars(ctx)));
     close(doc, org, ctx);
   },
 
@@ -528,15 +554,17 @@ const TEMPLATES = {
       doc.y = doc.wrap(p.addressedTo, doc.left, doc.y, doc.contentWidth * 0.55, { size: 9.5, font: "F2", leading: 12 });
       doc.y -= 10;
     } else {
-      L.para(doc, "TO WHOMSOEVER IT MAY CONCERN", { size: 10, font: "F2", gap: 14 });
+      L.para(doc, ctx.copy("shared", "whomsoever", baseVars(ctx)), { size: 10, font: "F2", gap: 14 });
     }
     subject(doc, `Verification of employment — ${emp.name}`);
 
-    L.para(doc,
-      `This is to confirm that ${emp.name}${emp.empCode ? ` (employee code ${emp.empCode})` : ""} `
-      + `is presently employed with ${orgName(org)} as `
-      + `${emp.designation || "an employee"}${emp.department ? ` in the ${emp.department} department` : ""}, `
-      + `and has been in continuous service since ${longDate(emp.joinedOn)}.`);
+    L.para(doc, ctx.copy("employment_verification", "certify", {
+      ...baseVars(ctx),
+      codePhrase: emp.empCode ? ` (employee code ${emp.empCode})` : "",
+      designation: emp.designation || "an employee",
+      departmentPhrase: emp.department ? ` in the ${emp.department} department` : "",
+      joinedOn: longDate(emp.joinedOn),
+    }));
 
     L.heading(doc, "Details");
     L.fields(doc, [
@@ -557,7 +585,7 @@ const TEMPLATES = {
     }
 
     if (p.purpose)
-      L.para(doc, `This letter is issued at the request of the named employee for the purpose of ${p.purpose}.`);
+      L.para(doc, ctx.copy("employment_verification", "purpose", { ...baseVars(ctx), purpose: p.purpose }));
 
     L.callout(doc,
       "Issued for verification purposes only. It is not a guarantee of continued employment and creates no "
@@ -573,22 +601,24 @@ const TEMPLATES = {
       doc.y = doc.wrap(p.addressedTo, doc.left, doc.y, doc.contentWidth * 0.55, { size: 9.5, font: "F2", leading: 12 });
       doc.y -= 10;
     } else {
-      L.para(doc, "TO WHOMSOEVER IT MAY CONCERN", { size: 10, font: "F2", gap: 14 });
+      L.para(doc, ctx.copy("shared", "whomsoever", baseVars(ctx)), { size: 10, font: "F2", gap: 14 });
     }
     subject(doc, `No objection certificate — ${emp.name}`);
 
-    L.para(doc,
-      `This is to certify that ${emp.name}${emp.empCode ? ` (employee code ${emp.empCode})` : ""} `
-      + `is employed with ${orgName(org)} as ${emp.designation || "an employee"} `
-      + `since ${longDate(emp.joinedOn)}.`);
+    L.para(doc, ctx.copy("noc", "certify", {
+      ...baseVars(ctx),
+      codePhrase: emp.empCode ? ` (employee code ${emp.empCode})` : "",
+      designation: emp.designation || "an employee",
+      joinedOn: longDate(emp.joinedOn),
+    }));
 
-    L.para(doc,
-      `${orgName(org)} has no objection to ${emp.name} ${p.purpose}`
-      + `${p.travelFrom ? ` from ${longDate(p.travelFrom)}${p.travelTo ? ` to ${longDate(p.travelTo)}` : ""}` : ""}.`);
+    L.para(doc, ctx.copy("noc", "noObjection", {
+      ...baseVars(ctx),
+      purpose: p.purpose,
+      travelPhrase: p.travelFrom ? ` from ${longDate(p.travelFrom)}${p.travelTo ? ` to ${longDate(p.travelTo)}` : ""}` : "",
+    }));
 
-    L.para(doc,
-      `${emp.name.split(/\s+/)[0]}'s position with the Company remains unaffected, and we confirm that the `
-      + "employee is expected to resume normal duties thereafter.");
+    L.para(doc, ctx.copy("noc", "unaffected", baseVars(ctx)));
 
     if (p.validTill)
       L.para(doc, `This certificate is valid until ${longDate(p.validTill)}.`);
@@ -601,10 +631,8 @@ const TEMPLATES = {
     addressee(doc, emp);
     subject(doc, p.subject);
 
-    L.para(doc, `Dear ${emp.name.split(/\s+/)[0]},`);
-    L.para(doc,
-      `This letter is a formal warning in respect of the matter set out below, which occurred on `
-      + `${longDate(p.incidentDate)}.`);
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+    L.para(doc, ctx.copy("warning_letter", "intro", { ...baseVars(ctx), incidentDate: longDate(p.incidentDate) }));
 
     L.heading(doc, "What occurred");
     L.para(doc, p.details);
@@ -643,9 +671,17 @@ function render(kindKey, ctx) {
   const kind = KINDS[kindKey];
   if (!kind) throw Object.assign(new Error(`Unknown document kind: ${kindKey}`), { status: 400 });
 
+  // J23 — the editable copy for this render. `ctx.copyOverrides` is one
+  // version's worth of text; anything it does not carry falls back to the
+  // default in lib/letterCopy.js, so an unconfigured deployment and a
+  // half-configured one both produce a complete letter. Attached to ctx rather
+  // than closed over, because every template already receives ctx and adding a
+  // second argument to eleven of them buys nothing.
+  const rendered = { ...ctx, copy: letterCopy.resolver(ctx.copyOverrides || {}) };
+
   const doc = L.newDocument();
-  open(doc, ctx.org, kind, ctx);
-  TEMPLATES[kindKey](doc, ctx);
+  open(doc, rendered.org, kind, rendered);
+  TEMPLATES[kindKey](doc, rendered);
 
   if (ctx.draft) doc.stamp("SPECIMEN");
 

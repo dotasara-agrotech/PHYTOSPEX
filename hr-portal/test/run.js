@@ -1200,6 +1200,178 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
   }
 
+  // ── J23 — the letter copy editor ────────────────────────────────────────
+  //
+  // Letters are legal documents, so the interesting assertions are about what
+  // this feature CANNOT do: reach a clause that creates an obligation, save
+  // text that would silently fail to print, or change the wording behind a
+  // letter that has already been issued.
+  section("Letter copy editor (J23)");
+  {
+    const letterCopy = require("../lib/letterCopy");
+    const lettersLib = require("../lib/letters");
+
+    const cAdminEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Copy Admin", empCode: "E800", department: "Ops" },
+    });
+    const cStaffEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Copy Staff", empCode: "E801", department: "Ops", joinedOn: "2024-06-01" },
+    });
+    makeAccount("copy-admin@test.local", "hr_admin", cAdminEmp.body.employee.id);
+    makeAccount("copy-mgr@test.local", "hr_manager", cStaffEmp.body.employee.id);
+    const cAdmin = await signIn("copy-admin@test.local", "some-long-password-99");
+    const cMgr = await signIn("copy-mgr@test.local", "some-long-password-99");
+    const staffId = cStaffEmp.body.employee.id;
+
+    await check("the standard wording is what renders until somebody changes it", async () => {
+      const r = await call("GET", "/api/v1/letter-copy", { token: cMgr.token });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.body.version, 0, "an untouched deployment is version 0 and stores nothing");
+      const offer = r.body.slots.offer_letter.find((s) => s.slot === "intro");
+      assert.match(offer.default, /We are pleased to offer you employment/);
+      assert.strictEqual(offer.current, null);
+    });
+
+    await check("a clause that creates an obligation has no slot to edit", async () => {
+      const all = Object.entries(letterCopy.SLOTS).flatMap(([k, m]) => Object.keys(m).map((s) => `${k}.${s}`));
+      // The standing terms, the callouts and the confirmation consequences are
+      // in code. If one of them ever becomes a slot, this fails and somebody
+      // has to argue for it in review.
+      for (const forbidden of ["offer_letter.terms", "offer_letter.standardTerms", "appointment_letter.terms",
+        "experience_letter.callout", "warning_letter.expected", "confirmation_letter.changes"])
+        assert.ok(!all.includes(forbidden), `${forbidden} must not be editable`);
+      // ...and the server refuses one even if the UI offered it.
+      const r = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token, body: { slots: { offer_letter: { standardTerms: "You have no rights." } } },
+      });
+      assert.strictEqual(r.status, 400);
+      assert.match(r.body.message, /no "standardTerms" to edit/);
+    });
+
+    await check("editing a slot changes the letter, and every version is kept", async () => {
+      const save = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token,
+        body: { note: "warmer opening", slots: { offer_letter: { outro: "We cannot wait to have you aboard." } } },
+      });
+      assert.strictEqual(save.status, 201, JSON.stringify(save.body));
+      assert.strictEqual(save.body.version, 1);
+
+      const again = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token, body: { slots: { offer_letter: { outro: "We look forward to it." } } },
+      });
+      assert.strictEqual(again.body.version, 2, "a save appends a version rather than updating one");
+      const hist = await call("GET", "/api/v1/letter-copy/history", { token: cMgr.token });
+      assert.strictEqual(hist.body.versions.length, 2);
+      assert.strictEqual(hist.body.versions[0].version, 2, "newest first");
+      assert.ok(db.findLetterCopy(1), "version 1 must still be readable after version 2 exists");
+    });
+
+    await check("an issued letter records the wording it was rendered from", async () => {
+      const issue = await fetch(`${base}/api/v1/letters/employment_verification`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${cAdmin.token}` },
+        body: JSON.stringify({ employeeId: staffId }),
+      });
+      assert.strictEqual(issue.status, 200, "the letter should issue");
+      assert.strictEqual(issue.headers.get("x-copy-version"), "2");
+      const entry = db.allDocuments().find((d) => d.sha256 === issue.headers.get("x-document-sha256"));
+      assert.ok(entry, "the register must have the entry");
+      assert.strictEqual(entry.copyVersion, 2,
+        "without this, nobody can say which wording produced a letter issued years ago");
+    });
+
+    await check("clearing a slot returns it to the standard wording", async () => {
+      const r = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token, body: { slots: { offer_letter: { outro: "   " } } },
+      });
+      assert.strictEqual(r.status, 201);
+      const active = db.activeLetterCopy();
+      assert.ok(!(active.slots.offer_letter && active.slots.offer_letter.outro),
+        "an emptied slot is dropped, not stored as an override of nothing");
+      const copy = letterCopy.resolver(active.slots);
+      assert.strictEqual(copy("offer_letter", "outro", {}), "We look forward to working with you.");
+    });
+
+    await check("text the letter fonts cannot print is refused at save, not silently dropped", async () => {
+      // shared/pdf/doc.js win() strips anything outside WinAnsi, so a paragraph
+      // in Devanagari renders as an empty space on a legal document.
+      const r = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token, body: { slots: { offer_letter: { outro: "आपका स्वागत है" } } },
+      });
+      assert.strictEqual(r.status, 400);
+      assert.match(r.body.message, /cannot print|silently vanish/i);
+    });
+
+    await check("placeholders are checked against what the slot actually has", async () => {
+      const bad = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token, body: { slots: { offer_letter: { outro: "Welcome, {{salary}}." } } },
+      });
+      assert.strictEqual(bad.status, 400);
+      assert.match(bad.body.message, /\{\{salary\}\}/);
+      assert.match(bad.body.message, /Available here/);
+      const stray = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token, body: { slots: { offer_letter: { outro: "Welcome {{firstName}." } } },
+      });
+      assert.strictEqual(stray.status, 400, "an unmatched brace would print literally on a letter");
+      const good = await call("PUT", "/api/v1/letter-copy", {
+        token: cAdmin.token, body: { slots: { offer_letter: { outro: "Welcome aboard, {{firstName}}." } } },
+      });
+      assert.strictEqual(good.status, 201);
+    });
+
+    await check("only letter:copy may change the wording; letter:read may see it", async () => {
+      const w = await call("PUT", "/api/v1/letter-copy", {
+        token: cMgr.token, body: { slots: { offer_letter: { outro: "Manager wrote this." } } },
+      });
+      assert.strictEqual(w.status, 403, "an hr_manager may issue nothing and reword nothing");
+      assert.strictEqual((await call("GET", "/api/v1/letter-copy", { token: cMgr.token })).status, 200);
+      const rev = await call("POST", "/api/v1/letter-copy/revert/1", { token: cMgr.token });
+      assert.strictEqual(rev.status, 403);
+    });
+
+    await check("reverting moves forward — it never rewrites history", async () => {
+      const before = db.allLetterCopy().length;
+      const r = await call("POST", "/api/v1/letter-copy/revert/1", { token: cAdmin.token });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+      assert.strictEqual(db.allLetterCopy().length, before + 1, "revert appends");
+      assert.strictEqual(db.activeLetterCopy().slots.offer_letter.outro, "We cannot wait to have you aboard.");
+      assert.ok(db.findLetterCopy(before), "the version reverted away from is still on file");
+    });
+
+    await check("a preview is stamped and burns nothing", async () => {
+      const docsBefore = db.allDocuments().length;
+      const res = await fetch(`${base}/api/v1/letter-copy/preview/offer_letter`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${cAdmin.token}` },
+        body: JSON.stringify({ slots: { offer_letter: { outro: "Unsaved wording, previewed only." } } }),
+      });
+      assert.strictEqual(res.status, 200);
+      const pdf = Buffer.from(await res.arrayBuffer()).toString("latin1");
+      assert.ok(pdf.includes("SPECIMEN"), "a preview must be stamped");
+      assert.ok(pdf.includes("Unsaved wording, previewed only."), "it must show the unsaved text");
+      assert.strictEqual(db.allDocuments().length, docsBefore, "a preview writes no register entry");
+      assert.strictEqual(db.activeLetterCopy().slots.offer_letter.outro, "We cannot wait to have you aboard.",
+        "and it does not save what it previewed");
+    });
+
+    await check("the built-in wording still renders every letter", () => {
+      // The refactor moved 24 paragraphs out of the templates. If any slot key
+      // were misspelled the resolver throws, so rendering all eleven kinds with
+      // no overrides is the cheapest possible check that none was.
+      const org = { legalName: "Dotasara Agrotech" };
+      const emp = { name: "A. Specimen", empCode: "E000", designation: "Engineer",
+        joinedOn: "2024-06-01", exitedOn: "2026-05-31", employmentType: "full_time" };
+      const params = { designation: "Engineer", joiningDate: "2026-09-01", startDate: "2026-06-01",
+        endDate: "2026-12-31", confirmationDate: "2026-12-01", purpose: "a bank account",
+        subject: "S", incidentDate: "2026-07-14", details: "D" };
+      for (const kind of Object.keys(lettersLib.KINDS)) {
+        const pdf = lettersLib.render(kind, { emp, org, draft: true, docNo: "X", issuedOn: "2026-08-17",
+          employeeName: emp.name, params });
+        assert.ok(pdf.length > 1000, `${kind} rendered suspiciously small`);
+      }
+    });
+  }
+
   server.close();
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(52)}`);

@@ -178,6 +178,11 @@ const LAZY_BUDGETS = {
   // does, so neither file appears in an index.html and both are watched here.
   "hr-portal/public/calendar.js": 10 * 1024,
   "hr-portal/public/calendar.css": 4 * 1024,
+  // J23 — the letter wording editor: eleven templates' slots, the version
+  // history and the specimen preview. Opened when somebody rewords a letter,
+  // which is rarer than never. It carries no stylesheet of its own; it is
+  // built from the shared kit's cards, fields and details.
+  "hr-portal/public/lettercopy.js": 8 * 1024,
 };
 
 const PORTALS = [
