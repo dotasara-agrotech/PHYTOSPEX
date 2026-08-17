@@ -137,6 +137,14 @@ $("signout").onclick = async () => { try { await api("POST", "/api/v1/staff/logo
 async function start() {
   const me = await api("GET", "/api/v1/staff/me");
   ME = me.staff; PERMS = me.permissions;
+  // I32 — fetched NOW, while there is certainly a connection, for the roles that
+  // move stock. Loading it on first use would be exactly backwards: the moment
+  // it is needed is the moment the warehouse has no signal to fetch it with.
+  if (can("dispatch:write") && !window.SalesOffline) {
+    const s = el("script", { src: "/offline.js" });
+    s.onerror = () => UI.toast("The dispatch queue could not be loaded — dispatch will need a connection.", "bad");
+    document.head.append(s);
+  }
   $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
   $("signout").classList.remove("hidden");
   $("palette-open").classList.remove("hidden");
@@ -430,8 +438,15 @@ async function bulkDispatch(items) {
   await runBulk({
     title: "Dispatch", verb: "dispatched", items,
     run: async (inv) => {
-      const r = await api("POST", `/api/v1/invoices/${inv.id}/dispatch`, { destination });
-      return r.warning ? `challan ${r.challanNo} — ${r.warning}` : `challan ${r.challanNo}`;
+      // I32 — through the queue, so a dead connection parks the dispatch under
+      // a key it can be retried with instead of losing it. A queued dispatch is
+      // reported AS queued: the stock has not moved until the server says so.
+      const { queued, response } = await window.SalesOffline.send({
+        method: "POST", url: `/api/v1/invoices/${inv.id}/dispatch`,
+        body: { destination }, label: `Dispatch ${inv.number} to ${destination}`,
+      });
+      if (queued) return "queued — no connection, will send when one returns";
+      return response.warning ? `challan ${response.challanNo} — ${response.warning}` : `challan ${response.challanNo}`;
     },
   });
 }

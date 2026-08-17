@@ -184,6 +184,12 @@ const LAZY_BUDGETS = {
   // the employee picker lives here rather than as multi-select on the People
   // screen, which is opened constantly and pays nothing for this.
   "hr-portal/public/batch.js": 8 * 1024,
+  // I32 — the dispatch queue. Watched here rather than counted in the sales
+  // portal's first load because it is fetched right after sign-in and only for
+  // roles holding dispatch:write. It is NOT lazy in the usual sense: the moment
+  // it is needed is the moment the warehouse has no signal to fetch it with, so
+  // it is pulled while a connection certainly exists.
+  "sales-portal/public/offline.js": 8 * 1024,
   // Split out of hr-portal/public/app.js so the daily path stops carrying them.
   // The letter issue form is the largest non-daily screen in the portal —
   // eleven kinds' worth of field building, opened when somebody joins, leaves

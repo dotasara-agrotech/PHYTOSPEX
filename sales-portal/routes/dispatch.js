@@ -17,13 +17,15 @@ const { json, fail } = require("../lib/http");
 const money = require("../lib/money");
 const { nextNumber } = require("../lib/numbering");
 const warrantyCard = require("../lib/warrantyCard");
+const { idempotent } = require("../lib/idempotency");
 
 const EWAY_THRESHOLD_PAISE = 50_000_00; // ₹50,000
 const clean = (s) => String(s ?? "").trim();
 
 async function register(router) {
   // --- dispatch an invoice's units ---
-  router.post("/api/v1/invoices/:id/dispatch", requireAuth, rbac.require("dispatch:write"), async (req, res) => {
+  router.post("/api/v1/invoices/:id/dispatch", requireAuth, rbac.require("dispatch:write"),
+    idempotent("dispatch", async (req, res) => {
     const inv = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
     if (inv.status === "void") return fail(res, 409, "void", "This invoice is void.");
@@ -80,10 +82,11 @@ async function register(router) {
         ? "Dispatched WITHOUT an e-way bill number recorded. This is logged against your name."
         : undefined,
     });
-  });
+  }));
 
   // --- confirm delivery ---
-  router.post("/api/v1/invoices/:id/deliver", requireAuth, rbac.require("dispatch:write"), async (req, res) => {
+  router.post("/api/v1/invoices/:id/deliver", requireAuth, rbac.require("dispatch:write"),
+    idempotent("deliver", async (req, res) => {
     const inv = await get("SELECT * FROM invoice WHERE id = ? OR number = ?", req.params.id, req.params.id);
     if (!inv) return fail(res, 404, "not_found", "No such invoice.");
     const serials = await all("SELECT * FROM serial_unit WHERE invoice_id = ? AND status='dispatched'", inv.id);
@@ -107,7 +110,7 @@ async function register(router) {
       serials: serials.map((s) => s.serial_no),
       warrantyCards: warrantyCard.enabled() ? published.length : null,
     });
-  });
+  }));
 
   /**
    * K20 — render the public cards for every delivered unit on an invoice.

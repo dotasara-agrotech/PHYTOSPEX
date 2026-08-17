@@ -44,16 +44,22 @@ const check = (name, fn) =>
 const section = (s) => console.log(`\n${s}`);
 
 let base;
-const call = async (method, url, { token, body, raw } = {}) => {
+const call = async (method, url, { token, body, raw, headers } = {}) => {
   const res = await fetch(base + url, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(headers || {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (raw) return { status: res.status, buf: Buffer.from(await res.arrayBuffer()), headers: res.headers };
   let json = null;
   try { json = await res.json(); } catch { /* non-JSON */ }
-  return { status: res.status, body: json };
+  // I32 asserts on `idempotent-replay`, so the headers come back on every call
+  // rather than only the raw ones.
+  return { status: res.status, body: json, headers: res.headers };
 };
 
 // TOTP secrets minted during the tests, so later checks can produce a live code.
@@ -1739,6 +1745,124 @@ function makeStaff(email, role, password = "staff-password-1234") {
         }
         assert.ok(seen > 0, "every document has at least one stream");
       }
+    });
+  }
+
+  // ── I32 — a retry on a screen that moves stock ──────────────────────────
+  //
+  // Dispatch takes a challan number from a gapless sequence and moves every
+  // unit on the invoice. The warehouse connection is the reason this section
+  // exists: the request arrives, the reply does not, and the operator sends it
+  // again because from where they are standing nothing happened.
+  section("Idempotent dispatch (I32)");
+  {
+    const idem = (k) => ({ headers: { "idempotency-key": k } });
+    const freshInvoice = async () => {
+      const c = await call("POST", "/api/v1/customers", {
+        token: sales, body: { type: "b2b", legalName: `I32 Buyer ${Math.random().toString(36).slice(2, 8)}`,
+          gstin: "02AAACH7409R1ZZ", stateCode: "02", billAddress: "Hamirpur" },
+      });
+      const serialNo = `I32-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      await call("POST", "/api/v1/serials/import", {
+        token: store, body: { productId: product.id, batchNo: "I32", units: [{ serialNo }] },
+      });
+      const i = await call("POST", "/api/v1/invoices", {
+        token: owner,
+        body: { customerId: c.body.customer.id, lines: [{ productId: product.id, qty: 1, serials: [serialNo] }] },
+      });
+      assert.ok(i.body && i.body.invoice, `invoice not created: ${JSON.stringify(i.body)}`);
+      return i.body.invoice;
+    };
+
+    await check("the same key twice dispatches once, and says the second was a replay", async () => {
+      const inv = await freshInvoice();
+      const key = `k-${Date.now()}-a`;
+      const first = await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" }, ...idem(key) });
+      assert.strictEqual(first.status, 200, JSON.stringify(first.body));
+      assert.strictEqual(first.headers.get("idempotent-replay"), null, "the first attempt is not a replay");
+
+      const again = await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" }, ...idem(key) });
+      assert.strictEqual(again.status, 200);
+      assert.strictEqual(again.headers.get("idempotent-replay"), "true",
+        "the client needs to know this already happened, not that it just happened");
+      assert.strictEqual(again.body.challanNo, first.body.challanNo,
+        "a second challan number for one consignment is the failure this prevents");
+
+      // And the ledger agrees: one dispatch event, not two.
+      const events = await dbmod.all(
+        "SELECT * FROM audit WHERE action='invoice.dispatched' AND subject_id=?", inv.id);
+      assert.strictEqual(events.length, 1, `the audit trail recorded ${events.length} dispatches`);
+    });
+
+    await check("the same key on a DIFFERENT request is refused, not answered from the first", async () => {
+      const inv = await freshInvoice();
+      const key = `k-${Date.now()}-b`;
+      const ok = await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" }, ...idem(key) });
+      assert.strictEqual(ok.status, 200);
+      const other = await freshInvoice();
+      const clash = await call("POST", `/api/v1/invoices/${other.id}/dispatch`,
+        { token: store, body: { destination: "Shimla" }, ...idem(key) });
+      // Answering this with the first invoice's challan number would be the
+      // worst available outcome — the operator would believe a different
+      // consignment had shipped.
+      assert.strictEqual(clash.status, 409);
+      assert.strictEqual(clash.body.error, "key_reused");
+      const untouched = await dbmod.all("SELECT status FROM serial_unit WHERE invoice_id=?", other.id);
+      assert.ok(untouched.every((u) => u.status === "allocated"), "the refused request must move nothing");
+    });
+
+    await check("a key belongs to the session that minted it", async () => {
+      const inv = await freshInvoice();
+      const key = `k-${Date.now()}-c`;
+      await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" }, ...idem(key) });
+      const stolen = await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: owner, body: { destination: "Hamirpur" }, ...idem(key) });
+      assert.strictEqual(stolen.status, 409);
+    });
+
+    await check("without a key nothing changes — the guard is opt-in", async () => {
+      const inv = await freshInvoice();
+      const r = await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" } });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.headers.get("idempotent-replay"), null);
+      assert.ok(r.body.challanNo, "an unkeyed dispatch still allocates a number");
+    });
+
+    await check("a refused request does not hold its key hostage", async () => {
+      // The e-way refusal is a real 409 from inside the handler. The key must
+      // still be spendable afterwards, or an operator who hits a legitimate
+      // refusal can never complete that dispatch at all.
+      const inv = await freshInvoice();
+      const key = `k-${Date.now()}-d`;
+      await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" }, ...idem(key) });
+      const replay = await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" }, ...idem(key) });
+      assert.strictEqual(replay.headers.get("idempotent-replay"), "true");
+      // A brand new key on the same, now-dispatched invoice gets the honest
+      // refusal rather than a replayed success.
+      const fresh = await call("POST", `/api/v1/invoices/${inv.id}/dispatch`,
+        { token: store, body: { destination: "Hamirpur" }, ...idem(`${key}-2`) });
+      assert.strictEqual(fresh.status, 409, "the units are already dispatched");
+      assert.strictEqual(fresh.body.error, "not_allocated");
+    });
+
+    await check("delivery is guarded the same way", async () => {
+      const inv = await freshInvoice();
+      await call("POST", `/api/v1/invoices/${inv.id}/dispatch`, { token: store, body: { destination: "H" } });
+      const key = `k-${Date.now()}-e`;
+      const one = await call("POST", `/api/v1/invoices/${inv.id}/deliver`, { token: store, body: {}, ...idem(key) });
+      assert.strictEqual(one.status, 200, JSON.stringify(one.body));
+      const two = await call("POST", `/api/v1/invoices/${inv.id}/deliver`, { token: store, body: {}, ...idem(key) });
+      assert.strictEqual(two.headers.get("idempotent-replay"), "true");
+      const events = await dbmod.all(
+        "SELECT * FROM audit WHERE action='invoice.delivered' AND subject_id=?", inv.id);
+      assert.strictEqual(events.length, 1);
     });
   }
 

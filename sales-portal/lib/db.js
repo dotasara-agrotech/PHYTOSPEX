@@ -152,6 +152,29 @@ CREATE TABLE IF NOT EXISTS audit (
   id TEXT PRIMARY KEY, at TEXT, actor_type TEXT, actor_id TEXT, actor_email TEXT,
   action TEXT, subject_type TEXT, subject_id TEXT, ip TEXT, meta_json TEXT
 );
+-- I32 — the record that makes a retry safe.
+--
+-- A dispatch allocates a challan number from a gapless sequence, so a client
+-- that sends the same dispatch twice because the first reply never arrived
+-- would burn a second number and move stock twice. The key is minted by the
+-- CLIENT before it ever reaches the network, which is what lets a queued
+-- request survive a dead connection and still be recognised on arrival.
+--
+-- The state column is reserved before the handler runs, so two copies of one
+-- request in flight together cannot both execute — the second sees 'running'
+-- and is told to wait rather than being allowed through.
+CREATE TABLE IF NOT EXISTS idempotency (
+  key TEXT PRIMARY KEY,
+  scope TEXT,
+  actor_id TEXT,
+  request_hash TEXT,
+  state TEXT,
+  status_code INTEGER,
+  response_json TEXT,
+  created_at TEXT,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_idem_created ON idempotency(created_at);
 CREATE INDEX IF NOT EXISTS idx_serial_status ON serial_unit(status);
 CREATE INDEX IF NOT EXISTS idx_invoice_customer ON invoice(customer_id);
 CREATE INDEX IF NOT EXISTS idx_line_invoice ON invoice_line(invoice_id);
