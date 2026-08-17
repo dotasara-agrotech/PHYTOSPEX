@@ -313,6 +313,20 @@
             "meta_json": "internal"
           }
         },
+        "idempotency": {
+          "note": "I32 — retry records for the routes that move stock. Holds the client-minted key, a hash of the request and the response that was sent, so a retry gets the first answer instead of dispatching twice. response_json is a copy of a reply this service already sent to that same session, so it is classified as whatever that route returns — internal here, because dispatch and delivery responses carry serial numbers and a challan number, never a price or a customer's details.",
+          "fields": {
+            "key": "internal",
+            "scope": "internal",
+            "actor_id": "internal",
+            "request_hash": "internal",
+            "state": "internal",
+            "status_code": "internal",
+            "response_json": "internal",
+            "created_at": "internal",
+            "completed_at": "internal"
+          }
+        },
         "staff_session": {
           "note": "B08. The PRIMARY KEY is a SHA-256 of the bearer token, never the token itself — reading this table yields no usable sessions. mfa_ok is the authorisation state of the session (0 = password-only, must not reach any route); mfa_at drives step-up re-auth (B06); created_at and last_seen_at drive the absolute and idle timeouts. ip and user_agent exist ONLY so a person recognises their own devices in the session list — ip comes from X-Forwarded-For, which is client-controlled, and is never an authorisation input.",
           "fields": {
