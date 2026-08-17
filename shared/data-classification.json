@@ -442,7 +442,7 @@
           }
         },
         "documents": {
-          "note": "J17 issuance register. Records THAT a letter was issued and the SHA-256 of the bytes issued — never the letter itself and never a compensation figure. routes/letters.js strips every field in MONEY_FIELDS before writing here and names what it withheld in redactedParams, so a salary reaches the printed page and nothing else.",
+          "note": "J17 issuance register. Records THAT a letter was issued and the SHA-256 of the bytes issued — never the letter itself and never a compensation figure. routes/letters.js strips every field in MONEY_FIELDS before writing here and names what it withheld in redactedParams, so a salary reaches the printed page and nothing else. copyVersion (J23) names the letter wording in force at issue, and batchId (J22) groups the entries written by one batch run; neither carries anything about the person.",
           "fields": {
             "id": "internal",
             "docNo": "internal",
@@ -459,6 +459,8 @@
             "issuedByEmail": "sensitive",
             "sha256": "internal",
             "bytes": "internal",
+            "copyVersion": "internal",
+            "batchId": "internal",
             "params": "sensitive",
             "redactedParams": "internal",
             "revokedAt": "internal",

@@ -389,4 +389,6 @@ function register(app, audit, requireAuth) {
   });
 }
 
-module.exports = { register, MONEY_FIELDS, DATE_FIELDS, BOOL_FIELDS, FIELD_LABELS, withoutMoney };
+// docNumberFor is shared with the batch route (J22) so both allocate from the
+// same gapless sequence — two allocators would eventually collide on a number.
+module.exports = { register, MONEY_FIELDS, DATE_FIELDS, BOOL_FIELDS, FIELD_LABELS, withoutMoney, docNumberFor };

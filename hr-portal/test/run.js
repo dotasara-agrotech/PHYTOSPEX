@@ -1372,6 +1372,162 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
   }
 
+  // ── J22 — batch document issue ──────────────────────────────────────────
+  //
+  // The claim this feature makes is that a batch of forty letters produces
+  // forty register entries that each verify against a real file. So the
+  // assertions read the archive back and hash what comes out, rather than
+  // trusting that what was written down matches what was sent.
+  section("Batch document issue (J22)");
+  {
+    const zlib = require("node:zlib");
+    const crypto = require("node:crypto");
+
+    /** Minimal reader for the stored-only archives shared/zip.js writes. */
+    function unzip(buf) {
+      const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+      assert.ok(eocd > 0, "no end-of-central-directory record");
+      const count = buf.readUInt16LE(eocd + 10);
+      let at = buf.readUInt32LE(eocd + 16);
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        assert.strictEqual(buf.readUInt32LE(at), 0x02014b50, "bad central directory signature");
+        const crc = buf.readUInt32LE(at + 16);
+        const size = buf.readUInt32LE(at + 24);
+        const nameLen = buf.readUInt16LE(at + 28);
+        const extraLen = buf.readUInt16LE(at + 30);
+        const commentLen = buf.readUInt16LE(at + 32);
+        const local = buf.readUInt32LE(at + 42);
+        const name = buf.toString("utf8", at + 46, at + 46 + nameLen);
+        // Data starts after the local header, its name and its extra field.
+        const lnLen = buf.readUInt16LE(local + 26);
+        const leLen = buf.readUInt16LE(local + 28);
+        const start = local + 30 + lnLen + leLen;
+        out.push({ name, data: buf.subarray(start, start + size), crc });
+        at += 46 + nameLen + extraLen + commentLen;
+      }
+      return out;
+    }
+
+    const bAdminEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Batch Admin", empCode: "E900", department: "Ops" },
+    });
+    makeAccount("batch-admin@test.local", "hr_admin", bAdminEmp.body.employee.id);
+    makeAccount("batch-mgr@test.local", "hr_manager", bAdminEmp.body.employee.id);
+    const bAdmin = await signIn("batch-admin@test.local", "some-long-password-99");
+    const bMgr = await signIn("batch-mgr@test.local", "some-long-password-99");
+
+    const cohort = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await call("POST", "/api/v1/employees", {
+        token: admin.token, body: { name: `Cohort Member ${i}`, empCode: `E91${i}`, department: "Ops" },
+      });
+      cohort.push(r.body.employee.id);
+    }
+
+    const POLICY = { policyName: "Information Security Policy", policyVersion: "2.1", effectiveDate: "2026-09-01" };
+    const postBatch = (body, token) => fetch(`${base}/api/v1/letters/batch`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token || bAdmin.token}` },
+      body: JSON.stringify(body),
+    });
+
+    let archive = null;
+    await check("a batch issues one register entry per person, and the archive matches them", async () => {
+      const before = db.allDocuments().length;
+      const res = await postBatch({ kind: "policy_acknowledgement", employeeIds: cohort, params: POLICY });
+      // Read the body ONCE. Putting `await res.text()` in the assertion message
+      // consumes it even when the assertion passes, and the archive below then
+      // has nothing to read.
+      archive = Buffer.from(await res.arrayBuffer());
+      assert.strictEqual(res.status, 200, archive.toString("utf8").slice(0, 300));
+      assert.strictEqual(res.headers.get("content-type"), "application/zip");
+      assert.strictEqual(res.headers.get("x-batch-count"), "4");
+
+      const added = db.allDocuments().length - before;
+      assert.strictEqual(added, 4, "one register entry per person, no more and no fewer");
+
+      const files = unzip(archive);
+      assert.strictEqual(files.length, 4, "one file per person");
+
+      // THE claim: every register entry verifies against a file in the archive.
+      const batchId = res.headers.get("x-batch-id");
+      const rows = db.allDocuments().filter((d) => d.batchId === batchId);
+      assert.strictEqual(rows.length, 4, "every row carries the batch id");
+      for (const row of rows) {
+        const file = files.find((f) => f.name.includes(row.docNo.replace(/\//g, "-")));
+        assert.ok(file, `no file in the archive for ${row.docNo}`);
+        const sha = crypto.createHash("sha256").update(file.data).digest("hex");
+        assert.strictEqual(sha, row.sha256,
+          `${row.docNo}: the register hash does not match the file that was actually sent`);
+        assert.strictEqual(zlib.crc32(file.data) >>> 0, file.crc, "the archive's own CRC must agree too");
+      }
+    });
+
+    await check("the numbers run consecutively, with no gap and no repeat", async () => {
+      const rows = db.allDocuments().filter((d) => d.kind === "policy_acknowledgement")
+        .map((d) => Number(d.docNo.split("/").pop())).sort((a, b) => a - b);
+      assert.strictEqual(new Set(rows).size, rows.length, "a number was issued twice");
+      for (let i = 1; i < rows.length; i++)
+        assert.strictEqual(rows[i], rows[i - 1] + 1, `gap in the register between ${rows[i - 1]} and ${rows[i]}`);
+    });
+
+    await check("a letter whose terms are personal cannot be sent to a list", async () => {
+      for (const kind of ["offer_letter", "appointment_letter", "warning_letter"]) {
+        const res = await postBatch({ kind, employeeIds: cohort, params: { designation: "X", joiningDate: "2026-09-01" } });
+        assert.strictEqual(res.status, 400, `${kind} must not be batchable`);
+        const j = await res.json();
+        assert.strictEqual(j.error, "not_batchable");
+      }
+    });
+
+    await check("one bad name in the list means nobody is issued anything", async () => {
+      const before = db.allDocuments().length;
+      const seqBefore = db.allDocuments().filter((d) => d.kind === "policy_acknowledgement").length;
+      const res = await postBatch({
+        kind: "policy_acknowledgement",
+        employeeIds: [...cohort, "no-such-employee"],
+        params: POLICY,
+      });
+      assert.strictEqual(res.status, 400);
+      const j = await res.json();
+      assert.match(j.message, /Nothing was issued/);
+      assert.strictEqual(db.allDocuments().length, before, "a refused batch must write no register entry");
+      assert.strictEqual(db.allDocuments().filter((d) => d.kind === "policy_acknowledgement").length, seqBefore,
+        "and it must not burn a document number either");
+    });
+
+    await check("the batch is capped, and needs its parameters", async () => {
+      const tooMany = await postBatch({
+        kind: "policy_acknowledgement", employeeIds: Array.from({ length: 250 }, (_, i) => `id-${i}`), params: POLICY,
+      });
+      assert.strictEqual(tooMany.status, 400);
+      assert.strictEqual((await tooMany.json()).error, "too_many");
+      const noParams = await postBatch({ kind: "policy_acknowledgement", employeeIds: cohort, params: {} });
+      assert.strictEqual(noParams.status, 400);
+      assert.deepStrictEqual((await noParams.json()).missing, ["policyName", "effectiveDate"]);
+      const nobody = await postBatch({ kind: "policy_acknowledgement", employeeIds: [], params: POLICY });
+      assert.strictEqual(nobody.status, 400);
+    });
+
+    await check("only somebody who may issue a letter may issue two hundred", async () => {
+      const res = await postBatch({ kind: "policy_acknowledgement", employeeIds: cohort, params: POLICY }, bMgr.token);
+      assert.strictEqual(res.status, 403, "an hr_manager may read the register but not issue");
+    });
+
+    await check("batch entries record the letter wording they were rendered from", async () => {
+      const res = await postBatch({ kind: "induction", employeeIds: cohort.slice(0, 2), params: { inductionDate: "2026-09-05" } });
+      const body = Buffer.from(await res.arrayBuffer());
+      assert.strictEqual(res.status, 200, body.toString("utf8").slice(0, 300));
+      const active = db.activeLetterCopy();
+      const expected = active ? active.version : 0;
+      assert.strictEqual(res.headers.get("x-copy-version"), String(expected));
+      const rows = db.allDocuments().filter((d) => d.batchId === res.headers.get("x-batch-id"));
+      assert.strictEqual(rows.length, 2);
+      for (const r of rows) assert.strictEqual(r.copyVersion, expected);
+    });
+  }
+
   server.close();
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(52)}`);

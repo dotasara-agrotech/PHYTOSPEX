@@ -29,6 +29,7 @@ const lifecycleRoutes = require("./routes/lifecycle");
 const accountRoutes = require("./routes/accounts");
 const letterRoutes = require("./routes/letters");
 const letterCopyRoutes = require("./routes/letterCopy");
+const letterBatchRoutes = require("./routes/lettersBatch");
 const { seedSuperadmin } = require("../shared/identity/bootstrap");
 
 const app = express();
@@ -104,6 +105,10 @@ app.get("/api/v1/capabilities", (req, res) => {
         "confirmation, experience, relieving, employment verification, NOC, warning. Issued as " +
         "numbered PDFs, recorded in a register that keeps a SHA-256 rather than the letter, " +
         "because an offer letter states a salary and salary is not storable until J08.",
+      J22: "One letter to many people, one register entry each. Only kinds whose wording is the same " +
+        "for everybody may be batched. The whole batch is rendered as a dry run before a single document " +
+        "number is allocated, so a letter that cannot be produced leaves no gap in the register, and the " +
+        "archive carries the exact bytes each entry hashes rather than one merged PDF matching nobody.",
       J23: "Letter wording editable from the portal, versioned and audited. Covering prose is a slot; " +
         "any clause that creates or disclaims an obligation stayed in code and has no slot to edit. " +
         "Every issued document records the copy version it was rendered from, so a letter produced " +
@@ -142,6 +147,10 @@ assetRoutes.register(app, audit, requireAuth);
 lifecycleRoutes.register(app, audit, requireAuth);
 // J17 — letters & certificates. Note the path: /api/v1/letters, kept clear of
 // the blocked /api/v1/documents* vault above.
+// J22 — registered BEFORE letterRoutes on purpose. That file owns
+// POST /api/v1/letters/:kind, which happily matches /api/v1/letters/batch and
+// answers "No such document: batch". Specific path first.
+letterBatchRoutes.register(app, audit, requireAuth);
 letterRoutes.register(app, audit, requireAuth);
 // J23 — the letter copy editor.
 letterCopyRoutes.register(app, audit, requireAuth);

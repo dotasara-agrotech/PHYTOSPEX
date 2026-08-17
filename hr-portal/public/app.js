@@ -178,6 +178,8 @@ const TABS = [
   { id: "assets", label: "Assets", show: () => can("asset:read.self"), render: renderAssets },
   { id: "lifecycle", label: "Joiners & leavers", show: () => can("lifecycle:read"), render: renderLifecycle },
   { id: "letters", label: "Documents", show: () => can("letter:read"), render: renderLetters },
+  // J22 — one letter to many people.
+  { id: "batch", label: "Batch letters", show: () => can("letter:issue"), render: renderBatch },
   // J23 — the wording of the letters this company issues.
   { id: "lettercopy", label: "Letter wording", show: () => can("letter:read"), render: renderLetterCopy },
   { id: "audit", label: "Audit", show: () => can("audit:read"), render: renderAudit },
@@ -578,6 +580,18 @@ async function renderEmployee(id) {
 // ──────────────────────────────── leave ───────────────────────────────
 // J20 — month grid, holiday list, work-week editor. Fetched on demand: app.js
 // had 1,944 bytes of raw-JS budget left and this is nowhere near that small.
+// J22 — the batch issue screen, fetched on demand.
+let batchLoading = null;
+async function renderBatch() {
+  batchLoading = batchLoading || new Promise((ok, no) => {
+    const s = el("script", { src: "/batch.js" });
+    s.onload = ok; s.onerror = () => no(new Error("The batch screen could not be loaded."));
+    document.head.append(s);
+  });
+  await batchLoading;
+  await window.HRBatch.render($("panel"));
+}
+
 // J23 — eleven templates' worth of editable prose, plus history and preview.
 // Opened when somebody rewords a letter, which is rarer than never.
 let letterCopyLoading = null;
