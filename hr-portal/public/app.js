@@ -853,15 +853,53 @@ async function renderLifecycle() {
     const card = el("div", { className: "card" });
     card.append(el("div", { className: "spread" }, [
       el("h2", { textContent: `${wf.kind} — ${wf.employeeName || wf.employeeId}` }),
-      el("span", { className: `tag ${wf.status === "complete" ? "good" : "warn"}`, textContent: `${wf.status} · ${wf.openItems} open` }),
+      el("span", { className: `tag ${wf.overdue ? "bad" : wf.status === "complete" ? "good" : "warn"}`,
+        textContent: wf.overdue ? `${wf.overdue} overdue` : `${wf.status} · ${wf.openItems} open` }),
     ]));
+    // J24 — progress as a number AND a bar. The bar is decoration; the sentence
+    // under it is what a screen reader and a hurried manager both get.
+    const bar = el("div", { className: "progress" });
+    bar.append(el("i", { style: `width:${wf.pct}%` }));
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", `${wf.done} of ${wf.total} done`);
+    card.append(bar);
+    card.append(el("p", { className: "muted small", textContent:
+      `${wf.done} of ${wf.total} done`
+      + (wf.overdue ? ` · ${wf.overdue} overdue` : "")
+      + (wf.nextDue ? ` · next: ${wf.nextDue.label} by ${wf.nextDue.dueBy}` : "")
+      + (wf.blockingAccess ? ` · ${wf.blockingAccess} access item(s) still open` : "") }));
     const list = el("div");
     wf.items.forEach((item) => {
       const row = el("div", { className: "row", style: "padding:.35rem 0;border-bottom:1px solid var(--hairline)" });
       row.append(el("span", { textContent: item.done ? "✓" : "○", className: item.done ? "" : "muted", style: "width:1.2rem" }));
       row.append(el("span", { textContent: item.label, className: item.done ? "muted small" : "small" }));
       if (item.access) row.append(el("span", { className: "tag bad", textContent: "access" }));
+      // Who owns it and when it is due, shown whether or not it is editable —
+      // an unassigned item with a date is a different problem from an assigned
+      // one that is late, and the row should say which.
+      if (item.ownerName) row.append(el("span", { className: "tag", textContent: item.ownerName }));
+      if (item.dueBy)
+        row.append(el("span", { className: `small ${item.overdue ? "danger" : "muted"}`,
+          textContent: item.overdue ? `overdue — was due ${item.dueBy}` : `due ${item.dueBy}` }));
       if (!item.done && wf.status === "open" && can("lifecycle:manage")) {
+        // J24 — assignment, which J02 could not do at all: `owner` could only be
+        // written at the moment an item was ticked, which is a record of who
+        // finished it rather than who is meant to.
+        const who = el("select");
+        who.append(el("option", { value: "", textContent: "unassigned" }));
+        employees.filter((e) => e.status !== "exited")
+          .forEach((e) => who.append(el("option", { value: e.id, textContent: e.name, selected: e.id === item.ownerId })));
+        const when = el("input", { type: "date", value: item.dueBy || "" });
+        const save = async (body) => {
+          try { await api("PATCH", `/api/v1/lifecycle/${wf.id}/items/${item.key}`, body); renderLifecycle(); }
+          catch (e) { UI.toast(e.message, "bad"); }
+        };
+        who.onchange = () => save({ ownerId: who.value || null });
+        when.onchange = () => save({ dueBy: when.value || null });
+        who.setAttribute("aria-label", `Owner for ${item.label}`);
+        when.setAttribute("aria-label", `Due date for ${item.label}`);
+        row.append(who, when);
+
         const b = el("button", { className: "btn small ghost", textContent: "Done", type: "button" });
         b.onclick = async () => {
           try { await api("POST", `/api/v1/lifecycle/${wf.id}/items/${item.key}`); renderLifecycle(); }

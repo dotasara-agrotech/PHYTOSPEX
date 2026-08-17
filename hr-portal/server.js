@@ -100,6 +100,10 @@ app.get("/api/v1/capabilities", (req, res) => {
         "weekends and public holidays no longer come out of an entitlement, half-days are " +
         "supported, and restricted holidays are shown but still charged. Team availability is " +
         "built from the same visibility rule as the leave list.",
+      J24: "Onboarding and offboarding checklists with owners, due dates, progress and a nudge " +
+        "list. Items open with dates counted from the joining date or the last working day — a " +
+        "signed offer is due BEFORE somebody arrives — and an owner is an employee on file rather " +
+        "than a typed name, so the work can be listed against the person who holds it.",
       J11: "Asset assignment (incl. demo device serials)",
       J17: "Letters & certificates — offer, appointment, internship offer & completion, PPO, " +
         "confirmation, experience, relieving, employment verification, NOC, warning. Issued as " +

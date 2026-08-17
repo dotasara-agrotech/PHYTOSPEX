@@ -1528,6 +1528,135 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
   }
 
+  // ── J24 — onboarding checklist ──────────────────────────────────────────
+  //
+  // The defect: `owner` existed on every checklist item and could only be
+  // written at the moment the item was TICKED, so there was no way to assign
+  // anything to anybody in advance — while the file's own header described the
+  // items as "owner-assigned". These pin assignment, dates, and the rule that
+  // an owner is a person rather than a typed string.
+  section("Onboarding checklist (J24)");
+  {
+    const DAY = 86_400_000;
+    const iso = (d) => new Date(d).toISOString().slice(0, 10);
+    const todayIso = iso(Date.now());
+
+    const joiner = await call("POST", "/api/v1/employees", {
+      token: admin.token,
+      body: { name: "Nikhil Joiner", empCode: "EJ01", department: "Ops", joinedOn: iso(Date.now() + 3 * DAY) },
+    });
+    const ownerEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Owner Person", empCode: "EJ02", department: "Ops" },
+    });
+    const leaver = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Gone Already", empCode: "EJ03", department: "Ops" },
+    });
+    const joinerId = joiner.body.employee.id;
+    const ownerId = ownerEmp.body.employee.id;
+
+    let wfId = null;
+    await check("a new checklist opens with dates, counted from the joining date", async () => {
+      const r = await call("POST", "/api/v1/lifecycle/onboard", { token: admin.token, body: { employeeId: joinerId } });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+      wfId = r.body.workflow.id;
+      const items = r.body.workflow.items;
+      // A blank checklist is one nobody puts dates on, so they are seeded.
+      assert.ok(items.every((i) => i.dueBy), "every item should open with a due date");
+      const offer = items.find((i) => i.key === "offer_signed");
+      const joinDate = joiner.body.employee.joinedOn;
+      // A signed offer is due BEFORE they arrive; that is the point of the sign.
+      assert.ok(offer.dueBy < joinDate, "the signed offer is due before the joining date");
+      assert.strictEqual(items.find((i) => i.key === "workspace_account").dueBy, joinDate);
+      assert.strictEqual(r.body.workflow.total, 7);
+      assert.strictEqual(r.body.workflow.done, 0);
+      assert.strictEqual(r.body.workflow.pct, 0);
+    });
+
+    await check("an item can be given an owner and a date before anybody does it", async () => {
+      // This is what J02 could not do at all.
+      const r = await call("PATCH", `/api/v1/lifecycle/${wfId}/items/workspace_account`, {
+        token: admin.token, body: { ownerId, dueBy: todayIso },
+      });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      const item = r.body.workflow.items.find((i) => i.key === "workspace_account");
+      assert.strictEqual(item.ownerId, ownerId);
+      assert.strictEqual(item.ownerName, "Owner Person", "the name is resolved, not stored");
+      assert.strictEqual(item.dueBy, todayIso);
+      assert.strictEqual(item.done, false, "assigning is not completing");
+    });
+
+    await check("an owner is a person on file, not a typed name", async () => {
+      const bogus = await call("PATCH", `/api/v1/lifecycle/${wfId}/items/hr_account`, {
+        token: admin.token, body: { ownerId: "not-an-employee" },
+      });
+      assert.strictEqual(bogus.status, 400);
+      // Somebody who has left cannot be handed work.
+      await call("POST", "/api/v1/lifecycle/offboard", { token: admin.token, body: { employeeId: leaver.body.employee.id } });
+      const gone = await call("PATCH", `/api/v1/lifecycle/${wfId}/items/hr_account`, {
+        token: admin.token, body: { ownerId: leaver.body.employee.id },
+      });
+      assert.strictEqual(gone.status, 400);
+      assert.match(gone.body.message, /has left/);
+      const empty = await call("PATCH", `/api/v1/lifecycle/${wfId}/items/hr_account`, { token: admin.token, body: {} });
+      assert.strictEqual(empty.status, 400, "a patch that changes nothing is a mistake, not a no-op");
+    });
+
+    await check("progress and lateness are computed, and an overdue item says so", async () => {
+      // Backdate one item so it is unambiguously late.
+      const past = iso(Date.now() - 2 * DAY);
+      await call("PATCH", `/api/v1/lifecycle/${wfId}/items/id_verified`, { token: admin.token, body: { dueBy: past } });
+      const r = await call("GET", `/api/v1/lifecycle/${wfId}`, { token: admin.token });
+      assert.strictEqual(r.status, 200);
+      const wf = r.body.workflow;
+      assert.ok(wf.overdue >= 1, "the backdated item must count as overdue");
+      assert.strictEqual(wf.items.find((i) => i.key === "id_verified").overdue, true);
+      assert.strictEqual(wf.nextDue.key, "offer_signed", "the oldest open item is what lands next");
+
+      await call("POST", `/api/v1/lifecycle/${wfId}/items/offer_signed`, { token: admin.token });
+      const after = await call("GET", `/api/v1/lifecycle/${wfId}`, { token: admin.token });
+      assert.strictEqual(after.body.workflow.done, 1);
+      assert.strictEqual(after.body.workflow.pct, 14, "1 of 7 rounds to 14%");
+      assert.strictEqual(after.body.workflow.items.find((i) => i.key === "offer_signed").overdue, false,
+        "a completed item is not overdue, however late it was");
+    });
+
+    await check("ticking records who did it and leaves the assignment alone", async () => {
+      const before = await call("GET", `/api/v1/lifecycle/${wfId}`, { token: admin.token });
+      assert.strictEqual(before.body.workflow.items.find((i) => i.key === "workspace_account").ownerId, ownerId);
+      // The old route took `owner` from the body here, which conflated who was
+      // supposed to do the work with who finished it.
+      const r = await call("POST", `/api/v1/lifecycle/${wfId}/items/workspace_account`, {
+        token: admin.token, body: { owner: "Somebody Else" },
+      });
+      assert.strictEqual(r.status, 200);
+      const item = r.body.workflow.items.find((i) => i.key === "workspace_account");
+      assert.strictEqual(item.ownerId, ownerId, "the assignment must survive the tick");
+      assert.ok(item.doneBy, "and doneBy records who actually did it");
+    });
+
+    await check("the nudge list is late things first, and /nudges is not read as an id", async () => {
+      const r = await call("GET", "/api/v1/lifecycle/nudges?within=30", { token: admin.token });
+      // A route registered after /:id would answer 404 here — exactly how
+      // /api/v1/letters/batch was swallowed in J22.
+      assert.strictEqual(r.status, 200, "GET /nudges must not match the :id route");
+      assert.ok(r.body.nudges.length > 0);
+      assert.ok(r.body.overdue >= 1);
+      const dates = r.body.nudges.map((n) => n.dueBy);
+      assert.deepStrictEqual(dates, [...dates].sort(), "the longest-waiting item comes first");
+      assert.ok(r.body.nudges.every((n) => !n.done), "nothing already done belongs in a nudge list");
+    });
+
+    await check("`mine` narrows the nudge list to what the caller is on the hook for", async () => {
+      const mine = await call("GET", "/api/v1/lifecycle/nudges?within=30&mine=true", { token: admin.token });
+      assert.strictEqual(mine.status, 200);
+      // The admin in this suite is not the owner of anything, so their own
+      // list is empty while the unfiltered one is not.
+      assert.strictEqual(mine.body.nudges.length, 0);
+      const all = await call("GET", "/api/v1/lifecycle/nudges?within=30", { token: admin.token });
+      assert.ok(all.body.nudges.length > 0);
+    });
+  }
+
   server.close();
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(52)}`);
