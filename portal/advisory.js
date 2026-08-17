@@ -267,6 +267,91 @@ function registerAdvisoryRoutes(app, { anyAuth, requireStaff }) {
       disclaimer: K.DISCLAIMER,
     });
   });
+
+  // G14 — re-check one scan's issued advice against the corpus as it stands.
+  // Staff only: this is a review tool, and its whole output is a judgement
+  // about advice already given to a named grower.
+  app.get("/api/v1/advisory/review/:scanId", requireStaff, (req, res) => {
+    // Required lazily so this module keeps loading in the tests that exercise
+    // the grounding functions without a store behind them.
+    const db = require("./db");
+    const scan = db.getScan(req.params.scanId);
+    if (!scan) return res.status(404).json({ error: "not_found", message: "No such scan." });
+    res.json(reviewAdvice(scan));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// G14 — advisory diff & provenance
+//
+// WHAT CHANGES, AND WHY THAT IS THE INTERESTING QUESTION. Advice is generated on
+// the phone at scan time and stored on the scan exactly as the farmer received
+// it. The corpus behind it does not stand still: an envelope tightens, a crop's
+// nutrient target is revised, a product is added. So advice that was defensible
+// in March can sit outside the envelope by August, and nothing in this portal
+// could say so.
+//
+// THE DIFF IS NOT "OLD ADVICE VS NEW ADVICE". Nothing regenerates advice
+// server-side, and inventing a second opinion to compare against would fabricate
+// the very thing this feature exists to check. It is the advice AS ISSUED,
+// re-validated against TODAY'S sources, with the citation that drives each
+// verdict named: "we told them 60 kg/acre; under the corpus as it now stands
+// that is above the safe maximum, and here is the source that says so."
+//
+// WHAT IT CANNOT TELL YOU, stated rather than glossed: which corpus version was
+// in force when the advice was given. Scans do not record one — they predate the
+// idea — so a difference found here means "does not match today", NOT "changed
+// since issue". Where a scan does carry a version it is reported and compared.
+// Claiming more than that would be the exact failure this phase exists to catch.
+
+/** The verdicts that mean somebody should look at this again. */
+const NEEDS_ATTENTION = new Set(["above_max", "below_min", "invalid", "unknown"]);
+
+/**
+ * Re-check the advice a scan carries against the corpus as it stands now.
+ * Reads `crop`, `recommendations`, `parameters`, and `advisoryCorpusVersion`
+ * if the record happens to carry one.
+ */
+function reviewAdvice(scan = {}) {
+  const issued = Array.isArray(scan.recommendations) ? scan.recommendations : [];
+  const validation = validateRecommendations({ crop: scan.crop, items: issued });
+  const grounding = ground({ crop: scan.crop, parameters: scan.parameters || [] });
+
+  // The envelope's own citations, so a flag can name its source rather than
+  // assert a number.
+  const sourceFor = (product) => {
+    const rule = K.INTERPRETATIONS.find(
+      (r) => r.action && normalizeProduct(r.action.product) === product && r.action.ratePerAcre,
+    );
+    return rule ? citationsFor(rule.citationIds) : [];
+  };
+
+  const items = validation.items.map((it, i) => ({
+    ...it,
+    position: i + 1,
+    // The advice as the farmer received it, kept verbatim beside the verdict. A
+    // review screen showing only the corrected figure hides what was said.
+    asIssued: issued[i] != null ? issued[i] : null,
+    needsAttention: NEEDS_ATTENTION.has(it.status),
+    citations: it.kind === "amendment" ? sourceFor(it.product) : [],
+  }));
+
+  const issuedVersion = scan.advisoryCorpusVersion || null;
+  return {
+    apiVersion: 1,
+    scanId: scan.id || null,
+    crop: scan.crop || null,
+    corpusVersion: K.CORPUS_VERSION,
+    // Null is the honest answer for every scan captured before this existed.
+    issuedCorpusVersion: issuedVersion,
+    corpusMoved: issuedVersion ? issuedVersion !== K.CORPUS_VERSION : null,
+    items,
+    nutrientTotals: validation.nutrientTotals,
+    flags: validation.flags,
+    attention: items.filter((i) => i.needsAttention).length,
+    citations: grounding.citations,
+    disclaimer: K.DISCLAIMER,
+  };
 }
 
 module.exports = {
@@ -275,6 +360,7 @@ module.exports = {
   buildPromptContext,
   normalizeProduct,
   validateRecommendations,
+  reviewAdvice,
   registerAdvisoryRoutes,
-  _config: { SAFE_MAX_FACTOR, OK_LO, OK_HI },
+  _config: { SAFE_MAX_FACTOR, OK_LO, OK_HI, NEEDS_ATTENTION },
 };
