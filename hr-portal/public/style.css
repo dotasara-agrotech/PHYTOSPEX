@@ -200,3 +200,19 @@ details > summary { cursor: pointer; color: var(--link); padding: 0.35rem 0; fon
   .org-node { break-inside: avoid; background: none; }
   .org-li { break-inside: avoid; }
 }
+
+/* --- onboarding checklist (J24) ------------------------------------------
+   A progress bar, and the one colour that says "this is late".
+
+   The bar carries no text and is role="img" with the count in its label,
+   because the same numbers are printed as a sentence directly underneath —
+   the bar is for the glance, the sentence is the actual information. No
+   token is redeclared here; both rules resolve to the shared palette, so
+   dark mode and the print stylesheet need no help. */
+.progress {
+  display: block; height: .4rem; margin: .5rem 0 .35rem;
+  background: var(--cream-muted); border-radius: var(--radius-sm); overflow: hidden;
+}
+.progress > i { display: block; height: 100%; background: var(--sage-dark); }
+/* --bad is the ink-weight variant, which is the one that clears AA on text. */
+.danger { color: var(--bad); }
