@@ -803,9 +803,22 @@ async function renderScans() {
 
 async function showScanDetail(id) {
   const s = await api("/api/v1/scans/" + id);
+  // G14 — how the advice this scan carries stands against the corpus TODAY.
+  // Soft-failed: a review panel that cannot load must not take the scan with it.
+  const adv = await api("/api/v1/advisory/review/" + id).catch(() => null);
   const params = (s.parameters || []).map((p) => `<div class="row"><span class="lbl">${disp(p.key)}</span>
     <span>${num(p.value)} ${esc(p.unit)} <span class="pill" style="background:${levelColor(p.level)}22;color:${levelColor(p.level)}">${esc(p.level)}</span></span></div>`).join("");
   const recs = (s.recommendations || []).map((r) => `<div class="rec"><div class="t">${esc(r.title)}</div>${r.dose ? `<div class="d">${esc(r.dose)}</div>` : ""}<div class="r">${esc(r.reason)}</div></div>`).join("");
+  // Only the items that need a second look are listed, each naming the source
+  // its verdict rests on. A verdict without provenance is just an assertion.
+  const flagged = adv ? adv.items.filter((i) => i.needsAttention) : [];
+  const advice = !adv ? "" : `<div class="sectionhead">Advice against today's sources</div>
+    <div class="row"><span class="lbl">Corpus</span><span>${esc(adv.corpusVersion)}${
+      adv.corpusMoved === null ? ' <span class="muted">· version at issue not recorded</span>' : adv.corpusMoved ? ' <span class="muted">· moved since issue</span>' : ""}</span></div>
+    ${flagged.length ? flagged.map((i) => `<div class="rec"><div class="t">${esc(i.input || i.product)} — ${esc(i.status.replace(/_/g, " "))}</div>${
+      i.note ? `<div class="r">${esc(i.note)}</div>` : ""}${
+      i.citations.length ? `<div class="r muted">Source: ${i.citations.map((c) => esc(c.id)).join(", ")}</div>` : ""}</div>`).join("")
+      : '<p class="muted">Every dose still sits inside the envelopes as they stand today.</p>'}`;
   const spectrum = s.spectrum && s.spectrum.channels ? `<div class="sectionhead">Spectrum</div><div class="spectrum">${
     s.spectrum.channels.map((c) => `<div><div class="bar" style="height:${Math.round((c.reflectance || 0) * 80)}px;background:${wavelengthColor(c.nm)}"></div><div class="lbl">${c.nm}</div></div>`).join("")}</div>` : "";
   const leaf = (s.leafFindings || []).length ? `<div class="sectionhead">Leaf check (AI)</div>${s.leafFindings.map((f) => `<div class="r" style="padding:4px 0">${esc(f)}</div>`).join("")}` : "";
@@ -820,6 +833,7 @@ async function showScanDetail(id) {
         ${loc}
         <div class="sectionhead">Soil readings</div>${params || '<p class="muted">—</p>'}${spectrum}</div>
       <div class="card"><h2>Score ${dot(s.score)}</h2>
+        ${advice}
         <div class="sectionhead">Review</div>
         <div class="row"><span class="lbl">State</span><span>${reviewPill(s.review)}</span></div>
         ${s.review && s.review.by ? `<div class="row"><span class="lbl">By</span><span>${esc(s.review.by)} · ${fmtDay(s.review.at)}</span></div>` : ""}
