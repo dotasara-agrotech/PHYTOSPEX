@@ -24,6 +24,13 @@ const EMPTY = {
   attendance: [],
   assets: [],
   lifecycle: [],
+  // J23 — letter copy, one entry per VERSION. Never updated in place and never
+  // deleted, because an issued letter names the version it was rendered from
+  // and that version has to stay readable to explain the document years later.
+  // Reverting writes a NEW version carrying the old text rather than removing
+  // anything. Version 0 is the built-in wording in lib/letterCopy.js and has no
+  // record here, which is why an untouched deployment stores nothing at all.
+  letterCopy: [],
   // J20 — the holiday calendar the leave engine did without. Public holidays
   // close the office and belong to nobody's entitlement; restricted ones are a
   // menu each employee chooses from and cost that employee a day. Both live
@@ -270,6 +277,23 @@ module.exports = {
   },
   leaveForEmployee(employeeId) {
     return read().leaveRequests.filter((r) => r.employeeId === employeeId);
+  },
+
+  // ---------- letter copy (J23) ----------
+  allLetterCopy: () => read().letterCopy,
+  /** The version in force. Null means nobody has customised anything yet. */
+  activeLetterCopy() {
+    const all = read().letterCopy;
+    return all.length ? all[all.length - 1] : null;
+  },
+  findLetterCopy(version) {
+    return read().letterCopy.find((v) => v.version === Number(version)) || null;
+  },
+  addLetterCopyVersion(v) {
+    const d = read();
+    d.letterCopy.push(v);
+    write(d);
+    return v;
   },
 
   // ---------- holidays (J20) ----------

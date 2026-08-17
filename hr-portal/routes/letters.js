@@ -26,6 +26,7 @@ const crypto = require("crypto");
 const db = require("../lib/db");
 const rbac = require("../lib/rbac");
 const letters = require("../lib/letters");
+const letterCopy = require("../lib/letterCopy");
 const { KINDS, BLOCKED_KINDS, financialYear } = letters;
 
 const clean = (s) => String(s ?? "").trim();
@@ -263,10 +264,18 @@ function register(app, audit, requireAuth) {
     const issuedOn = new Date().toISOString().slice(0, 10);
     const numbering = draft ? { docNo: "DRAFT — NOT ISSUED", fy: financialYear(issuedOn), seq: null } : docNumberFor(kind.series, issuedOn);
 
+    // J23 — the wording in force at this moment. `copyVersion` is stamped on
+    // the register entry below so a letter produced years later can be
+    // explained by the exact text that was live when it was issued; version 0
+    // means nobody had changed anything from the built-in copy.
+    const activeCopy = db.activeLetterCopy();
+    const copyVersion = activeCopy ? activeCopy.version : 0;
+
     let pdf;
     try {
       pdf = letters.render(kindKey, {
         emp, org, draft,
+        copyOverrides: activeCopy ? activeCopy.slots : {},
         docNo: numbering.docNo,
         issuedOn,
         employeeName: emp.name,
@@ -302,6 +311,7 @@ function register(app, audit, requireAuth) {
         issuedByEmail: req.actor.email || null,
         sha256,
         bytes: pdf.length,
+        copyVersion,
         // Non-money parameters only — see withoutMoney().
         params: safeParams,
         redactedParams: redacted,
@@ -326,6 +336,7 @@ function register(app, audit, requireAuth) {
       // So a caller can record the number and hash without parsing the PDF.
       "x-document-number": draft ? "draft" : numbering.docNo,
       "x-document-sha256": sha256,
+      "x-copy-version": String(copyVersion),
     });
     res.end(pdf);
   });

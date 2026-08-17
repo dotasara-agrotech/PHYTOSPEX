@@ -413,6 +413,18 @@
             "*": "internal"
           }
         },
+        "letterCopy": {
+          "note": "J23 — the editable wording of letter templates, versioned. Company copy, not personal data: a slot holds a sentence with {{placeholders}}, never a name or a figure, because the values are substituted at render time and never stored. createdById is a staff id.",
+          "fields": {
+            "id": "internal",
+            "version": "internal",
+            "slots": "internal",
+            "note": "internal",
+            "createdAt": "internal",
+            "createdById": "internal",
+            "createdByEmail": "internal"
+          }
+        },
         "holidays": {
           "note": "J20 — company facts, not personal data. A holiday names a date and a festival, and says nothing about any employee. createdBy is a staff id.",
           "fields": {

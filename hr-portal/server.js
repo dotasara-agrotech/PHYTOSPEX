@@ -28,6 +28,7 @@ const assetRoutes = require("./routes/assets");
 const lifecycleRoutes = require("./routes/lifecycle");
 const accountRoutes = require("./routes/accounts");
 const letterRoutes = require("./routes/letters");
+const letterCopyRoutes = require("./routes/letterCopy");
 const { seedSuperadmin } = require("../shared/identity/bootstrap");
 
 const app = express();
@@ -103,6 +104,10 @@ app.get("/api/v1/capabilities", (req, res) => {
         "confirmation, experience, relieving, employment verification, NOC, warning. Issued as " +
         "numbered PDFs, recorded in a register that keeps a SHA-256 rather than the letter, " +
         "because an offer letter states a salary and salary is not storable until J08.",
+      J23: "Letter wording editable from the portal, versioned and audited. Covering prose is a slot; " +
+        "any clause that creates or disclaims an obligation stayed in code and has no slot to edit. " +
+        "Every issued document records the copy version it was rendered from, so a letter produced " +
+        "years later can be explained by the exact wording that was live when it went out.",
       "B07 (subset)": "Server-enforced RBAC permission matrix",
       "B09 (subset)": "Hash-chained append-only audit log",
       "D08 (subset)": "PII classification + boundary rejection of restricted fields",
@@ -138,6 +143,8 @@ lifecycleRoutes.register(app, audit, requireAuth);
 // J17 — letters & certificates. Note the path: /api/v1/letters, kept clear of
 // the blocked /api/v1/documents* vault above.
 letterRoutes.register(app, audit, requireAuth);
+// J23 — the letter copy editor.
+letterCopyRoutes.register(app, audit, requireAuth);
 // B07 — account administration. Superadmin/admin only; the routes re-check.
 accountRoutes.register(app, audit, requireAuth, db);
 
