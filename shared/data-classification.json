@@ -102,6 +102,7 @@
           "note": "lat/lon is precise farm location — the most re-identifying field in the system. Erasure anonymises rather than deletes, keeping the soil data for fleet baselines.",
           "fields": {
             "id": "internal",
+            "clientScanId": "internal",
             "userId": "sensitive",
             "orgId": "internal",
             "lat": "sensitive",
