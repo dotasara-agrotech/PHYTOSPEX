@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  F31 — what may leave this phone in a backup.
+
+  Backup stays ON. Two files are excluded, and one that `F31`'s roadmap row also
+  named is deliberately NOT.
+
+  EXCLUDED — `phytospex_session`, which holds the portal BEARER TOKEN.
+  A restore puts a live session on a handset the account holder never signed in
+  on: the token is bound to an account, not to a device, so nothing about the
+  new phone limits what it can do. Costs a farmer one sign-in.
+
+  EXCLUDED — `phytospex_pairing`, which caches the spectrometer's WPA2 passphrase
+  in CLEARTEXT. It is a credential to a physical instrument, and a restore hands
+  it to a phone that may be nowhere near the unit it opens. Costs one re-pair.
+
+  KEPT — `phytospex.db`, the scan history, against the row's wording.
+  The row assumed excluding it was free. It is not: the app has no way to
+  re-download a grower's scans (the portal offers only /api/v1/me/export, a DPDP
+  portability download that nothing in the app consumes), so excluding the
+  database means every farmer who changes or loses a phone loses every scan they
+  have ever taken, permanently. Standing rule 6 of this track is that data a
+  farmer cannot re-collect is sacred, and soil sampled on a particular morning in
+  a particular field is the definition of that. The stated risk was that lat/lon
+  is the most re-identifying field we hold — true of OUR systems, which is where
+  shared/data-classification.json says it. This is the farmer's own data going to
+  the farmer's own Google account, end-to-end encrypted with their device lock
+  since Android 9. Weighed against certain loss of the record, that is the wrong
+  trade.
+
+  Revisit when the app can restore history from the portal. At that point the
+  local copy is a cache, excluding it costs nothing, and the row's version wins.
+
+  `<device-transfer>` is listed separately from `<cloud-backup>` on purpose: it
+  is the path people assume is safe because "it never leaves my hands", and it
+  copies the same token just as effectively.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="datastore/phytospex_session.preferences_pb" />
+        <exclude domain="file" path="datastore/phytospex_pairing.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="datastore/phytospex_session.preferences_pb" />
+        <exclude domain="file" path="datastore/phytospex_pairing.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

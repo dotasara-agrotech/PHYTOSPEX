@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 and below (`android:fullBackupContent`). See
+  data_extraction_rules.xml for the Android 12+ twin and the full reasoning.
+
+  Excluded: the portal bearer token and the device's WPA2 passphrase.
+  NOT excluded: the scan database — see the twin for why.
+-->
+<full-backup-content>
+    <exclude domain="file" path="datastore/phytospex_session.preferences_pb" />
+    <exclude domain="file" path="datastore/phytospex_pairing.preferences_pb" />
+</full-backup-content>
