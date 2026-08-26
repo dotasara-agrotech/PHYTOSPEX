@@ -6,6 +6,10 @@ shippable slice. Status legend: ✅ done · 🚧 in progress · ⬜ planned.
 > **Productization plan:** for the commercial roadmap (Firmware · App · AI ·
 > Backend, phased Sprint 0 → A–D), see [COMMERCIAL_ROADMAP.md](COMMERCIAL_ROADMAP.md).
 
+> **What comes after Phase 7:** this document records how the app was *built*. The
+> forward plan — improvements, hardening and future enhancements, as Track F phases
+> `F18`–`F41` — lives in [APP_ROADMAP.md](APP_ROADMAP.md). Start there.
+
 ---
 
 ## Phase 0 — Planning & scaffold ✅

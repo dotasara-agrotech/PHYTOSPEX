@@ -260,11 +260,21 @@ app.delete("/api/v1/me", requireAuth, (req, res) => {
 app.post("/api/v1/scans", optionalAuth, (req, res) => {
   const p = req.body || {};
   const r = p.result || {};
+  // Idempotent ingest (F21, API_CONTRACT Part D). The app's outbox retries until
+  // the portal acknowledges, so the same scan can legitimately arrive several
+  // times — a lost response looks exactly like a lost request from the phone.
+  // Deduplicate on the id the app assigned, and replay the original 201 answer.
+  const clientScanId = String(req.get("Idempotency-Key") || p.clientScanId || "").trim() || null;
+  const already = db.findScanByClientId(clientScanId, req.userId || null);
+  if (already) {
+    return res.status(200).json({ id: already.id, status: "duplicate" });
+  }
   // Stamp the scan's org from the grower's account (else the default org).
   const grower = req.userId ? db.findUserById(req.userId) : null;
   const orgId = (grower && grower.orgId) || (db.defaultOrg() && db.defaultOrg().id) || null;
   const record = {
     id: crypto.randomUUID(),
+    clientScanId,
     userId: req.userId || null,
     orgId,
     receivedAt: new Date().toISOString(),
@@ -875,6 +885,8 @@ fleet.registerFleetRoutes(app, { requireStaff, anyAuth });
 firmware.registerFirmwareRoutes(app, { requireStaff, requireAdmin, anyAuth, logEvent: db.logEvent });
 // --- Advisory grounding (Phase D): source-cited grounding + dose validation ---
 advisory.registerAdvisoryRoutes(app, { anyAuth, requireStaff });
+// F23 — the Gemini key lives here, not in the APK. See ai.js.
+require("./ai").registerAiRoutes(app, { anyAuth, db });
 // --- Economic optimization (Phase D): price book + cost-effectiveness + budget plan ---
 economics.registerEconomicsRoutes(app, { anyAuth, requireStaff, requireAdmin });
 // --- Outcome loop (Phase D): grower yield/feedback capture + effectiveness analytics ---

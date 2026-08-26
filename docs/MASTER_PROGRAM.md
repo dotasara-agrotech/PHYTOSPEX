@@ -28,6 +28,12 @@ so it can be referenced in tickets, commits and reviews.
 > feature-depth phases that extend Tracks G, I, J and K. It is cross-cutting and does
 > not alter the authentication flow.
 
+> **Track F — Farmer App** is extended in [APP_ROADMAP.md](APP_ROADMAP.md) (`F18`–`F41`),
+> grounded in a measured audit of the Android checkout. Its Play-listing deadline of
+> **31 August 2026** was the nearest hard date in this document; `F18`, `F20` and `F24`
+> landed on 10 Aug 2026, so the app now targets API 36 and builds a lint-clean AAB.
+> `F19` (release signing) is the remaining listing blocker and needs the owner's keystore.
+
 > **Standing design rule — product-agnostic by construction.** PHYTOSPEX is the *first*
 > product, never a hard-coded one. Products, HSN codes, GST rates, warranty terms, spec
 > sheets and web pages are **data**. Adding ENTOVE, OJAS or any future device must be a
@@ -292,16 +298,19 @@ records.
 
 ## Track F — Farmer App
 
+*Extended by [APP_ROADMAP.md](APP_ROADMAP.md) with `F18`–`F41`. Statuses below were re-verified
+against the checkout on 10 Aug 2026.*
+
 | ID | Phase | Delivers | Dep | E | St |
 |---|---|---|---|---|---|
 | **F01** | Core app (build phases 0–7) | Full Kotlin/Compose app, scan→advice loop | — | XL | ✅ |
-| **F02** | Hindi completion | Library screens + `ReportExporter` fully localised | — | M | 🟡 |
+| **F02** | Hindi completion | Library screens + `ReportExporter` fully localised. Resources are 342/349 (the 7 gaps are brand/contact values that must not be translated); ~30 in-code literals remain → `F26` | — | M | 🟡 |
 | **F03** | Marathi / Punjabi / Telugu | `values-mr/pa/te` regional language packs | F02 | L | ⬜ |
 | **F04** ★ | Voice-first workflow | Spoken prompts + voice input — the real literacy unlock | F02 | L | ⬜ |
 | **F05** ★ | Offline-first everything | Cached maps, queued sync, offline advice | F01 | L | 🟡 |
 | **F06** | OTA update client UI | Farmer can update device firmware safely | E02 | M | ⬜ |
-| **F07** | BLE scan/connect client | Android BluetoothGatt pairing flow | E03 | M | ⬜ |
-| **F08** | Device health screen | Surfaces the on-device event log | E04 | S | ⬜ |
+| **F07** | BLE scan/connect client | Android BluetoothGatt pairing flow. `BleProvisioning.kt` has the UUIDs + identity parsing; scanner/GATT wiring and the BLUETOOTH_SCAN/CONNECT manifest permissions remain | E03 | M | 🟡 |
+| **F08** | Device health screen | Surfaces the on-device event log — `DeviceHealthScreen.kt` ships identity, factory-cal cert, live health and self-test | E04 | S | ✅ |
 | **F09** | Harvest/outcome reporting | Closes the outcome loop from the field | H03 | M | ⬜ |
 | **F10** ★ | Grounded advisory integration | Inject grounding into Gemini; clamp doses via validator | H01 | M | ✅ |
 | **F11** | Pest identification integration | Camera findings → catalog → treatment plan | H04 | M | ⬜ |

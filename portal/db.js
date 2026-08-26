@@ -250,6 +250,18 @@ module.exports = {
     write(d);
     return scan;
   },
+  /**
+   * Look up a scan by the id the *app* gave it, for idempotent ingest (F21).
+   * The app retries uploads over flaky rural networks — a farmer's backlog
+   * draining as they ride back into signal must not turn one scan into six.
+   * Scoped by owner so two accounts cannot collide or read each other's rows.
+   */
+  findScanByClientId(clientScanId, userId) {
+    if (!clientScanId) return null;
+    return read().scans.find(
+      (s) => s.clientScanId === clientScanId && (s.userId || null) === (userId || null),
+    ) || null;
+  },
   allScans() {
     return read().scans;
   },

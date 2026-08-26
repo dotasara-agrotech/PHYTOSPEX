@@ -315,8 +315,27 @@ Configurable `portalBaseUrl`; **unset ⇒ disabled**.
   "photos": [ { "ref":"local://uuid", "kind":"leaf" } ]
 }
 ```
-Response: `201` with server id; app marks the `sync_queue` row synced. Idempotent
-on `clientId` + `capturedAt` + device serial.
+**Idempotency (F21).** The app retries until the portal acknowledges — on a rural
+network a lost response is indistinguishable from a lost request — so the same
+scan legitimately arrives more than once. The request carries the app's own id
+for the scan, as an `Idempotency-Key` header and/or a `clientScanId` body field
+(the header wins). The portal deduplicates on that key, scoped to the caller's
+account.
+
+- `201 {"id": "<server-id>", "status": "stored"}` — first delivery, now stored.
+- `200 {"id": "<server-id>", "status": "duplicate"}` — already had it; the
+  original server id is replayed. The app treats this exactly like `201`.
+
+On either, the app stamps `syncedAt` on its local row (the outbox lives in the
+`results` table — see `data/local/ResultEntity`). A `4xx` of `400`/`413`/`422`
+means the payload will never be accepted, so the app stops retrying but keeps the
+scan; anything else, including `401`, is retried, because a scan must never be
+lost to an expired token.
+
+> Superseded: the original wording keyed idempotency on `clientId` + `capturedAt`
+> + device serial. A single client-assigned scan id is both simpler and safer —
+> the triple collides if a device takes two scans inside the same timestamp
+> resolution.
 
 ---
 
@@ -356,6 +375,36 @@ source-backed envelopes. All endpoints take a grower **or** staff token.
   amendments (lime/gypsum/FYM) are checked against their own envelope and clamped
   if over-max. `items` must be an array (else `400`).
 - `GET /api/v1/advisory/sources` → `{ corpusVersion, sources:[…], ratings, cropsCovered:[…], disclaimer }` (transparency / citation catalogue).
+
+### `POST /api/v1/advisory/generate` — server-side AI (F23)
+
+The portal, not the app, calls the model. The Gemini key used to ship inside the
+APK (`BuildConfig.GEMINI_API_KEY`, sent as `?key=`); it now lives only in this
+service's environment. **The app sends structured readings, never prompt text** —
+a proxy that forwarded arbitrary prompts would be a general-purpose LLM gateway
+for anyone holding a grower token. Requires a grower or staff token (`anyAuth`),
+so spend is attributable; rate-limited to 60 requests/hour per caller.
+
+Body, soil:
+```json
+{ "kind": "soil", "crop": "Wheat", "languageTag": "hi",
+  "grounding": "<promptContext from /advisory/ground>",
+  "readings": [ { "display": "Nitrogen (N)", "value": 180, "unit": " kg/ha", "level": "low" } ] }
+```
+→ `200 { "summary": "…", "recommendations": [{ "kind":"fertilizer", "title":"…", "dose":"…", "reason":"…" }] }`
+
+Body, leaf: `{ "kind":"leaf", "languageTag":"hi", "images":[ "<base64 jpeg>" ] }`
+(max 3, downscaled to ≤768 px by the app) → `200 { "findings": ["…"] }`
+
+| Status | Meaning | What the app does |
+|---|---|---|
+| `401` | not signed in | uses the on-device rule engine (guests always do) |
+| `429` | rate limited | falls back locally |
+| `503 ai_unavailable` | no key configured on the portal | falls back locally |
+| `502` | upstream failed or returned nothing usable | falls back locally |
+
+Every non-200 degrades to the local analyzer, so AI is an enrichment layer and
+never a dependency. Each success logs an `ai.generate` event with token counts.
 
 ---
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!--
+      CameraX's ImageProxy.getImage() is opt-in. The call site
+      (ui/screens/connect/QrScanner.kt) already carries
+      @OptIn(ExperimentalGetImage::class) on the enclosing composable, but lint's
+      UnsafeOptInUsageError check cannot see through the ImageAnalysis.Analyzer
+      lambda the call sits inside, so it reports the usage anyway. Declaring the
+      marker project-wide is the fix lint itself recommends, and keeps the opt-in
+      recorded in one auditable place instead of propagating the marker up
+      through composables that have nothing to do with camera internals.
+    -->
+    <issue id="UnsafeOptInUsageError">
+        <option name="opt-in" value="androidx.camera.core.ExperimentalGetImage" />
+    </issue>
+</lint>

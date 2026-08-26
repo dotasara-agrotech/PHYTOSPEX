@@ -9,8 +9,12 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-// Machine-local secrets (Gemini key etc.) read from local.properties — never
-// committed. Missing key => AI features gracefully disabled.
+// Machine-local configuration read from local.properties — never committed.
+//
+// NOTE (F23): this must not carry API keys any more. Anything put in a
+// BuildConfig field ships inside the APK and is trivially extractable, so the
+// Gemini key moved to the portal's environment. What is left here is the portal
+// URL, which is not a secret.
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -19,30 +23,34 @@ fun secret(key: String, default: String = ""): String = localProps.getProperty(k
 
 android {
     namespace = "com.dotasara.phytospex"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.dotasara.phytospex"
         // Android 10+. The device-AP connectivity (WifiNetworkSpecifier +
         // per-network socket binding) is only reliable on API 29+.
         minSdk = 29
-        targetSdk = 35
+        // API 36 (Android 16). Google Play requires this for new apps and updates
+        // from 31 Aug 2026. The edge-to-edge enforcement that comes with it is
+        // already satisfied: MainActivity calls enableEdgeToEdge() and
+        // ScreenScaffold pads status/navigation bar insets explicitly.
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
-        // Base URL for the grower portal (from local.properties). Empty => sync +
-        // real auth disabled; the app uses a local-only account instead.
+        // Base URL for the grower portal (from local.properties). Empty => sync,
+        // real auth and AI disabled; the app uses a local-only account and its
+        // on-device rule engine instead.
         buildConfigField("String", "PORTAL_BASE_URL", "\"${secret("PORTAL_BASE_URL")}\"")
         // Device SoftAP defaults (see docs/API_CONTRACT.md).
         buildConfigField("String", "DEVICE_BASE_URL", "\"http://192.168.4.1\"")
         buildConfigField("String", "DEVICE_SSID_PREFIX", "\"PHYTOSPEX-\"")
         buildConfigField("String", "DEVICE_AP_PASSPHRASE", "\"phytospex\"")
-        // Gemini API (from local.properties). Empty key => AI features disabled.
-        buildConfigField("String", "GEMINI_API_KEY", "\"${secret("GEMINI_API_KEY")}\"")
-        buildConfigField("String", "GEMINI_MODEL", "\"${secret("GEMINI_MODEL", "gemini-3-flash-preview")}\"")
+        // No GEMINI_API_KEY here by design (F23) — the model is called by the
+        // portal, which holds the key, rate-limits per grower and logs the spend.
     }
 
     buildTypes {
@@ -71,10 +79,29 @@ android {
         buildConfig = true
     }
 
+    bundle {
+        // The app has an in-app language switch (Settings → language, applied by
+        // util/LocaleHelper). Play's default AAB behaviour installs only the
+        // device's own locale, so a farmer on an English handset who chooses
+        // हिन्दी would silently keep getting English. Keeping every language in
+        // the base module costs a few hundred KB and makes the switch actually work.
+        language { enableSplit = false }
+    }
+
+    lint {
+        // Lint runs in CI (.github/workflows/android.yml) and must fail the build,
+        // not merely report. Anything genuinely not worth fixing belongs in
+        // lint.xml with a reason, never in a blanket disable here.
+        abortOnError = true
+        warningsAsErrors = false
+        checkReleaseBuilds = true
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
+
 
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -102,6 +129,7 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
     implementation(libs.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
 
     // Room
     implementation(libs.room.runtime)

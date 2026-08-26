@@ -39,19 +39,24 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # For the migration gate below, which is plain node and no dependencies.
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
+      # No API keys here any more (F23). The Gemini key lives in the portal's
+      # environment, because anything reaching BuildConfig ships inside the APK.
+      # What remains is configuration, not secrets.
       - name: Write local.properties
         working-directory: android-app
         run: |
           {
             echo "PORTAL_BASE_URL=${PORTAL_BASE_URL:-https://admin.dotasaraagrotech.in}"
             echo "DEVICE_BASE_URL=${DEVICE_BASE_URL:-http://192.168.4.1}"
-            echo "GEMINI_API_KEY=${GEMINI_API_KEY:-ci-placeholder}"
           } > local.properties
-          echo "wrote local.properties (secrets present: ${{ secrets.GEMINI_API_KEY != '' }})"
+          echo "wrote local.properties"
         env:
           PORTAL_BASE_URL: ${{ secrets.PORTAL_BASE_URL }}
           DEVICE_BASE_URL: ${{ secrets.DEVICE_BASE_URL }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
       # Compile first and on its own: a compile break is the failure we are
       # guarding against, and it should be reported as such, not buried in a
@@ -64,9 +69,32 @@ jobs:
         working-directory: android-app
         run: ./gradlew testDebugUnitTest --stacktrace
 
+      # F27 — the schema gate. Runs BEFORE the build, and without Gradle: a
+      # version bumped past its migration, or a schema Room exported and nobody
+      # committed, is a crash on upgrade for every existing install, and the
+      # cheapest possible check catches it in a second on a bare checkout.
+      - name: The database can only move forward by a written migration (F27)
+        working-directory: ${{ github.workspace }}
+        run: node scripts/ops/check-room-migrations.js --ci
+
+      # F24 — lint was never gated, so 8 errors accumulated unseen, including a
+      # real CameraX opt-in violation and the missing-translation set. It fails
+      # the build now; deliberate exemptions live in app/lint.xml with a reason.
+      - name: Lint
+        working-directory: android-app
+        run: ./gradlew lint --stacktrace
+
       - name: Assemble debug APK
         working-directory: android-app
         run: ./gradlew assembleDebug
+
+      # The release path is what actually ships, and it is the only one that runs
+      # R8, resource shrinking and the ProGuard rules. Building it here means a
+      # broken keep-rule surfaces on the PR, not on release day. Unsigned by
+      # design — signing (F19) belongs in the release workflow, not in CI.
+      - name: Assemble release (R8 + shrinker)
+        working-directory: android-app
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Publish test report
         if: always()
@@ -74,6 +102,14 @@ jobs:
         with:
           name: android-test-results
           path: android-app/app/build/test-results/**/*.xml
+          if-no-files-found: warn
+
+      - name: Publish lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint-report
+          path: android-app/app/build/reports/lint-results-*.html
           if-no-files-found: warn
 
       - name: Upload APK

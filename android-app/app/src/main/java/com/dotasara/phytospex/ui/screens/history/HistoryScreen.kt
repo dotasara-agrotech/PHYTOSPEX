@@ -7,22 +7,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dotasara.phytospex.R
 import com.dotasara.phytospex.domain.model.SoilResult
 import com.dotasara.phytospex.presentation.HistoryViewModel
 import com.dotasara.phytospex.ui.components.ComingSoon
@@ -40,6 +46,8 @@ fun HistoryScreen(
     vm: HistoryViewModel = hiltViewModel(),
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
+    val pending by vm.pendingSync.collectAsStateWithLifecycle()
+    val failed by vm.failedSync.collectAsStateWithLifecycle()
 
     ScreenScaffold(
         title = "History",
@@ -54,6 +62,10 @@ fun HistoryScreen(
             }
         },
     ) {
+        if (pending > 0 || failed > 0) {
+            Spacer(Modifier.height(AppTheme.dimens.sm))
+            PendingSyncCard(count = pending, failed = failed, onRetry = vm::retrySync)
+        }
         if (items.isEmpty()) {
             ComingSoon(
                 label = "No results yet",
@@ -66,6 +78,60 @@ fun HistoryScreen(
                 HistoryRow(r, onClick = { nav.toResult(r.id) })
             }
             Spacer(Modifier.height(AppTheme.dimens.lg))
+        }
+    }
+}
+
+/**
+ * "N scans waiting to upload" (F21). Shown whenever the outbox is non-empty,
+ * including with an empty history — a farmer whose very first scan has not
+ * uploaded yet is exactly who needs to know it is safe on the phone.
+ *
+ * [failed] is a separate line rather than added to [count], because the two
+ * resolve differently: waiting clears itself when a signal arrives, refused does
+ * not. Rolling them together would show a number that never reaches zero with
+ * nothing on screen explaining why. Both lines say the scan is still on the
+ * phone, because it is — nothing here is ever deleted.
+ */
+@Composable
+private fun PendingSyncCard(count: Int, failed: Int, onRetry: () -> Unit) {
+    PhytoCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.CloudUpload,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(AppTheme.dimens.md))
+            Column(Modifier.weight(1f)) {
+                if (count > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.sync_pending_title, count, count),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        stringResource(R.string.sync_pending_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppTheme.colors.textMuted,
+                    )
+                }
+                if (failed > 0) {
+                    if (count > 0) Spacer(Modifier.height(AppTheme.dimens.xs))
+                    Text(
+                        pluralStringResource(R.plurals.sync_failed_title, failed, failed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        stringResource(R.string.sync_failed_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppTheme.colors.textMuted,
+                    )
+                }
+            }
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.sync_retry)) }
         }
     }
 }

@@ -30,6 +30,8 @@ dist/
 build/
 app/build/
 .gradle/
+# Kotlin 2.x writes compiler session and error logs here on every build.
+.kotlin/
 .pio/
 *.apk
 *.aab

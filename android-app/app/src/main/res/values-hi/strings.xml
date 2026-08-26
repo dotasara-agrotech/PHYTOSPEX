@@ -8,6 +8,10 @@
     <string name="brand_byline">डोटासरा एग्रोटेक का उत्पाद</string>
     <string name="brand_copyright">© डोटासरा एग्रोटेक</string>
 
+    <!-- Opening hours are prose, so they translate; the email/phone/website/address
+         alongside them are data and stay in values/strings.xml as untranslatable. -->
+    <string name="contact_hours">सोम–शनि, 9:00–18:00 IST</string>
+
     <string name="login_title">स्वागत है</string>
     <string name="login_subtitle">अपने खेतों को सहेजने के लिए साइन इन करें, या अतिथि के रूप में जारी रखें।</string>
     <string name="login_email_hint">ईमेल या फ़ोन</string>
@@ -408,4 +412,17 @@
     <string name="dev_age_min">%1$d मिनट पहले</string>
     <string name="dev_age_hr">%1$d घंटे पहले</string>
     <string name="dev_disconnected_body">विवरण देखने के लिए अपना PHYTOSPEX कनेक्ट करें।</string>
+
+    <!-- Scan outbox (F21) -->
+    <plurals name="sync_pending_title">
+        <item quantity="one">%1$d स्कैन अपलोड होना बाकी है</item>
+        <item quantity="other">%1$d स्कैन अपलोड होने बाकी हैं</item>
+    </plurals>
+    <string name="sync_pending_body">ये आपके फ़ोन में सुरक्षित हैं। नेटवर्क मिलते ही ये अपने आप अपलोड हो जाएंगे।</string>
+    <plurals name="sync_failed_title">
+        <item quantity="one">%1$d स्कैन नहीं भेजा जा सका</item>
+        <item quantity="other">%1$d स्कैन नहीं भेजे जा सके</item>
+    </plurals>
+    <string name="sync_failed_body">ये अब भी आपके फ़ोन में सुरक्षित हैं। ऐप अपडेट करने के बाद फिर कोशिश करें, या सहायता से संपर्क करें।</string>
+    <string name="sync_retry">अभी कोशिश करें</string>
 </resources>

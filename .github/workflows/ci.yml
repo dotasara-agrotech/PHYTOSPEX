@@ -202,7 +202,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       # Zero dependencies — node:crypto and nothing else, QR encoder included.
-      - name: Tests (25 checks — QR matrix, TOTP vectors, replay, recovery codes, at-rest encryption, shared store)
+      - name: Tests (37 checks — QR matrix, TOTP vectors, replay, recovery codes, at-rest encryption, shared store)
         run: node shared/identity/test/run.js
 
   grower-portal:
@@ -215,7 +215,7 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: portal/package-lock.json }
       - run: npm ci --omit=dev || npm install --omit=dev
         working-directory: portal
-      - name: Tests (32 checks — staff MFA, forced password change, session expiry)
+      - name: Tests (36 smoke + 12 outcome + 8 advisory checks — staff MFA, forced password change, session expiry, idempotent scan ingest, server-side AI)
         run: npm test
         working-directory: portal
 
@@ -244,7 +244,7 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: sales-portal/package-lock.json }
       - run: npm ci --omit=dev
         working-directory: sales-portal
-      - name: Tests (105 checks — GST money, gapless numbering, invoice preview, commercial documents, MFA, step-up, sessions)
+      - name: Tests (143 checks — GST money, gapless numbering, invoice preview, commercial documents, MFA, step-up, sessions, queued dispatch)
         run: npm test
         working-directory: sales-portal
         env:
@@ -275,7 +275,7 @@ jobs:
       # the grower portal's tree, so nothing here was reproducible.
       - run: npm ci --omit=dev
         working-directory: hr-portal
-      - name: Tests (85 checks — MFA, RBAC, PII refusal, letters, audit chain, sessions)
+      - name: Tests (124 checks — MFA, RBAC, PII refusal, letters, audit chain, sessions, leave calendar, batch issue, template versions)
         run: npm test
         working-directory: hr-portal
 

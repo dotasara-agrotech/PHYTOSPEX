@@ -38,10 +38,14 @@ const check = (name, fn) =>
     .catch((e) => { failures.push(name); console.log(`  ✗ ${name}\n      ${e.message}`); });
 
 let base;
-const call = async (method, url, { token, body } = {}) => {
+const call = async (method, url, { token, body, headers } = {}) => {
   const res = await fetch(base + url, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(headers || {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let json = null;
@@ -248,6 +252,56 @@ const call = async (method, url, { token, body } = {}) => {
     assert.ok(item.clampedDosePerAcre < 5000, "must clamp, not just flag");
   });
 
+  // F23 — the Gemini key moved out of the APK and into this service. These check
+  // the properties that make that safe: the endpoint is closed to anonymous
+  // callers, it degrades instead of erroring when no key is set, and it accepts
+  // structured readings rather than caller-supplied prompts (otherwise it would
+  // be a free general-purpose LLM gateway for anyone with a grower account).
+  console.log("\nServer-side AI (F23)");
+
+  await check("★ AI generation refuses an anonymous caller", async () => {
+    const r = await call("POST", "/api/v1/advisory/generate", {
+      body: { kind: "soil", readings: [{ display: "Nitrogen", value: 180, unit: "kg/ha", level: "low" }] },
+    });
+    assert.strictEqual(r.status, 401, "AI spend must never be anonymous");
+  });
+
+  await check("with no key configured it reports unavailable, so the app falls back locally", async () => {
+    assert.ok(!process.env.GEMINI_API_KEY, "this test assumes no key in the test environment");
+    const r = await call("POST", "/api/v1/advisory/generate", {
+      token: staffTok,
+      body: { kind: "soil", readings: [{ display: "Nitrogen", value: 180, unit: "kg/ha", level: "low" }] },
+    });
+    assert.strictEqual(r.status, 503);
+    assert.strictEqual(r.body.error, "ai_unavailable",
+      "a missing key must degrade to on-device advice, not look like a server fault");
+  });
+
+  await check("the prompt is built here, not accepted from the caller", () => {
+    const ai = require("../ai.js");
+    const prompt = ai._internals.soilPrompt({
+      readings: [{ display: "Nitrogen", value: 180, unit: " kg/ha", level: "low" }],
+      cropLabel: "Wheat",
+      languageTag: "hi",
+      grounding: "ICAR: urea 45-60 kg/acre for wheat at tillering.",
+    });
+    assert.ok(prompt.includes("Nitrogen 180"), "the reading must reach the prompt");
+    assert.ok(prompt.includes("Wheat"), "the crop must reach the prompt");
+    assert.ok(prompt.includes("Hindi"), "the language must reach the prompt");
+    assert.ok(prompt.includes("ICAR"), "grounding must be injected when supplied");
+    assert.ok(!("prompt" in ai._internals.soilPrompt), "callers supply data, never prompt text");
+  });
+
+  await check("a malformed reading cannot break prompt construction", () => {
+    const ai = require("../ai.js");
+    const line = ai._internals.readingsLine([
+      null,
+      { display: "Ph", value: "not-a-number" },
+      { display: "Moisture", value: 12.5, unit: "%", level: "ok" },
+    ]);
+    assert.strictEqual(line, "Moisture 12.5% (ok)", "junk entries are dropped, not rendered");
+  });
+
   await check("the pest catalog answers an identification", () => {
     const pests = require("../pests.js");
     const fn = pests.identify || pests.identifyPest;
@@ -280,6 +334,55 @@ const call = async (method, url, { token, body } = {}) => {
     assert.ok(row, "the scan must appear in the staff list");
     assert.strictEqual(row.review.state, "unreviewed",
       "absent review must read as unreviewed — never as accepted, which would claim a human checked it");
+  });
+
+  // F21 — the app retries uploads until the portal acknowledges, because a lost
+  // response is indistinguishable from a lost request on a rural network. Without
+  // this, a farmer's backlog draining as they ride back into signal would turn one
+  // scan into several, and the fleet baselines would be trained on phantom samples.
+  await check("re-sending the same scan does not create a second one", async () => {
+    const body = {
+      clientScanId: "app-scan-uuid-1",
+      crop: "Wheat",
+      score: 55,
+      result: { headline: "Repeat delivery", parameters: [] },
+    };
+    const first = await call("POST", "/api/v1/scans", { body });
+    assert.strictEqual(first.status, 201);
+
+    const again = await call("POST", "/api/v1/scans", { body });
+    assert.strictEqual(again.status, 200, "a repeat must be acknowledged, not re-created");
+    assert.strictEqual(again.body.status, "duplicate");
+    assert.strictEqual(again.body.id, first.body.id, "the caller must get the original id back");
+
+    const list = await call("GET", "/api/v1/scans", { token: staffTok });
+    const hits = list.body.filter((s) => s.id === first.body.id);
+    assert.strictEqual(hits.length, 1, "exactly one stored scan for one captured scan");
+  });
+
+  await check("the Idempotency-Key header works when the body omits the id", async () => {
+    const send = () => call("POST", "/api/v1/scans", {
+      headers: { "Idempotency-Key": "app-scan-uuid-2" },
+      body: { crop: "Rice", score: 71, result: { headline: "Header keyed", parameters: [] } },
+    });
+    const first = await send();
+    const again = await send();
+    assert.strictEqual(first.status, 201);
+    assert.strictEqual(again.status, 200);
+    assert.strictEqual(again.body.id, first.body.id);
+  });
+
+  await check("two different scans are still stored separately", async () => {
+    const a = await call("POST", "/api/v1/scans", {
+      body: { clientScanId: "app-scan-uuid-3", crop: "Maize", score: 40, result: { headline: "A", parameters: [] } },
+    });
+    const b = await call("POST", "/api/v1/scans", {
+      body: { clientScanId: "app-scan-uuid-4", crop: "Maize", score: 41, result: { headline: "B", parameters: [] } },
+    });
+    assert.strictEqual(a.status, 201);
+    assert.strictEqual(b.status, 201);
+    assert.notStrictEqual(a.body.id, b.body.id,
+      "deduplication must key on the client id, not collapse unrelated scans");
   });
 
   await check("flagging without a reason is refused", async () => {
