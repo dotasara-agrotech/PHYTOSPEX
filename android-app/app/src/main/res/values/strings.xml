@@ -1,17 +1,21 @@
 <resources>
-    <string name="app_name">PHYTOSPEX</string>
+    <!-- The product and company names are proper nouns: identical in every locale. -->
+    <string name="app_name" translatable="false">PHYTOSPEX</string>
     <string name="app_tagline">Soil, understood.</string>
 
     <!-- Branding (Dotasara Agrotech) -->
-    <string name="brand_company">Dotasara Agrotech</string>
+    <string name="brand_company" translatable="false">Dotasara Agrotech</string>
     <string name="brand_byline">A Dotasara Agrotech product</string>
     <string name="brand_copyright">© Dotasara Agrotech</string>
 
-    <!-- Contact us — REPLACE these placeholders with real Dotasara Agrotech details -->
-    <string name="contact_email">support@dotasara-agrotech.com</string>
-    <string name="contact_phone">+91 00000 00000</string>
-    <string name="contact_website">https://dotasara-agrotech.com</string>
-    <string name="contact_address">Dotasara Agrotech, India</string>
+    <!-- Contact us — REPLACE these placeholders with real Dotasara Agrotech details.
+         These are contact *data*, not prose: an email address or phone number must
+         read the same in every locale or it stops working. contact_hours is prose
+         and IS translated. -->
+    <string name="contact_email" translatable="false">support@dotasara-agrotech.com</string>
+    <string name="contact_phone" translatable="false">+91 00000 00000</string>
+    <string name="contact_website" translatable="false">https://dotasara-agrotech.com</string>
+    <string name="contact_address" translatable="false">Dotasara Agrotech, India</string>
     <string name="contact_hours">Mon–Sat, 9:00–18:00 IST</string>
 
     <!-- Auth -->
@@ -451,4 +455,22 @@
     <string name="dev_age_min">%1$d min ago</string>
     <string name="dev_age_hr">%1$d h ago</string>
     <string name="dev_disconnected_body">Connect your PHYTOSPEX to see its details.</string>
+
+    <!-- Scan outbox (F21). Deliberately reassuring rather than alarming: nothing
+         is lost, it is waiting. Most farmers will see this every time they scan
+         away from a signal, which is the normal case, not an error. -->
+    <plurals name="sync_pending_title">
+        <item quantity="one">%1$d scan waiting to upload</item>
+        <item quantity="other">%1$d scans waiting to upload</item>
+    </plurals>
+    <string name="sync_pending_body">They are saved on this phone. They will upload on their own once you have a signal.</string>
+    <!-- The refused set. Still on the phone, still in history — the sentence has
+         to say so, because "could not be sent" reads as "lost" if nothing says
+         otherwise, and nothing here is ever deleted. -->
+    <plurals name="sync_failed_title">
+        <item quantity="one">%1$d scan could not be sent</item>
+        <item quantity="other">%1$d scans could not be sent</item>
+    </plurals>
+    <string name="sync_failed_body">They are still saved on this phone. Try again after updating the app, or contact support.</string>
+    <string name="sync_retry">Try now</string>
 </resources>
