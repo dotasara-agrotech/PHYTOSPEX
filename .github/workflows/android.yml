@@ -39,6 +39,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # For the migration gate below, which is plain node and no dependencies.
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
       # No API keys here any more (F23). The Gemini key lives in the portal's
       # environment, because anything reaching BuildConfig ships inside the APK.
       # What remains is configuration, not secrets.
@@ -64,6 +68,14 @@ jobs:
       - name: Unit tests
         working-directory: android-app
         run: ./gradlew testDebugUnitTest --stacktrace
+
+      # F27 — the schema gate. Runs BEFORE the build, and without Gradle: a
+      # version bumped past its migration, or a schema Room exported and nobody
+      # committed, is a crash on upgrade for every existing install, and the
+      # cheapest possible check catches it in a second on a bare checkout.
+      - name: The database can only move forward by a written migration (F27)
+        working-directory: ${{ github.workspace }}
+        run: node scripts/ops/check-room-migrations.js --ci
 
       # F24 — lint was never gated, so 8 errors accumulated unseen, including a
       # real CameraX opt-in violation and the missing-translation set. It fails
