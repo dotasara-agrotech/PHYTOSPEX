@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/smoke.js && node test/outcomes.js && node test/advisory.js"
+    "test": "node test/smoke.js && node test/outcomes.js && node test/advisory.js && node test/fleet.js"
   },
   "dependencies": {
     "express": "^4.21.2"

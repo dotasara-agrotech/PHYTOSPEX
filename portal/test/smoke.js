@@ -80,6 +80,8 @@ const call = async (method, url, { token, body, headers } = {}) => {
     ["GET", "/api/v1/scans"],
     ["GET", "/api/v1/staff"],
     ["GET", "/api/v1/orgs"],
+    ["GET", "/api/v1/devices"],
+    ["GET", "/api/v1/devices/PHX-0001"], // G05 — a new route is a new door
   ]) {
     await check(`${method} ${url} refuses an anonymous caller`, async () => {
       const r = await call(method, url);
