@@ -8,6 +8,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Sales Portal — Dotasara Agrotech</title>
+    <!-- K01 — the identity. Served from shared/ui/brand so the three portals
+         cannot drift apart, for the same reason the palette moved there in R01.
+         This is the mark alone; the full wordmark lockup is logo-full.png. -->
+    <link rel="icon" href="/shared/brand/favicon.ico" sizes="any" />
+    <link rel="icon" href="/shared/brand/mark-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/shared/brand/mark-180.png" />
     <!-- R01 — shared tokens first; style.css consumes them. -->
     <link rel="stylesheet" href="/shared/tokens.css" />
     <link rel="stylesheet" href="/style.css" />
@@ -23,7 +29,17 @@
     <a class="k-skip" href="#panel">Skip to content</a>
     <header>
       <div class="wrap">
-        <div class="brand">Dotasara Agrotech <small>Sales &amp; Commerce · Tier T4</small></div>
+        <div class="brand">
+          <!-- K01. alt is empty and the name is adjacent text: a screen reader
+               announcing "Dotasara Agrotech logo" then "Dotasara Agrotech" is
+               the same thing twice. -->
+          <!-- The MARK, not the full lockup. The registered lockup is three stacked
+               lines and this header strip is ~34px tall: measured, the "Private
+               Limited" line renders under 4px there and is illegible at any size
+               the header can afford. The full lockup belongs where there is width. -->
+          <img class="brand__logo" src="/shared/brand/mark-32.png" alt="" width="32" height="32" />
+          <span class="brand__text">Dotasara Agrotech <small>Sales &amp; Commerce · Tier T4</small></span>
+        </div>
         <div class="who muted" id="who"></div>
         <button id="palette-open" class="btn ghost small hidden" title="Search (⌘K)" aria-keyshortcuts="Meta+K Control+K">Search <kbd>⌘K</kbd></button>
         <button class="btn ghost small hidden" id="signout">Sign out</button>
