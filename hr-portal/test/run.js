@@ -2490,6 +2490,30 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       assert.ok(b.backup.skipped, "the second does not churn a new object version for identical bytes");
     });
 
+    await check("a backup that fails is a PROBLEM, not a silent success", () => {
+      // The first real run on gcsfuse failed with EPERM from copyFileSync and
+      // the job still reported success — protection that reads as present and
+      // is not. Simulated here by pointing the backup at a path that cannot be
+      // created.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vbf-"));
+      const file = path.join(dir, "hr-store.json");
+      fs.writeFileSync(file, JSON.stringify(freshStore(), null, 2));
+      const blocker = path.join(dir, "blocked");
+      fs.writeFileSync(blocker, "not a directory");
+      let code = 0, report = null;
+      try {
+        report = JSON.parse(execFileSync(process.execPath, [script, "--json", "--backup", blocker], {
+          env: { ...process.env, HR_STORE_FILE: file, HR_RESUME_DIR: path.join(dir, "r") }, encoding: "utf8",
+        }));
+      } catch (e) {
+        code = e.status;
+        report = JSON.parse(String(e.stdout || "{}"));
+      }
+      assert.strictEqual(code, 1, "a store that verified but could not be copied must still wake somebody");
+      assert.ok(report.backup.failed, "and the failure is reported, not swallowed");
+      assert.match(report.problems.join(" "), /could not be copied/);
+    });
+
     await check("a store that did NOT verify is never backed up", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vb2-"));
       const file = path.join(dir, "hr-store.json");

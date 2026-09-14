@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 191 checks
+npm test             # 192 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -364,7 +364,7 @@ routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 lib/    careers.js  resumes.js             ← J09 form definition, and file handling
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
         careers.js                         ← J09 screen, fetched on demand
-test/   run.js                             ← 191 checks, security-first
+test/   run.js                             ← 192 checks, security-first
 ```
 
 The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document
