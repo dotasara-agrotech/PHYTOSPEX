@@ -252,6 +252,44 @@ with a `501` naming its blockers rather than 404-ing:
 - **Leave day-counting is whole days**, inclusive. Half-days and holiday-calendar
   exclusion are not modelled.
 
+## Checking the store is still intact
+
+`ops/verify-store.js` opens the store on disk, parses it, walks the audit chain
+and takes a copy. Run on a schedule, it is what turns three existing controls —
+the hash chain, GCS object versioning, soft delete — from decoration into
+something that would actually catch a bad night.
+
+```bash
+node ops/verify-store.js                  # human output
+node ops/verify-store.js --json           # one structured line, for Cloud Logging
+node ops/verify-store.js --backup <dir>   # and copy the store aside
+```
+
+**Why it reads the file rather than calling `/api/v1/audit/verify`.** That
+endpoint needs an hr_admin session that has passed MFA, and a scheduler cannot
+hold a TOTP secret — the alternative would be an unauthenticated integrity
+endpoint on a tier-T4 service, a new public surface to save reading a file we
+already have. More to the point, the failure being watched for is a **truncated
+store**: writes rewrite the whole file onto a gcsfuse mount and are not atomic,
+and a service that cannot parse its own store will not answer a question about
+it. The bytes are the subject, so the bytes are what it opens.
+
+**Problems page, warnings do not.** A broken chain, a store that will not parse,
+zero bytes or a missing collection exit non-zero. An application that outlived
+its résumé, or a register entry with no SHA-256, are reported and exit zero.
+Collapsing the two would mean either paging on housekeeping or burying
+corruption in it, and the second is how a check stops being read.
+
+**It will not back up a store it could not verify.** Copying corruption would
+push the last good copy further down the retention window — the one thing you
+need when this fires. An unchanged store is not copied twice either, so a daily
+run does not churn object versions for identical bytes.
+
+What it does NOT do: repair anything, or prove the chain was never rewritten.
+Anyone who can write the store can recompute every hash in it — the standing
+`B09` caveat, which running the check more often does not soften. What it
+catches is corruption, truncation, and an edit that did not bother to recompute.
+
 ## Layout
 
 ```
