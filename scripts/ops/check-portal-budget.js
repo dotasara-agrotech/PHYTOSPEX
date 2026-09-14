@@ -207,12 +207,18 @@ const LAZY_BUDGETS = {
   // same profile that justified portal/public/team.js.
   "hr-portal/public/issue.js": 12 * 1024,
   "hr-portal/public/accounts.js": 6 * 1024,
-  // J09 — the recruitment screen: the applicant pipeline AND the form builder
-  // behind it. The largest lazy screen in any portal, and the one with the
+  // J09 — the recruitment screen: the applicant pipeline, the form builder
+  // behind it, and the hire panel that turns an application into an employee
+  // record. The largest lazy screen in any portal, and the one with the
   // clearest case for being lazy: a role is open a few weeks a year, and the
   // builder is most of the weight. It is never fetched until somebody opens
   // the Recruitment tab, so the daily path pays nothing for it.
-  "hr-portal/public/careers.js": 28 * 1024,
+  //
+  // Raised 28 -> 34 kB when the hire panel landed. 8.1 kB brotli on a screen
+  // that is not on anyone's daily path, in exchange for never re-typing a
+  // candidate's name onto a letter. Worth it — but the number exists so that
+  // trade is made deliberately rather than discovered later.
+  "hr-portal/public/careers.js": 34 * 1024,
 };
 
 const PORTALS = [

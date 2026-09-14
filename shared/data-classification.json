@@ -15,8 +15,8 @@
     "They are not the same axis: an employee's name is personal data that must",
     "appear in a DPDP export, but masking it would make the org chart useless."
   ],
-  "version": 2,
-  "updated": "2026-09-14",
+  "version": 3,
+  "updated": "2026-09-15",
   "classes": {
     "restricted": {
       "meaning": "Regulated identifiers and financial/health data about a person.",
@@ -363,6 +363,7 @@
             "joinedOn": "internal",
             "exitedOn": "internal",
             "status": "internal",
+            "fromApplicationId": "internal",
             "location": "internal",
             "personalEmail": "sensitive",
             "phone": "sensitive",
@@ -381,7 +382,7 @@
             "address",
             "emergencyContact"
           ],
-          "note": "name and workEmail are personal data (listed in personalFields) but are classified internal because masking them would break the org chart and every approval screen. pii.js enforces the same split at runtime."
+          "note": "name and workEmail are personal data (listed in personalFields) but are classified internal because masking them would break the org chart and every approval screen. pii.js enforces the same split at runtime. fromApplicationId (J09) is present when the record was created by hiring an applicant rather than typed in; it is an internal id, but it joins this record to an application whose answers and resume are personal data, so an erasure of one has to consider the other."
         },
         "sessions": {
           "fields": {
@@ -501,7 +502,7 @@
           }
         },
         "applications": {
-          "note": "J09 — job applications from the public careers page. The only collection in this portal written by somebody who is not signed in, and the only one with a file behind it. Every applicant is a DPDP data subject who does not work here, so name, email and phone are all personal data and contact details are masked in list views and unmasked only when a single record is opened, which is audited. answers holds whatever HR chose to ask, which is why a question collecting a restricted class is refused when it is DEFINED rather than when it is answered. resume is metadata only — the bytes live outside this store under data/resumes and are reachable solely through an authenticated, RBAC-checked, audited route. sourceIp is the submitter's address, kept for abuse investigation and never used for authorisation. consentAt is the evidence that consent was given before anything was stored.",
+          "note": "J09 — job applications from the public careers page. The only collection in this portal written by somebody who is not signed in, and the only one with a file behind it. Every applicant is a DPDP data subject who does not work here, so name, email and phone are all personal data and contact details are masked in list views and unmasked only when a single record is opened, which is audited. answers holds whatever HR chose to ask, which is why a question collecting a restricted class is refused when it is DEFINED rather than when it is answered. resume is metadata only — the bytes live outside this store under data/resumes and are reachable solely through an authenticated, RBAC-checked, audited route. sourceIp is the submitter's address, kept for abuse investigation and never used for authorisation. consentAt is the evidence that consent was given before anything was stored. hiredEmployeeId (J09) links a successful application to the employee record built from it, so a letter can be issued without anybody re-typing the candidate's details onto company letterhead. Deleting the application does not delete the employee — the employment record is kept on its own statutory footing.",
           "fields": {
             "id": "internal",
             "formVersion": "internal",
@@ -512,6 +513,7 @@
             "answers": "sensitive",
             "resume": "sensitive",
             "status": "internal",
+            "hiredEmployeeId": "internal",
             "notes": "sensitive",
             "decidedBy": "sensitive",
             "decidedAt": "internal",

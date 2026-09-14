@@ -20,7 +20,7 @@
  *      out a whole form and then meet a 422. The server is still the authority;
  *      this is only an early warning.
  */
-/* global $, api, el, can, table, esc, UI, TOKEN */
+/* global $, api, el, can, table, esc, UI, TOKEN, ROUTE */
 (function (global) {
   "use strict";
 
@@ -282,6 +282,110 @@
       notes.append(el("div", { className: "row" }, [input, add]));
     }
     card.append(notes);
+
+    // --- hire: the bridge from an application to an employee to a letter
+    if (a.hiredEmployeeId) {
+      const done = el("div", { style: "margin-top:1rem;border:1px solid var(--hairline);padding:.75rem" });
+      done.append(el("div", { className: "muted small", textContent: "HIRED" }));
+      done.append(el("p", { className: "small", style: "margin:.3rem 0",
+        textContent: "An employee record was created from this application." }));
+      const open = el("button", { className: "btn ghost small", type: "button", textContent: "Open the employee record" });
+      open.onclick = () => ROUTE.go(`people/${encodeURIComponent(a.hiredEmployeeId)}`);
+      const letter = el("button", { className: "btn ghost small", type: "button", textContent: "Issue a document" });
+      letter.onclick = () => {
+        global.HRIssuePrefill = { kind: null, employeeId: a.hiredEmployeeId, prefill: {} };
+        ROUTE.go("letters");
+      };
+      done.append(el("div", { className: "row" }, [open, can("letter:issue") ? letter : null].filter(Boolean)));
+      card.append(done);
+    } else if (can("careers:hire")) {
+      const box = el("div", { style: "margin-top:1rem;border:1px solid var(--hairline);padding:.75rem" });
+      box.append(el("div", { className: "muted small", textContent: "HIRE" }));
+      box.append(el("p", { className: "small muted", style: "margin:.3rem 0", textContent:
+        "Creates the employee record from this application — name, email and phone carry over, so nobody re-types "
+        + "them onto a letter. What the job is, rather than what they applied for, is asked here." }));
+
+      const appliedFor = String((a.answers || {}).opening_type || "");
+      const code = el("input", { placeholder: "DA-014" });
+      const desig = el("input", { placeholder: "Embedded firmware intern" });
+      const joined = el("input", { type: "date" });
+      const endDate = el("input", { type: "date" });
+      const loc = el("input", { placeholder: "Hamirpur" });
+      const type = el("select");
+      [["intern", "Intern"], ["full_time", "Full time"], ["part_time", "Part time"], ["contract", "Contract"]]
+        .forEach(([v, t]) => type.append(el("option", { value: v, textContent: t })));
+      // Defaulted from what they applied for; still changeable, because people
+      // are hired full-time off an internship application.
+      type.value = /intern/i.test(appliedFor) ? "intern" : "full_time";
+
+      const mgr = el("select");
+      mgr.append(el("option", { value: "", textContent: "No manager" }));
+
+      const endRow = el("label", { textContent: "Internship ends" }, endDate);
+      const syncEnd = () => { endRow.hidden = type.value !== "intern"; };
+      type.onchange = syncEnd;
+      syncEnd();
+
+      box.append(el("div", { className: "grid two" }, [
+        el("label", { textContent: "Employee code *" }, code),
+        el("label", { textContent: "Designation *" }, desig),
+        el("label", { textContent: "Joining date *" }, joined),
+        el("label", { textContent: "Employment type" }, type),
+        el("label", { textContent: "Location" }, loc),
+        el("label", { textContent: "Reports to" }, mgr),
+        endRow,
+      ]));
+
+      // The manager list is the employee directory — fetched here rather than
+      // with the screen, because most applications are never hired and every
+      // one of them would otherwise pay for the request.
+      api("GET", "/api/v1/employees").then(({ employees }) => {
+        employees.filter((e) => e.status !== "exited")
+          .forEach((e) => mgr.append(el("option", { value: e.id, textContent: `${e.name} (${e.empCode})` })));
+      }).catch(() => { /* leave it as "No manager" — hiring must not be blocked on this */ });
+
+      const hmsg = el("div");
+      const go = el("button", { className: "btn", type: "button", textContent: "Create employee record" });
+      go.onclick = async () => {
+        hmsg.innerHTML = "";
+        if (!code.value.trim() || !desig.value.trim() || !joined.value) {
+          msg.append(UI.notice("Employee code, designation and joining date are all required.", "bad"));
+          return;
+        }
+        go.disabled = true;
+        try {
+          const r = await api("POST", `/api/v1/careers/applications/${encodeURIComponent(a.id)}/hire`, {
+            empCode: code.value.trim(),
+            designation: desig.value.trim(),
+            joinedOn: joined.value,
+            employmentType: type.value,
+            location: loc.value.trim() || undefined,
+            managerId: mgr.value || undefined,
+            endDate: type.value === "intern" && endDate.value ? endDate.value : undefined,
+          });
+          // Hand the letter form everything it would otherwise be re-typed.
+          global.HRIssuePrefill = r.nextLetter;
+          hmsg.append(UI.notice(
+            `${r.employee.name} is now ${r.employee.empCode}. ${r.nextLetter.note}`, "good"));
+          const next = el("button", { className: "btn", type: "button",
+            textContent: `Issue the ${r.nextLetter.kind.replace(/_/g, " ")} now` });
+          next.onclick = () => ROUTE.go("letters");
+          hmsg.append(el("div", { className: "row", style: "margin-top:.5rem" }, next));
+          // Lock the form so the hire cannot be submitted twice — but NOT the
+          // follow-up button, which lives in hmsg inside this same box. It was
+          // disabled along with everything else and silently swallowed the
+          // click that is the entire point of this panel.
+          box.querySelectorAll("input,select,button").forEach((n) => {
+            if (!hmsg.contains(n)) n.disabled = true;
+          });
+        } catch (e) {
+          hmsg.append(UI.notice(e.message, "bad"));
+          go.disabled = false;
+        }
+      };
+      box.append(el("div", { className: "row", style: "margin-top:.5rem" }, go), hmsg);
+      card.append(box);
+    }
 
     // --- erasure
     if (can("careers:erase")) {
