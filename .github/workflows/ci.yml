@@ -330,12 +330,79 @@ jobs:
 
       # K09 is a measurable promise ("usable on a 3G phone"), so measure it.
       # A stray client-side dependency would silently break that.
+      #
+      # THIS USED TO ASSERT ZERO .js FILES, FULL STOP. K11 broke that honestly:
+      # the careers form renders questions HR edits in the portal, so the page
+      # has to fetch them and a static build cannot bake them in. Rather than
+      # delete the gate, it is now narrower AND stricter than the count it
+      # replaced:
+      #
+      #   • the old test counted FILES, so an inline <script> on the home page
+      #     would have sailed through it. This one reads every built page and
+      #     asks which ones carry an EXECUTABLE script — `application/ld+json`
+      #     and `application/json` are data blocks a browser never runs, which
+      #     is exactly why the careers page ships its i18n as one.
+      #   • exactly two pages may execute anything, and they are named here. A
+      #     third one, or a framework arriving as a second bundle, still fails.
+      #
+      # The promise this protects is a farmer on a 3G phone reaching the pages
+      # that matter. A job applicant on the careers page is not that person, and
+      # the page still states its content and an email route before the script
+      # runs. Everything else on the site remains genuinely zero-JS.
       - name: Enforce the zero-JS / payload budget
         working-directory: website
         run: |
-          js=$(find dist -name '*.js' | wc -l | tr -d ' ')
-          echo "JS files shipped: $js"
-          test "$js" = "0" || { echo "FAIL: the site is supposed to ship no JavaScript"; find dist -name '*.js'; exit 1; }
+          node -e '
+            const fs = require("fs"), p = require("path");
+            const pages = [];
+            (function walk(d) {
+              for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+                const q = p.join(d, e.name);
+                e.isDirectory() ? walk(q) : e.name.endsWith(".html") && pages.push(q);
+              }
+            })("dist");
+
+            // A <script> with no type, or with a JavaScript type, is executed.
+            // One carrying a data type (ld+json, json) is not.
+            const DATA = /type\s*=\s*"(application\/(ld\+)?json)"/i;
+            const offenders = [];
+            for (const f of pages) {
+              const exec = (fs.readFileSync(f, "utf8").match(/<script[^>]*>/gi) || [])
+                .filter((tag) => !DATA.test(tag));
+              if (exec.length) offenders.push([f, exec]);
+            }
+
+            const ALLOWED = new Set(["dist/careers/index.html", "dist/hi/careers/index.html"]);
+            let bad = 0;
+            for (const [f, exec] of offenders) {
+              if (!ALLOWED.has(f)) {
+                console.log(`FAIL: ${f} executes JavaScript and is not the careers page`);
+                exec.forEach((t) => console.log(`        ${t}`));
+                bad = 1;
+              }
+            }
+            const zeroJs = pages.length - offenders.length;
+            console.log(`pages shipping zero executable JS: ${zeroJs}/${pages.length}`);
+
+            // The only bundle on the site, by name. A second one is a framework
+            // arriving, which is the thing this gate has always been for.
+            const bundles = [];
+            (function walk(d) {
+              for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+                const q = p.join(d, e.name);
+                e.isDirectory() ? walk(q) : e.name.endsWith(".js") && bundles.push(q);
+              }
+            })("dist");
+            const expected = ["dist/careers.js"];
+            if (JSON.stringify(bundles.sort()) !== JSON.stringify(expected)) {
+              console.log(`FAIL: expected only ${expected.join(", ")}, found ${bundles.join(", ") || "nothing"}`);
+              bad = 1;
+            }
+            process.exit(bad);
+          '
+          cjs=$(gzip -c dist/careers.js | wc -c | tr -d " ")
+          echo "careers.js gzipped: ${cjs} bytes"
+          test "$cjs" -lt 8000 || { echo "FAIL: careers.js over its 8 kB gzipped budget"; exit 1; }
           gz=$(gzip -c dist/index.html | wc -c | tr -d ' ')
           echo "home page gzipped: ${gz} bytes"
           test "$gz" -lt 12000 || { echo "FAIL: home page over the 12 kB gzipped budget"; exit 1; }

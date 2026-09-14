@@ -1,12 +1,19 @@
 # Dotasara Agrotech — public website
 
-Track K of the master program. Static marketing site: **Astro 7, zero client
-JavaScript, English + हिन्दी**.
+Track K of the master program. Static marketing site: **Astro 7, English +
+हिन्दी**, and **zero client JavaScript on every page but one**.
+
+That one is `/careers` (K11). Its questions are held by HR in the portal and
+edited there, so a static build cannot bake them in without going stale the
+first time somebody adds a hiring domain — the page fetches them instead. It is
+4.7 kB gzipped, deferred, same-origin, and the page states its content and an
+email route before the script runs. CI enforces the split: 23 of 25 built pages
+must execute nothing at all, and a second bundle fails the build.
 
 ```bash
 npm install
 npm run dev      # http://localhost:4321
-npm run build    # → dist/ (19 pages)
+npm run build    # → dist/ (25 pages)
 npm run preview  # serve the built output
 ```
 
