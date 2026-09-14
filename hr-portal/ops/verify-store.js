@@ -65,6 +65,8 @@ const EXPECTED = [
 const problems = [];
 const warnings = [];
 const facts = {};
+/** The store's bytes, kept from the verification so the backup reuses them. */
+let contents = null;
 
 function main() {
   // --- the file is there and readable at all
@@ -76,6 +78,7 @@ function main() {
     return;
   }
   facts.bytes = Buffer.byteLength(raw);
+  contents = raw;
   facts.sha256 = crypto.createHash("sha256").update(raw).digest("hex");
   facts.modifiedAt = fs.statSync(STORE).mtime.toISOString();
 
@@ -144,8 +147,17 @@ function main() {
     );
 }
 
-/** Copy the store aside, named by the day and its own hash. */
-function backup(dir) {
+/**
+ * Copy the store aside, named by the day and its own hash.
+ *
+ * WRITES THE BYTES RATHER THAN COPYING THE FILE. copyFileSync is the obvious
+ * call and fails on gcsfuse with EPERM — it asks for a copy-on-write or a
+ * mode-preserving copy that a bucket does not implement. That is invisible on a
+ * laptop, where the test passed, and showed up on the first real run. The bytes
+ * are already in memory from the verification, so writing them is both correct
+ * and one syscall cheaper.
+ */
+function backup(dir, raw) {
   try {
     fs.mkdirSync(dir, { recursive: true });
     const day = new Date().toISOString().slice(0, 10);
@@ -154,8 +166,8 @@ function backup(dir) {
     // Same hash as an existing copy means nothing changed since the last run —
     // writing it again would just churn object versions.
     if (fs.existsSync(target)) return { skipped: "identical copy already taken today" };
-    fs.copyFileSync(STORE, target);
-    return { written: target };
+    fs.writeFileSync(target, raw);
+    return { written: target, bytes: Buffer.byteLength(raw) };
   } catch (e) {
     return { failed: e.message };
   }
@@ -166,8 +178,16 @@ main();
 const dest = flag("--backup");
 // A backup of a store that does not parse is a backup of corruption, and would
 // push the last good copy further down the retention window.
-if (dest && typeof dest === "string" && problems.length === 0) facts.backup = backup(dest);
-else if (dest) facts.backup = { skipped: "store did not verify — nothing copied" };
+if (dest && typeof dest === "string" && problems.length === 0) {
+  facts.backup = backup(dest, contents);
+  // A backup that silently fails is worse than none: it reads as protection
+  // that is not there. The first real run failed exactly this way and the job
+  // still reported success.
+  if (facts.backup.failed)
+    problems.push(`The store verified but could not be copied to ${dest}: ${facts.backup.failed}`);
+} else if (dest) {
+  facts.backup = { skipped: "store did not verify — nothing copied" };
+}
 
 const ok = problems.length === 0;
 const report = { check: "hr-store-integrity", ok, store: STORE, ...facts, problems, warnings };
