@@ -321,6 +321,29 @@ function register(app, audit) {
         : Promise.resolve({ ok: false, skipped: "CAREERS_NOTIFY_TO is not set" }),
     ]);
 
+    // ALSO to stdout, not only the audit trail.
+    //
+    // The first real send failed because the Gmail API was not enabled in the
+    // project, and finding that out meant pulling the whole HR store out of its
+    // bucket to read one audit entry — a store that holds every employee record
+    // and every applicant's contact details. Diagnosing a mail problem must not
+    // require handling personal data. The audit entry stays, because "who was
+    // told what, when" is a record; this line is for whoever is on the end of a
+    // log query. Neither carries an address.
+    const line = {
+      severity: applicant.ok || staff.ok ? "INFO" : "ERROR",
+      event: "careers.notify",
+      applicationId: application.id,
+      applicantSent: !!applicant.ok,
+      staffSent: !!staff.ok,
+      staffRecipients: staffTo.length,
+      // Truncated: a provider error can be a whole HTML page, and the first
+      // line is always the part that says what to fix.
+      applicantError: applicant.ok ? null : String(applicant.error || applicant.skipped || "").slice(0, 180),
+      staffError: staff.ok ? null : String(staff.error || staff.skipped || "").slice(0, 180),
+    };
+    console.log(JSON.stringify(line));
+
     // Audited either way. A silent mail failure is how a pipeline quietly stops
     // reaching anybody, and the integrity job taught that lesson already.
     audit.record(req, {

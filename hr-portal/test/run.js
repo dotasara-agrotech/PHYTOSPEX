@@ -2391,6 +2391,34 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       }
     });
 
+    await check("a mail outcome reaches the LOGS, not only the audit trail", async () => {
+      // The first real failure was diagnosed by pulling the whole HR store out
+      // of its bucket to read one audit entry — a store holding every employee
+      // record. Diagnosing mail must not require handling personal data.
+      const publicRoutes = require("../routes/careersPublic");
+      const realSend = publicRoutes.mailer.send;
+      const realLog = console.log;
+      const lines = [];
+      console.log = (...a) => { lines.push(a.join(" ")); };
+      publicRoutes.mailer.send = async () => ({ ok: false, error: "Gmail API has not been used in project" });
+      try {
+        await apply({ email: "logvis@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+        await new Promise((r) => setTimeout(r, 120));
+      } finally {
+        console.log = realLog;
+        publicRoutes.mailer.send = realSend;
+      }
+      const entry = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } })
+        .find((j) => j && j.event === "careers.notify");
+      assert.ok(entry, "the outcome is logged as structured data");
+      assert.strictEqual(entry.severity, "ERROR");
+      assert.strictEqual(entry.applicantSent, false);
+      assert.match(entry.applicantError, /Gmail API/, "with enough to act on");
+      // And it must not turn the log into a place personal data lives.
+      const text = JSON.stringify(entry);
+      assert.ok(!text.includes("logvis@example.com"), "no applicant address in the log line");
+    });
+
     await check("what the applicant is told echoes none of their data back", () => {
       const notify = require("../lib/notify");
       const msg = notify.applicationReceived({ name: "Asha Kumari", formTitle: "Careers" });
