@@ -54,6 +54,19 @@
       // Rebuild the field set whenever the template changes: each one declares
       // what it needs, and showing a "joining date" box on a warning letter would
       // only invite somebody to fill it in.
+      // J09 -> J17. The Recruitment screen sets this when somebody is hired, so
+      // the letter opens on the right kind, for the right person, with the
+      // dates and title already in it. Consumed once and cleared: a stale
+      // prefill silently filling a later, unrelated letter would be worse than
+      // no prefill at all.
+      const handover = global.HRIssuePrefill || null;
+      global.HRIssuePrefill = null;
+      if (handover) {
+        if (kinds.some((k) => k.key === handover.kind)) kindSel.value = handover.kind;
+        if (handover.employeeId && employees.some((e) => e.id === handover.employeeId))
+          empSel.value = handover.employeeId;
+      }
+
       const buildFields = () => {
         const k = kinds.find((x) => x.key === kindSel.value);
         fieldBox.innerHTML = ""; inputs = {};
@@ -86,6 +99,17 @@
           fieldBox.append(el("div", { className: "notice", textContent:
             "Any figure you enter is printed on the letter and then discarded. It is never saved, so reissuing "
             + "this letter means typing it again." }));
+
+        // Only on the kind the handover was meant for — switching kinds by hand
+        // afterwards should give a clean form, not somebody else's dates.
+        if (handover && handover.kind === kindSel.value) {
+          for (const [name, value] of Object.entries(handover.prefill || {}))
+            if (inputs[name] && value != null && value !== "") inputs[name].value = String(value);
+          if (!fieldBox.querySelector(".cf-handover"))
+            fieldBox.append(el("div", { className: "notice good cf-handover", textContent:
+              "Role and dates carried over from the application this hire came from. Compensation is not, and "
+              + "never is — type it here and it is printed and discarded." }));
+        }
       };
       kindSel.onchange = buildFields;
       buildFields();

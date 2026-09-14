@@ -79,6 +79,12 @@ const MATRIX = {
   "careers:form": ["hr_admin"],
   "careers:export": ["hr_admin"],
   "careers:erase": ["hr_admin"],
+  // Turning an applicant into an employee. hr_admin only, and deliberately a
+  // separate permission from careers:decide — a manager may decide somebody is
+  // hired, which is a hiring judgement, but creating the personnel record is
+  // the act that puts a real person into the employee master and starts their
+  // onboarding. Those are different responsibilities and different blast radii.
+  "careers:hire": ["hr_admin"],
 
   // Oversight
   "audit:read": ["hr_admin"],
