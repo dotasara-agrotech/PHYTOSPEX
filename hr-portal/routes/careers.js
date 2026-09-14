@@ -20,6 +20,13 @@ const rbac = require("../lib/rbac");
 const pii = require("../lib/pii");
 const careers = require("../lib/careers");
 const resumes = require("../lib/resumes");
+// One list of employment types, not a second copy that drifts from it.
+const { EMPLOYMENT_TYPES } = require("./employees");
+// The same money-field list J17 redacts with. lib/pii.js does NOT catch these
+// — its embedding check ignores terms of three characters or fewer, so "ctc"
+// slips through `ctcAnnualInr` — and rather than widen that matcher under
+// every other route, hiring refuses the names it knows are compensation.
+const { MONEY_FIELDS } = require("./letters");
 
 const clean = (s) => String(s ?? "").trim();
 
@@ -385,6 +392,165 @@ function register(app, audit, requireAuth) {
       "Cache-Control": "no-store, private",
     });
     fs.createReadStream(full).pipe(res);
+  });
+
+  /**
+   * Hire: turn an application into an employee record.
+   *
+   * WHY THIS EXISTS. J17 can already issue an offer letter, and J09 already
+   * knows who was hired, but nothing joined them — so hiring somebody meant
+   * re-typing their name, email and phone into the letter form from a record
+   * two tabs away. That is exactly where a transcription error lands on company
+   * letterhead. A letter is issued to an employeeId, so the employee record is
+   * the bridge, and this is the one place it gets built from an application.
+   *
+   * WHAT CARRIES OVER AND WHAT DOES NOT. Name, email and phone come from what
+   * the applicant typed — nobody re-keys them. The applicant's address becomes
+   * `personalEmail`, NOT `workEmail`: they do not have a work address yet, and
+   * putting a personal one in the work field is how it ends up unmasked in
+   * every list view. Everything a job has and an application does not —
+   * employee code, designation, joining date, manager — is supplied here,
+   * because an application records what somebody applied for and an employment
+   * record states what they were actually hired as. The domain they applied
+   * under is not a job title.
+   *
+   * WHAT IT DELIBERATELY WILL NOT DO. It does not take compensation, and it
+   * never will: lib/pii.js refuses to store salary until J08 lands, and the
+   * offer letter carries the figure at render time only. Hiring through here
+   * changes nothing about that — the figure is still typed when the letter is
+   * issued, and still never stored.
+   */
+  app.post("/api/v1/careers/applications/:id/hire", requireAuth, rbac.require("careers:hire"), pii.rejectRestricted, (req, res) => {
+    const found = db.findApplication(req.params.id);
+    if (!found) return res.status(404).json({ error: "not_found" });
+
+    if (found.hiredEmployeeId) {
+      const existing = db.findEmployee(found.hiredEmployeeId);
+      return res.status(409).json({
+        error: "already_hired",
+        message: `This application is already linked to ${existing ? existing.empCode : "an employee record"}.`,
+        employeeId: found.hiredEmployeeId,
+      });
+    }
+
+    const b = req.body || {};
+
+    // Compensation does not travel from an application to an employee record,
+    // and saying so out loud beats quietly ignoring the field: somebody who
+    // sends a CTC here believes it landed somewhere.
+    const money = Object.keys(b).filter((k) => MONEY_FIELDS.has(k));
+    if (money.length)
+      return res.status(422).json({
+        error: "restricted_field",
+        message:
+          "Compensation is not stored by this portal and is not part of hiring. It is typed when the letter is " +
+          "issued, printed, and discarded — field-level encryption (J08) on managed keys (B10) would have to land " +
+          "before a figure could be held anywhere.",
+        fields: money,
+        blockedBy: ["J08", "B10", "D08"],
+      });
+
+    const empCode = clean(b.empCode);
+    const designation = clean(b.designation);
+    const joinedOn = clean(b.joinedOn);
+    if (!empCode || !designation || !joinedOn)
+      return res.status(400).json({
+        error: "invalid",
+        message: "empCode, designation and joinedOn are required — an application says what somebody applied for, not what they were hired as.",
+      });
+    if (db.findEmployeeByCode(empCode))
+      return res.status(409).json({ error: "duplicate", message: `Employee code ${empCode} already exists.` });
+    if (b.managerId && !db.findEmployee(b.managerId))
+      return res.status(400).json({ error: "invalid", message: "managerId does not match an employee." });
+
+    // Default the employment type from what they applied for, but let it be
+    // overridden: people are hired full-time off an internship application.
+    const applied = String((found.answers || {}).opening_type || "").toLowerCase();
+    const employmentType = clean(b.employmentType) || (applied.includes("intern") ? "intern" : "full_time");
+    if (!EMPLOYMENT_TYPES.includes(employmentType))
+      return res.status(400).json({ error: "invalid", message: `employmentType must be one of ${EMPLOYMENT_TYPES.join(", ")}.` });
+
+    const emp = {
+      id: db.uid(),
+      empCode,
+      name: found.name,
+      workEmail: clean(b.workEmail) || null,
+      designation,
+      department: clean(b.department) || found.domain || null,
+      managerId: b.managerId || null,
+      employmentType,
+      joinedOn,
+      exitedOn: null,
+      status: "onboarding",
+      location: clean(b.location) || null,
+      // The applicant's own address and number. Sensitive, masked in lists.
+      personalEmail: found.email,
+      phone: found.phone,
+      dob: null,
+      address: null,
+      emergencyContact: null,
+      // The join, kept on both records so either one explains the other.
+      fromApplicationId: found.id,
+      createdAt: db.nowIso(),
+      updatedAt: db.nowIso(),
+    };
+    db.addEmployee(emp);
+
+    const notes = [...(found.notes || [])];
+    notes.push({
+      by: req.actor.email,
+      text: `Hired as ${designation} (${employmentType.replace("_", " ")}), joining ${joinedOn} — employee ${empCode}`,
+      at: db.nowIso(),
+      system: true,
+    });
+    const updated = db.updateApplication(found.id, {
+      status: "hired",
+      hiredEmployeeId: emp.id,
+      notes,
+      decidedBy: req.actor.email,
+      decidedAt: db.nowIso(),
+    });
+
+    audit.record(req, {
+      action: "careers.application.hired",
+      subjectType: "application",
+      subjectId: found.id,
+      fields: ["name", "personalEmail", "phone"],
+      detail: `${found.name} -> employee ${empCode} as ${designation}; contact details copied from the application`,
+    });
+    audit.record(req, {
+      action: "employee.created",
+      subjectType: "employee",
+      subjectId: emp.id,
+      fields: pii.sensitiveFieldsIn(emp),
+      detail: `${emp.name} (${emp.empCode}) created from application ${found.id}`,
+    });
+
+    // Which letter this hire actually wants. An intern gets an internship
+    // offer, not an offer of employment — issuing the wrong one is a contract
+    // mistake, so the answer comes from here rather than from whoever is
+    // clicking. The parameters below are a PREFILL, never an issue: the letter
+    // is still issued deliberately through J17, and the figure is still typed
+    // there and never stored.
+    const isIntern = employmentType === "intern";
+    res.status(201).json({
+      employee: emp,
+      application: detailView(updated),
+      nextLetter: {
+        kind: isIntern ? "internship_offer" : "offer_letter",
+        employeeId: emp.id,
+        prefill: {
+          designation,
+          joiningDate: joinedOn,
+          ...(emp.location ? { location: emp.location } : {}),
+          ...(b.managerId ? { reportingTo: (db.findEmployee(b.managerId) || {}).name } : {}),
+          ...(isIntern && clean(b.endDate) ? { endDate: clean(b.endDate) } : {}),
+        },
+        note: isIntern
+          ? "Stipend is typed when the letter is issued and is never stored (J08)."
+          : "Compensation is typed when the letter is issued and is never stored (J08).",
+      },
+    });
   });
 
   /**

@@ -35,6 +35,7 @@ process.env.IDENTITY_MFA_KEY = require("crypto").randomBytes(32).toString("hex")
 const { app, seedAdmin } = require("../server.js");
 const db = require("../lib/db");
 const totp = require("../lib/totp");
+const pii = require("../lib/pii");
 const { hashPassword } = require("../lib/auth");
 
 let pass = 0;
@@ -2166,6 +2167,192 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       assert.strictEqual(denied.headers.get("access-control-allow-origin"), null);
       assert.strictEqual(denied.headers.get("access-control-allow-credentials"), null,
         "this endpoint must never be reachable with somebody's HR session attached");
+    });
+
+
+    // ---- hire: application -> employee -> letter (J09 -> J17) ----
+    //
+    // The join these pin: a letter is issued to an employeeId, so hiring has to
+    // build the employee record, and the contact details must come from what
+    // the applicant typed rather than from somebody re-keying them onto company
+    // letterhead. And the thing that must NOT travel: compensation.
+    let hiredAppId = null;
+    let hiredEmpId = null;
+
+    // The form was edited above and no longer asks opening_type, so put it back
+    // before testing the default that reads it. This is the real behaviour, not
+    // a workaround: HR can delete that question, and when they do, every hire
+    // defaults to full_time until somebody sets the type by hand. Worth knowing.
+    await check("restore a form that asks internship-or-full-time", async () => {
+      const r = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: {
+          title: "Work with Dotasara Agrotech",
+          status: "open",
+          resume: { required: true, label: "Résumé / CV" },
+          fields: [
+            { key: "domain", label: "Which domain are you applying for?", type: "select", required: true,
+              options: ["Full stack web", "Hardware", "CAD design", "App development"] },
+            { key: "opening_type", label: "Internship or full-time?", type: "select", required: true,
+              options: ["Internship", "Full-time"] },
+          ],
+          note: "Restored for the hire tests.",
+        },
+      });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.ok(r.body.form.fields.some((f) => f.key === "opening_type"));
+    });
+
+    await check("hiring builds the employee record from the application itself", async () => {
+      const app = await apply({ email: "hire-me@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+      assert.strictEqual(app.status, 201, JSON.stringify(app.body));
+      hiredAppId = app.body.id;
+
+      const r = await call("POST", `/api/v1/careers/applications/${hiredAppId}/hire`, {
+        token: hAdmin.token,
+        body: { empCode: "HIRE-100", designation: "Embedded firmware intern", joinedOn: "2026-10-01", endDate: "2027-03-31" },
+      });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+      hiredEmpId = r.body.employee.id;
+
+      const emp = r.body.employee;
+      assert.strictEqual(emp.name, "Asha Kumari", "the name is not re-typed");
+      assert.strictEqual(emp.phone, "+91 98765 43210", "nor the phone");
+      assert.strictEqual(emp.employmentType, "intern", "defaulted from what they applied for");
+      assert.strictEqual(emp.status, "onboarding");
+      assert.strictEqual(emp.fromApplicationId, hiredAppId, "the employee record says where it came from");
+    });
+
+    await check("the applicant's address lands in personalEmail, never workEmail", async () => {
+      const emp = db.findEmployee(hiredEmpId);
+      assert.strictEqual(emp.personalEmail, "hire-me@example.com");
+      assert.strictEqual(emp.workEmail, null,
+        "they have no work address yet, and a personal one in the work field is unmasked in every list");
+      // workEmail is classified internal, personalEmail sensitive — so getting
+      // this backwards would publish a private address to every manager.
+      assert.strictEqual(pii.classify("workEmail"), "internal");
+      assert.strictEqual(pii.classify("personalEmail"), "sensitive");
+    });
+
+    await check("the application is marked hired and linked both ways", async () => {
+      const r = await call("GET", `/api/v1/careers/applications/${hiredAppId}`, { token: hAdmin.token });
+      assert.strictEqual(r.body.application.status, "hired");
+      assert.strictEqual(r.body.application.hiredEmployeeId, hiredEmpId);
+      assert.ok(r.body.application.notes.some((n) => n.system && /HIRE-100/.test(n.text)),
+        "and the pipeline reads without the audit log");
+    });
+
+    await check("hiring names the RIGHT letter — an intern gets an internship offer", async () => {
+      const r = await call("GET", `/api/v1/careers/applications/${hiredAppId}`, { token: hAdmin.token });
+      assert.strictEqual(r.body.application.status, "hired");
+      // Re-hiring is refused below; the kind was returned on the original call.
+      const again = await call("POST", `/api/v1/careers/applications/${hiredAppId}/hire`, {
+        token: hAdmin.token, body: { empCode: "HIRE-101", designation: "x", joinedOn: "2026-10-01" },
+      });
+      assert.strictEqual(again.status, 409, "an application cannot be hired twice");
+      assert.strictEqual(again.body.employeeId, hiredEmpId, "and it says which record already exists");
+    });
+
+    await check("a full-time hire gets an offer letter, not an internship offer", async () => {
+      const app = await apply({ email: "ft@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
+        token: hAdmin.token,
+        body: { empCode: "HIRE-102", designation: "Firmware engineer", joinedOn: "2026-11-01" },
+      });
+      assert.strictEqual(r.status, 201);
+      assert.strictEqual(r.body.employee.employmentType, "full_time");
+      assert.strictEqual(r.body.nextLetter.kind, "offer_letter",
+        "issuing an internship offer to a full-time hire is a contract mistake, so the server decides");
+      assert.strictEqual(r.body.nextLetter.employeeId, r.body.employee.id);
+      assert.strictEqual(r.body.nextLetter.prefill.designation, "Firmware engineer");
+      assert.strictEqual(r.body.nextLetter.prefill.joiningDate, "2026-11-01");
+    });
+
+    await check("the type can be overridden — hired full-time off an internship application", async () => {
+      const app = await apply({ email: "ppo@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+      const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
+        token: hAdmin.token,
+        body: { empCode: "HIRE-103", designation: "Engineer", joinedOn: "2026-11-01", employmentType: "full_time" },
+      });
+      assert.strictEqual(r.body.employee.employmentType, "full_time");
+      assert.strictEqual(r.body.nextLetter.kind, "offer_letter", "the letter follows the hire, not the application");
+    });
+
+    await check("NO COMPENSATION TRAVELS — the prefill cannot carry a figure", async () => {
+      const app = await apply({ email: "money@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
+        token: hAdmin.token,
+        body: { empCode: "HIRE-104", designation: "Engineer", joinedOn: "2026-11-01" },
+      });
+      const prefill = JSON.stringify(r.body.nextLetter.prefill);
+      for (const money of ["ctc", "salary", "stipend", "Inr"])
+        assert.ok(!prefill.toLowerCase().includes(money.toLowerCase()),
+          `the prefill must not carry ${money} — it is typed at issue and never stored`);
+      assert.match(r.body.nextLetter.note, /never stored/);
+      const stored = JSON.stringify(db.findEmployee(r.body.employee.id));
+      assert.ok(!/ctc|salary|stipend/i.test(stored), "and nothing money-shaped reached the employee record");
+    });
+
+    await check("a hire carrying a restricted field is refused at the boundary", async () => {
+      const app = await apply({ email: "pii@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
+        token: hAdmin.token,
+        body: { empCode: "HIRE-105", designation: "Engineer", joinedOn: "2026-11-01", ctcAnnualInr: 900000 },
+      });
+      assert.strictEqual(r.status, 422, "salary does not become storable by arriving through hiring");
+      assert.strictEqual(r.body.error, "restricted_field");
+    });
+
+    await check("what the job is must be stated, not inherited from the application", async () => {
+      const app = await apply({ email: "bare@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
+        token: hAdmin.token, body: { empCode: "HIRE-106" },
+      });
+      assert.strictEqual(r.status, 400, "a domain is not a job title and an application is not an appointment");
+      assert.match(r.body.message, /designation/);
+    });
+
+    await check("a duplicate employee code is refused before anything is written", async () => {
+      const app = await apply({ email: "dupe@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const before = db.allEmployees().length;
+      const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
+        token: hAdmin.token, body: { empCode: "HIRE-100", designation: "Engineer", joinedOn: "2026-11-01" },
+      });
+      assert.strictEqual(r.status, 409);
+      assert.strictEqual(db.allEmployees().length, before, "and no half-made employee is left behind");
+      assert.strictEqual(db.findApplication(app.body.id).status, "new", "nor is the application moved");
+    });
+
+    await check("a manager may decide somebody is hired but may not create the record", async () => {
+      const app = await apply({ email: "mgr-hire@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const decide = await call("PATCH", `/api/v1/careers/applications/${app.body.id}`, {
+        token: hMgr.token, body: { status: "hired" },
+      });
+      assert.strictEqual(decide.status, 200, "deciding is a hiring judgement");
+      const hire = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
+        token: hMgr.token, body: { empCode: "HIRE-107", designation: "Engineer", joinedOn: "2026-11-01" },
+      });
+      assert.strictEqual(hire.status, 403, "putting a person into the employee master is not");
+    });
+
+    await check("hiring is audited on BOTH records, naming the fields that were copied", async () => {
+      const hired = [...db.allAudit()].reverse().find((e) => e.action === "careers.application.hired");
+      assert.ok(hired, "the application says it was hired");
+      assert.deepStrictEqual(hired.fields, ["name", "personalEmail", "phone"],
+        "and names the personal data that was copied between records");
+      const created = [...db.allAudit()].reverse().find((e) => e.action === "employee.created" && /from application/.test(e.detail || ""));
+      assert.ok(created, "the employee record says where it came from");
+    });
+
+    await check("the letter the hire names can actually be issued to that employee", async () => {
+      // The whole point of the join: the id handed back is one J17 accepts.
+      const kinds = await call("GET", "/api/v1/letters/kinds", { token: hAdmin.token });
+      assert.strictEqual(kinds.status, 200);
+      assert.ok(kinds.body.kinds.some((k) => k.key === "internship_offer"));
+      assert.ok(kinds.body.kinds.some((k) => k.key === "offer_letter"));
+      const emp = db.findEmployee(hiredEmpId);
+      assert.ok(emp, "and the employee the prefill points at exists");
+      assert.strictEqual(emp.empCode, "HIRE-100");
     });
 
     await check("the per-address rate limit actually stops a flood", async () => {

@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 177 checks
+npm test             # 191 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -177,6 +177,45 @@ both of which the client chooses. Files are written under a generated UUID, mode
 `0600`, in a directory nothing serves statically; the only route to those bytes
 is authenticated, RBAC-checked and audited, and streams them as an attachment.
 
+### Hiring somebody: application -> employee -> letter
+
+`POST /api/v1/careers/applications/:id/hire` is the join J09 and J17 were missing.
+A letter is issued to an `employeeId`, so hiring has to build the employee
+record — and before this existed, that meant re-typing a candidate's name, email
+and phone from one tab into another, which is exactly where a transcription
+error ends up printed on company letterhead.
+
+- **Name, email and phone carry over.** Nobody re-keys them. The applicant's
+  address becomes `personalEmail`, never `workEmail`: they have no work address
+  yet, and `workEmail` is classified `internal` while `personalEmail` is
+  `sensitive` — getting that backwards publishes a private address into every
+  list view.
+- **What the job is must be stated.** Employee code, designation, joining date
+  and manager are supplied at hire time, because an application records what
+  somebody applied *for* and an employment record states what they were hired
+  *as*. The domain they picked is not a job title.
+- **The server picks the letter.** An intern gets `internship_offer`, a
+  full-time hire gets `offer_letter`. Issuing the wrong one is a contract
+  mistake, so it is not left to whoever is clicking. The employment type
+  defaults from what they applied for and can be overridden — people are hired
+  full-time off an internship application.
+- **Compensation does not travel, and the endpoint says so out loud.** A request
+  carrying `ctcAnnualInr` or `stipendMonthlyInr` is refused with 422 naming
+  J08/B10, rather than quietly ignored: somebody who sends a figure believes it
+  landed somewhere. Note that `lib/pii.js` does *not* catch these — its
+  embedding check skips terms of three characters or fewer, so `ctc` slips
+  through `ctcAnnualInr` — which is why hiring reuses J17's `MONEY_FIELDS`
+  rather than relying on the generic guard.
+- **`careers:hire` is its own permission, `hr_admin` only.** A manager may
+  decide somebody is hired — that is a hiring judgement — but creating the
+  personnel record starts a real person's employment and onboarding. Different
+  responsibility, different blast radius.
+
+Both records point at each other afterwards (`application.hiredEmployeeId`,
+`employee.fromApplicationId`), and both sides are audited. Deleting the
+application does not delete the employee: the employment record stands on its
+own statutory footing.
+
 ### The public intake, and the trade it makes
 
 `/api/v1/careers/public/*` holds the **only unauthenticated routes in this
@@ -249,8 +288,30 @@ with a `501` naming its blockers rather than 404-ing:
 - **JSON file store**, single writer, like the grower portal. `D01` migrates both
   to Postgres. The audit array is never trimmed — it is a compliance artefact,
   not a ring buffer.
-- **Leave day-counting is whole days**, inclusive. Half-days and holiday-calendar
-  exclusion are not modelled.
+
+  Read that as an operational risk, not just a schema one: **every write rewrites
+  the whole file**, onto a gcsfuse-mounted bucket, and `fs.writeFileSync` there is
+  not atomic. An instance killed mid-write can leave a truncated store. What keeps
+  the single-writer assumption honest is `maxScale=1` on the Cloud Run service —
+  do not raise it before `D01`, because two instances would silently clobber each
+  other's writes.
+
+  What stands behind the store today: GCS **object versioning** plus a lifecycle
+  rule keeping the 20 most recent generations and expiring noncurrent ones after
+  30 days, and GCS soft delete at 7 days. Both are on the HR bucket and on the
+  identity bucket, which holds every staff credential. That is a recovery path,
+  not a backup strategy, and **nothing alerts on corruption** —
+  `GET /api/v1/audit/verify` would detect a broken chain and nothing runs it on a
+  schedule.
+
+### Leave is costed in working days (J20)
+
+The bullet that used to sit above said leave was counted in whole days with no
+half-days and no holiday exclusion. That was true before `J20` and is not now —
+weekends and public holidays do not come out of an entitlement, half-days are
+supported, and restricted holidays are shown but still charged. Left recorded
+here because a README that still describes a limitation somebody fixed is how it
+gets rebuilt.
 
 ## Checking the store is still intact
 
@@ -303,7 +364,7 @@ routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 lib/    careers.js  resumes.js             ← J09 form definition, and file handling
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
         careers.js                         ← J09 screen, fetched on demand
-test/   run.js                             ← 177 checks, security-first
+test/   run.js                             ← 191 checks, security-first
 ```
 
 The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document
