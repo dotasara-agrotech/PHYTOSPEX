@@ -433,7 +433,7 @@ against the checkout on 10 Aug 2026.*
 | **K10** | Content engine | Blog, case studies, knowledge base, press | K02 | L | ⬜ |
 | **K11** | Careers page → ATS | Applicants flow into the HR pipeline | J09, K02 | S | ✅ |
 | **K12** | Privacy-preserving analytics | Conversion insight without PII leakage | K02, D08 | S | ⬜ |
-| **K13** | Email/SMS/WhatsApp automation | Lead nurture, order updates, reminders | K05 | M | ⬜ |
+| **K13** | Email/SMS/WhatsApp automation | Lead nurture, order updates, reminders | K05 | M | 🟡 |
 | **K14** ★ | Legal pages | Privacy policy, T&C, refund, shipping, warranty (DPDP notice) | A11 | S | 🟡 |
 | **K15** | Demo booking & pilot enquiry | Structured pilot pipeline for institutions | K05 | S | ⬜ |
 | **K16** | Trust & social proof | Testimonials, certifications, field results | K10 | M | ⬜ |

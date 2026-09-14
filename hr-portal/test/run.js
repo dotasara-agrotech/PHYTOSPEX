@@ -2355,6 +2355,154 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       assert.strictEqual(emp.empCode, "HIRE-100");
     });
 
+
+    // ---- transactional email (K13) ----
+    //
+    // The property that matters most here is negative: mail is the least
+    // reliable thing in the request and an applicant must never lose their
+    // application to it.
+    await check("a submission still succeeds when the mailer is completely broken", async () => {
+      const publicRoutes = require("../routes/careersPublic");
+      const realSend = publicRoutes.mailer.send;
+      publicRoutes.mailer.send = async () => { throw new Error("mail server on fire"); };
+      try {
+        const r = await apply({ email: "mail-down@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+        assert.strictEqual(r.status, 201, "the application is stored and acknowledged regardless");
+        assert.ok(db.findApplication(r.body.id), "and it is really in the store");
+      } finally {
+        publicRoutes.mailer.send = realSend;
+      }
+    });
+
+    await check("a failed send is audited rather than swallowed", async () => {
+      const publicRoutes = require("../routes/careersPublic");
+      const realSend = publicRoutes.mailer.send;
+      publicRoutes.mailer.send = async () => ({ ok: false, error: "token exchange failed (401)" });
+      try {
+        await apply({ email: "mail-fail@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+        // The send happens after the response, so give it a tick to land.
+        await new Promise((r) => setTimeout(r, 120));
+        const entry = [...db.allAudit()].reverse().find((e) => e.action === "careers.application.notify_failed");
+        assert.ok(entry, "a pipeline that quietly stops reaching anybody is the failure mode");
+        assert.strictEqual(entry.outcome, "error");
+        assert.match(entry.detail, /not sent/);
+      } finally {
+        publicRoutes.mailer.send = realSend;
+      }
+    });
+
+    await check("what the applicant is told echoes none of their data back", () => {
+      const notify = require("../lib/notify");
+      const msg = notify.applicationReceived({ name: "Asha Kumari", formTitle: "Careers" });
+      const body = `${msg.subject}\n${msg.text}`;
+      // Email is the least controlled place their data could end up. They know
+      // what they wrote; the message confirms receipt and says what happens next.
+      for (const leak of ["asha@example.com", "+91", "98765", "Hardware", "cv.pdf", "résumé.pdf"])
+        assert.ok(!body.includes(leak), `the acknowledgement must not carry ${leak}`);
+      assert.match(body, /Asha/, "it is addressed to them by first name");
+      assert.match(body, /two weeks/, "and says how long a reply takes");
+      assert.match(body, /deleted/, "and how to ask for erasure");
+    });
+
+    await check("what STAFF are told is a pointer, not the record", () => {
+      const notify = require("../lib/notify");
+      const msg = notify.applicationForStaff({
+        name: "Asha Kumari", domain: "Hardware", openingType: "Internship",
+        portalUrl: "https://hr.example", applicationId: "abc-123",
+      });
+      const body = `${msg.subject}\n${msg.text}`;
+      assert.match(body, /Asha Kumari/, "enough to triage from a phone");
+      assert.match(body, /Hardware/);
+      assert.match(body, /hr\.example\/#\/careers/, "and a way in");
+      // Mailing the record around would undo the masking and the audited read.
+      for (const leak of ["asha@example.com", "+91 98765", "98765 43210"])
+        assert.ok(!body.includes(leak), `staff mail must not carry ${leak}`);
+    });
+
+    await check("a non-ASCII name survives the headers", () => {
+      const { buildMessage, encodeHeader } = require("../../shared/email");
+      // A raw UTF-8 byte in a header is a protocol violation and gets mangled.
+      assert.match(encodeHeader("आशा कुमारी"), /^=\?UTF-8\?B\?/);
+      assert.strictEqual(encodeHeader("Asha Kumari"), "Asha Kumari", "ASCII is left alone");
+      const msg = buildMessage({
+        to: "a@b.c", from: "hr@d.e", fromName: "आशा", subject: "नमस्ते", text: "शुभकामनाएँ",
+      });
+      assert.ok(!/[^\x00-\x7f]/.test(msg.split("\r\n\r\n")[0]), "no raw non-ASCII reaches a header");
+      assert.match(msg, /Content-Type: text\/plain; charset="UTF-8"/);
+      assert.match(msg, /Auto-Submitted: auto-generated/, "so an auto-responder does not reply forever");
+    });
+
+    await check("an unconfigured mailer reports rather than pretends", async () => {
+      const { createMailer } = require("../../shared/email");
+      const m = createMailer({ env: {} });
+      assert.strictEqual(m.configured, false);
+      const r = await m.send({ to: "x@y.z", subject: "s", text: "t" });
+      assert.strictEqual(r.ok, false);
+      assert.ok(r.skipped, "it says it did not send");
+      assert.ok(r.wouldSend, "and what it would have sent");
+      assert.match(m.describe(), /NOT CONFIGURED/);
+    });
+
+    await check("gmail transport without both settings is not treated as configured", () => {
+      const { createMailer } = require("../../shared/email");
+      assert.strictEqual(createMailer({ env: { MAIL_TRANSPORT: "gmail" } }).configured, false);
+      assert.strictEqual(createMailer({ env: { MAIL_TRANSPORT: "gmail", MAIL_SENDER: "a@b.c" } }).configured, false);
+      const full = createMailer({ env: { MAIL_TRANSPORT: "gmail", MAIL_SENDER: "a@b.c", MAIL_SERVICE_ACCOUNT: "sa@p.iam" } });
+      assert.strictEqual(full.configured, true);
+      assert.match(full.describe(), /configured/);
+    });
+
+    await check("a send that fails resolves — it never throws at the caller", async () => {
+      const { createMailer } = require("../../shared/email");
+      const m = createMailer({
+        env: { MAIL_TRANSPORT: "gmail", MAIL_SENDER: "a@b.c", MAIL_SERVICE_ACCOUNT: "sa@p.iam" },
+        fetch: async () => { throw new Error("network gone"); },
+      });
+      const r = await m.send({ to: "x@y.z", subject: "s", text: "t" });
+      assert.strictEqual(r.ok, false);
+      assert.match(r.error, /network gone/, "reported, not thrown");
+    });
+
+    await check("the token exchange names the usual cause when Workspace has not authorised it", async () => {
+      const { createMailer } = require("../../shared/email");
+      const m = createMailer({
+        env: { MAIL_TRANSPORT: "gmail", MAIL_SENDER: "a@b.c", MAIL_SERVICE_ACCOUNT: "sa@p.iam" },
+        fetch: async (url) => {
+          if (String(url).includes("metadata")) return { ok: true, text: async () => JSON.stringify({ access_token: "t" }) };
+          if (String(url).includes("signJwt")) return { ok: true, json: async () => ({ signedJwt: "jwt" }) };
+          return { ok: false, status: 401, text: async () => '{"error":"unauthorized_client"}' };
+        },
+      });
+      const r = await m.send({ to: "x@y.z", subject: "s", text: "t" });
+      assert.strictEqual(r.ok, false);
+      assert.match(r.error, /admin console/, "so nobody has to decode 'unauthorized_client'");
+    });
+
+    await check("a configured mailer actually posts a base64url message to Gmail", async () => {
+      const { createMailer } = require("../../shared/email");
+      let posted = null;
+      const m = createMailer({
+        env: { MAIL_TRANSPORT: "gmail", MAIL_SENDER: "hr@dotasara.test", MAIL_SERVICE_ACCOUNT: "sa@p.iam" },
+        fetch: async (url, init) => {
+          if (String(url).includes("metadata")) return { ok: true, text: async () => JSON.stringify({ access_token: "own" }) };
+          if (String(url).includes("signJwt")) return { ok: true, json: async () => ({ signedJwt: "signed" }) };
+          if (String(url).includes("oauth2")) return { ok: true, json: async () => ({ access_token: "scoped" }) };
+          posted = { url: String(url), init };
+          return { ok: true, json: async () => ({ id: "msg-1" }) };
+        },
+      });
+      const r = await m.send({ to: "someone@example.com", subject: "Hello", text: "Body", replyTo: "reply@example.com" });
+      assert.strictEqual(r.ok, true);
+      assert.strictEqual(r.id, "msg-1");
+      assert.match(posted.url, /gmail\.googleapis\.com/);
+      assert.match(posted.init.headers.authorization, /Bearer scoped/, "the delegated token, not the runtime one");
+      const raw = JSON.parse(posted.init.body).raw;
+      assert.ok(!/[+/=]/.test(raw), "base64url, not base64 — Gmail rejects the wrong alphabet");
+      const decoded = Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+      assert.match(decoded, /^From: Dotasara Agrotech <hr@dotasara\.test>/m);
+      assert.match(decoded, /^Reply-To: reply@example\.com/m);
+    });
+
     await check("the per-address rate limit actually stops a flood", async () => {
       const publicRoutes = require("../routes/careersPublic");
       const was = publicRoutes.LIMITS.perIpPerHour;
