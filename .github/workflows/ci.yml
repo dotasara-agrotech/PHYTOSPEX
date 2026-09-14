@@ -439,6 +439,39 @@ jobs:
           done
           test "$bad" = "0" || exit 1
 
+      # The image nobody built.
+      #
+      # The containers matrix above covers the three portals, and this site was
+      # never in it — so when R01 moved the palette into shared/ui and
+      # src/styles/tokens.css started climbing out of website/, the image stopped
+      # building and NOTHING said so. It stayed broken from 2026-08-10 until it
+      # was found by hand while trying to deploy, five weeks later, with the live
+      # revision stale the whole time.
+      #
+      # It is here rather than in the containers matrix because that job also
+      # asserts the image does not run as root, and nginx:alpine does. That is a
+      # real question, and a separate one from "does this build at all".
+      - name: The website image still builds
+        working-directory: ${{ github.workspace }}
+        run: |
+          docker build -f website/Dockerfile -t phx-website:ci .
+          id=$(docker run -d -p 18080:8080 phx-website:ci)
+          for i in $(seq 1 20); do
+            curl -sf -o /dev/null http://localhost:18080/ && break || sleep 0.5
+          done
+          fail=0
+          for path in / /careers /hi/careers /careers.js /products/phytospex.pdf; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080$path)
+            echo "  $path -> $code"
+            test "$code" = "200" || fail=1
+          done
+          # A missing page must be a real 404, not a soft one (see nginx.conf).
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/no-such-page)
+          echo "  /no-such-page -> $code"
+          test "$code" = "404" || fail=1
+          docker rm -f "$id" >/dev/null
+          test "$fail" = "0" || { echo "FAIL: the built image does not serve the site"; exit 1; }
+
       - name: Structured data must be valid JSON
         working-directory: website
         run: |
