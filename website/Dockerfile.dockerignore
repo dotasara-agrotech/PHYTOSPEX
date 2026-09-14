@@ -1,0 +1,47 @@
+# Context filter for the WEBSITE image only.
+#
+# BuildKit reads `<dockerfile>.dockerignore` in preference to the root
+# `.dockerignore` when it exists, which is the whole reason this file does.
+# The root one excludes `website` outright — correct for the three portal
+# images, which have no business carrying a marketing site, and fatal for this
+# one, which IS the marketing site. Rather than loosen the root file and fatten
+# every portal image, the website states its own context here.
+#
+# What it must keep, and why — both are build-stage only, neither reaches the
+# nginx runtime image:
+#   website/      the site itself
+#   shared/       R01 put the palette in shared/ui/tokens.css, which
+#                 src/styles/tokens.css imports by climbing out of website/;
+#                 and src/pages/products/[slug].pdf.ts requires
+#                 shared/pdf/layout.js to generate the dealer sheet at build.
+
+# Rebuilt inside the image.
+**/node_modules
+**/npm-debug.log
+*.log
+website/dist
+website/.astro
+
+# Nothing else belongs in this image's context.
+.git
+.github
+.claude
+android-app
+firmware
+docs
+scripts
+portal
+hr-portal
+sales-portal
+
+# NOTE: no `**/data` rule here, deliberately. It reads as "keep dev stores out",
+# but this context's only remaining data directory is website/src/data — the
+# product catalogue the pages are built from — and excluding it fails the build
+# with an unresolved import. The portal stores are already gone with the portal
+# directories above.
+
+# Cruft
+.DS_Store
+**/.DS_Store
+**/.claude-flow
+**/.claude
