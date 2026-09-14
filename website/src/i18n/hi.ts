@@ -22,6 +22,7 @@ export const hi: Record<keyof typeof en, string> = {
   "nav.howItWorks": "यह कैसे काम करता है",
   "nav.about": "हमारे बारे में",
   "nav.contact": "संपर्क",
+  "nav.careers": "करियर",
   "nav.menu": "मेन्यू",
   "nav.skip": "मुख्य सामग्री पर जाएँ",
 
@@ -325,6 +326,35 @@ export const hi: Record<keyof typeof en, string> = {
   "faq.a8":
     "हमें ईमेल कीजिए — अपना ज़िला, आप क्या उगाते हैं, और लगभग कितनी ज़मीन है। बातचीत शुरू करने के लिए सचमुच इतना ही चाहिए। हम दो कार्यदिवस में जवाब देते हैं।",
   "faq.more": "कोई सवाल जिसका जवाब यहाँ नहीं है?",
+
+
+  /* --- Careers (K11) --- */
+  "careers.title": "करियर",
+  "careers.lede":
+    "हम एक छोटी टीम हैं जो खेती के यंत्र और उन्हें चलाने वाला सॉफ़्टवेयर बनाती है। अगर आप ऐसा कुछ बनाना चाहते हैं जो सचमुच खेत तक पहुँचे, तो बताइए आपने अब तक क्या बनाया है।",
+  "careers.loading": "आवेदन फ़ॉर्म खुल रहा है…",
+  "careers.unavailable":
+    "अभी फ़ॉर्म नहीं खुल पाया। कुछ मिनट बाद फिर कोशिश कीजिए, या हमें सीधे ईमेल कर दीजिए।",
+  "careers.form.name": "पूरा नाम",
+  "careers.form.email": "ईमेल",
+  "careers.form.phone": "फ़ोन नंबर",
+  "careers.form.resume": "रिज़्यूमे / CV",
+  "careers.form.resumeHelp": "PDF, DOC या DOCX, अधिकतम 5 MB।",
+  "careers.form.required": "ज़रूरी",
+  "careers.form.optional": "वैकल्पिक",
+  "careers.form.choose": "एक चुनिए…",
+  "careers.form.consent":
+    "मैं सहमत हूँ कि दोतासरा एग्रोटेक मेरे आवेदन और रिज़्यूमे को नौकरी पर विचार के लिए रख सकती है, और मैं कभी भी इसे हटाने के लिए कह सकता/सकती हूँ।",
+  "careers.form.submit": "आवेदन भेजिए",
+  "careers.form.sending": "भेजा जा रहा है…",
+  "careers.form.fixErrors": "कृपया चिह्नित ख़ानों को जाँच लीजिए।",
+  "careers.success.title": "आवेदन मिल गया।",
+  "careers.success.body":
+    "हर आवेदन हम ख़ुद पढ़ते हैं। अगर बात बनती लगी तो हम संपर्क करेंगे — आमतौर पर दो हफ़्ते के भीतर।",
+  "careers.error.network":
+    "हमारा सर्वर नहीं मिल पाया। कनेक्शन जाँचकर दोबारा कोशिश कीजिए, या सीधे ईमेल कर दीजिए।",
+  "careers.privacy": "हम आपका डेटा कैसे रखते हैं",
+  "careers.noOpenings": "फ़िलहाल आवेदन बंद हैं।",
 
   /* --- Errors --- */
   "404.title": "पृष्ठ नहीं मिला",

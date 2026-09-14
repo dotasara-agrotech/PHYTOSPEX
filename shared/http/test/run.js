@@ -23,6 +23,7 @@ const fs = require("node:fs");
 const zlib = require("node:zlib");
 
 const { createStaticHandler } = require("../static");
+const { readMultipart } = require("../multipart");
 
 const ROOT = path.join(__dirname, "..", "..", "..");
 const SHARED_UI = path.join(ROOT, "shared", "ui");
@@ -304,6 +305,245 @@ async function run() {
     }));
   }
   for (const t of apiCache) {
+    try { await t.fn(); console.log(`  ✓ ${t.label}`); passed++; }
+    catch (err) { console.log(`  ✗ ${t.label}\n    ${err.message}`); process.exitCode = 1; }
+  }
+
+
+  // ── multipart reader (J09) ────────────────────────────────────────────────
+  //
+  // The upload path parses bytes an attacker chooses before any application
+  // code sees them, so these are the cases that matter rather than the happy
+  // one: a body bigger than the cap, a Content-Length that lies about it, a
+  // truncated part, and a filename shaped like a path.
+  console.log("\nmultipart/form-data reader (J09)");
+  const mp = [];
+
+  /** Serve one request through readMultipart and report what it saw. */
+  function serveMultipart(opts) {
+    const server = http.createServer(async (req, res) => {
+      try {
+        const out = await readMultipart(req, opts);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({
+          fields: out.fields,
+          files: out.files.map((f) => ({
+            field: f.field, filename: f.filename, contentType: f.contentType,
+            bytes: f.buffer.length, head: f.buffer.subarray(0, 8).toString("latin1"),
+          })),
+        }));
+      } catch (e) {
+        res.writeHead(e.status || 500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ code: e.code, message: e.message }));
+      }
+    });
+    return new Promise((r) => server.listen(0, "127.0.0.1", () => r({ server, port: server.address().port })));
+  }
+
+  const BOUNDARY = "----DotasaraTestBoundary9f2c";
+  /** Build a body the way a browser does. `parts` are {name, value} or {name, filename, type, bytes}. */
+  function multipartBody(parts) {
+    const chunks = [];
+    for (const p of parts) {
+      chunks.push(Buffer.from(`--${BOUNDARY}\r\n`));
+      if (p.filename !== undefined) {
+        chunks.push(Buffer.from(
+          `Content-Disposition: form-data; name="${p.name}"; filename="${p.filename}"\r\n` +
+          `Content-Type: ${p.type || "application/octet-stream"}\r\n\r\n`));
+        chunks.push(Buffer.isBuffer(p.bytes) ? p.bytes : Buffer.from(p.bytes || ""));
+      } else {
+        chunks.push(Buffer.from(`Content-Disposition: form-data; name="${p.name}"\r\n\r\n`));
+        chunks.push(Buffer.from(String(p.value)));
+      }
+      chunks.push(Buffer.from("\r\n"));
+    }
+    chunks.push(Buffer.from(`--${BOUNDARY}--\r\n`));
+    return Buffer.concat(chunks);
+  }
+
+  /** POST with chunked encoding — no Content-Length for the guard to read. */
+  function postChunked(port, body) {
+    return new Promise((resolve, reject) => {
+      const r = http.request({
+        host: "127.0.0.1", port, path: "/", method: "POST",
+        headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}`, "transfer-encoding": "chunked" },
+      }, (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          let json = null;
+          try { json = JSON.parse(Buffer.concat(chunks).toString()); } catch { /* empty */ }
+          resolve({ status: res.statusCode, body: json });
+        });
+      });
+      r.on("error", (e) => (["ECONNRESET", "EPIPE"].includes(e.code) ? resolve({ status: 0, reset: true }) : reject(e)));
+      // Written in slices so the counter sees several chunks, as a real upload does.
+      for (let i = 0; i < body.length; i += 8192) r.write(body.subarray(i, i + 8192));
+      r.end();
+    });
+  }
+
+  /** POST a raw body, optionally lying about its length. */
+  function post(port, body, { contentType = `multipart/form-data; boundary=${BOUNDARY}`, length } = {}) {
+    return new Promise((resolve, reject) => {
+      const headers = { "content-type": contentType };
+      if (length !== undefined) headers["content-length"] = String(length);
+      const r = http.request({ host: "127.0.0.1", port, path: "/", method: "POST", headers }, (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          let json = null;
+          try { json = JSON.parse(Buffer.concat(chunks).toString()); } catch { /* empty */ }
+          resolve({ status: res.statusCode, body: json });
+        });
+      });
+      r.on("error", (e) => (e.code === "ECONNRESET" ? resolve({ status: 0, reset: true }) : reject(e)));
+      r.end(body);
+    });
+  }
+
+  mp.push(check("fields and a file come back separated, with the file's bytes intact", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024 });
+    try {
+      const r = await post(port, multipartBody([
+        { name: "name", value: "Asha Kumari" },
+        { name: "domain", value: "Hardware" },
+        { name: "resume", filename: "cv.pdf", type: "application/pdf", bytes: Buffer.from("%PDF-1.4\nbody") },
+      ]));
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.strictEqual(r.body.fields.name, "Asha Kumari");
+      assert.strictEqual(r.body.fields.domain, "Hardware");
+      assert.strictEqual(r.body.files.length, 1);
+      assert.strictEqual(r.body.files[0].field, "resume");
+      assert.strictEqual(r.body.files[0].head, "%PDF-1.4", "the bytes must survive the parse exactly");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("a UTF-8 field value is not mangled", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024 });
+    try {
+      const r = await post(port, multipartBody([{ name: "name", value: "आशा कुमारी" }]));
+      assert.strictEqual(r.body.fields.name, "आशा कुमारी");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("an honest oversized upload is refused before a byte is read", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 });
+    try {
+      const body = multipartBody([{ name: "resume", filename: "big.pdf", bytes: Buffer.alloc(4096, 0x41) }]);
+      const r = await post(port, body);
+      assert.strictEqual(r.status, 413);
+      assert.strictEqual(r.body.code, "too_large");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("a Content-Length that understates the body buys nothing", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 2048 });
+    try {
+      const body = multipartBody([{ name: "resume", filename: "big.pdf", bytes: Buffer.alloc(8192, 0x41) }]);
+      const r = await post(port, body, { length: 10 });
+      // Node hands the stream only as many bytes as the client declared, so the
+      // extra 8 kB is never read and the truncated remainder fails to parse. The
+      // property under test is that the lie yields NO successful parse and no
+      // unbounded read — not which of the two refusals lands.
+      assert.notStrictEqual(r.status, 200, "a lying Content-Length must never parse");
+      assert.ok(r.reset || [400, 413].includes(r.status), `unexpected status ${r.status}`);
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("with NO Content-Length at all, the running counter is what stops it", async () => {
+    // Chunked encoding: there is no declared length to check, so the early
+    // guard cannot fire and only the byte counter in readCapped can refuse
+    // this. That counter is the whole reason the cap is not applied after
+    // buffering, so it gets its own check.
+    const { server, port } = await serveMultipart({ limitBytes: 2048 });
+    try {
+      const body = multipartBody([{ name: "resume", filename: "big.pdf", bytes: Buffer.alloc(64 * 1024, 0x41) }]);
+      const r = await postChunked(port, body);
+      assert.ok(r.reset || r.status === 413, `expected a refusal, got ${r.status}`);
+      if (r.body) assert.strictEqual(r.body.code, "too_large");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("a filename cannot carry a path", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024 });
+    try {
+      const r = await post(port, multipartBody([
+        { name: "resume", filename: "../../../../etc/passwd", bytes: "x" },
+      ]));
+      const got = r.body.files[0].filename;
+      assert.ok(!got.includes("/") && !got.includes("\\"), `separators must be stripped, got ${got}`);
+      assert.ok(!got.includes(".."), `nothing that reads as traversal, got ${got}`);
+      assert.strictEqual(got, "etc.passwd", "and what is left is still a usable label");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("more files than allowed is refused", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024, maxFiles: 1 });
+    try {
+      const r = await post(port, multipartBody([
+        { name: "a", filename: "one.pdf", bytes: "x" },
+        { name: "b", filename: "two.pdf", bytes: "y" },
+      ]));
+      assert.strictEqual(r.status, 400);
+      assert.strictEqual(r.body.code, "too_many_files");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("an oversized single FIELD is refused without reading it as a file", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024, maxFieldBytes: 16 });
+    try {
+      const r = await post(port, multipartBody([{ name: "why", value: "x".repeat(64) }]));
+      assert.strictEqual(r.status, 413);
+      assert.strictEqual(r.body.code, "field_too_large");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("a truncated body is reported, not half-parsed", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024 });
+    try {
+      const full = multipartBody([{ name: "resume", filename: "cv.pdf", bytes: "abcdefghij" }]);
+      const r = await post(port, full.subarray(0, full.length - 30));
+      assert.strictEqual(r.status, 400);
+      assert.strictEqual(r.body.code, "malformed");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("a non-multipart POST is told so, rather than parsed as one", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024 });
+    try {
+      const r = await post(port, Buffer.from('{"name":"x"}'), { contentType: "application/json" });
+      assert.strictEqual(r.status, 415);
+      assert.strictEqual(r.body.code, "not_multipart");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("an empty file input is 'no file', not a broken upload", async () => {
+    // A form submitted with nothing chosen still sends the part, with an empty
+    // filename and no bytes. Treating that as an error would fail every
+    // application that left an optional attachment blank.
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024 });
+    try {
+      const r = await post(port, multipartBody([
+        { name: "name", value: "Asha" },
+        { name: "resume", filename: "", bytes: "" },
+      ]));
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.body.files.length, 0);
+      assert.strictEqual(r.body.fields.name, "Asha");
+    } finally { server.close(); }
+  }));
+
+  mp.push(check("a quoted boundary is read the same as a bare one", async () => {
+    const { server, port } = await serveMultipart({ limitBytes: 1024 * 1024 });
+    try {
+      const r = await post(port, multipartBody([{ name: "name", value: "Asha" }]),
+        { contentType: `multipart/form-data; boundary="${BOUNDARY}"` });
+      assert.strictEqual(r.body.fields.name, "Asha");
+    } finally { server.close(); }
+  }));
+
+  for (const t of mp) {
     try { await t.fn(); console.log(`  ✓ ${t.label}`); passed++; }
     catch (err) { console.log(`  ✗ ${t.label}\n    ${err.message}`); process.exitCode = 1; }
   }

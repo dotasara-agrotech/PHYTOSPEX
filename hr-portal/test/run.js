@@ -14,6 +14,17 @@ const assert = require("assert");
 // Point at a throwaway store BEFORE anything requires lib/db.
 const STORE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hr-test-")), "hr-store.json");
 process.env.HR_STORE_FILE = STORE;
+// J09 — résumés are written to disk, so a scratch store needs a scratch
+// résumé directory too. Without this the suite would write real files into
+// hr-portal/data/resumes and leave them behind.
+process.env.HR_RESUME_DIR = path.join(path.dirname(STORE), "resumes");
+// J09 — the intake is rate limited per address, and every request in this
+// suite comes from 127.0.0.1. Raised here so the suite is not throttled by
+// its own volume; the limiter itself is exercised deliberately at the end
+// of the careers section by lowering the cap for one check.
+process.env.CAREERS_MAX_PER_IP_HOUR = "1000";
+process.env.CAREERS_MAX_PER_EMAIL_DAY = "1000";
+process.env.CAREERS_MAX_PER_HOUR = "5000";
 process.env.HR_ADMIN_EMAIL = "admin@test.local";
 process.env.HR_ADMIN_PASSWORD = "admin-password-1234";
 // The seeded password is ISSUED, so B01 forces a change at first sign-in. Every
@@ -1654,6 +1665,524 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       assert.strictEqual(mine.body.nudges.length, 0);
       const all = await call("GET", "/api/v1/lifecycle/nudges?within=30", { token: admin.token });
       assert.ok(all.body.nudges.length > 0);
+    });
+  }
+
+
+  // ------------------------------------------------ recruitment / ATS (J09)
+  //
+  // The claims this section pins, in the order they matter:
+  //   • the public intake is the ONLY thing a stranger can reach
+  //   • a file is what its BYTES say, not what its name or its header says
+  //   • the option list is an allowlist, not a menu
+  //   • the form builder cannot be used to collect what pii.js refuses to store
+  //   • contact details are masked in the list and unmasked only on open
+  //   • erasure takes the file off disk, not just the row out of the JSON
+  section("Recruitment / ATS (J09) + public careers intake (K11)");
+  {
+    const careersLib = require("../lib/careers");
+    const resumesLib = require("../lib/resumes");
+
+    const cAdminEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Hiring Admin", empCode: "HIRE-1" },
+    });
+    const cMgrEmp = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Hiring Manager", empCode: "HIRE-2" },
+    });
+    makeAccount("hire-admin@test.local", "hr_admin", cAdminEmp.body.employee.id);
+    makeAccount("hire-mgr@test.local", "hr_manager", cMgrEmp.body.employee.id);
+    makeAccount("hire-emp@test.local", "employee", null);
+    const hAdmin = await signIn("hire-admin@test.local", "some-long-password-99");
+    const hMgr = await signIn("hire-mgr@test.local", "some-long-password-99");
+    const hEmp = await signIn("hire-emp@test.local", "some-long-password-99");
+
+    // A real, minimal PDF: the magic bytes are what resumes.js checks.
+    const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.from("1 0 obj\n<<>>\nendobj\n%%EOF\n")]);
+
+    /** POST a multipart application the way a browser would. */
+    async function apply(fields = {}, file = { name: "cv.pdf", type: "application/pdf", bytes: PDF }) {
+      const fd = new FormData();
+      const body = {
+        name: "Asha Kumari",
+        email: "asha@example.com",
+        phone: "+91 98765 43210",
+        consent: "true",
+        domain: "Hardware",
+        opening_type: "Internship",
+        why: "I have built two PCBs for a college satellite team and want to build instruments.",
+        ...fields,
+      };
+      for (const [k, v] of Object.entries(body)) if (v !== undefined) fd.set(k, String(v));
+      if (file) fd.set("resume", new Blob([file.bytes], { type: file.type }), file.name);
+      const res = await fetch(`${base}/api/v1/careers/public/apply`, { method: "POST", body: fd });
+      let json = null;
+      try { json = await res.json(); } catch { /* empty */ }
+      return { status: res.status, body: json };
+    }
+
+    await check("the careers form is readable with no session at all", async () => {
+      const res = await fetch(`${base}/api/v1/careers/public/form`);
+      assert.strictEqual(res.status, 200, "an applicant has no account and never will");
+      const json = await res.json();
+      const domain = json.form.fields.find((f) => f.key === "domain");
+      assert.ok(domain, "the shipped form asks which domain");
+      assert.deepStrictEqual(domain.options, ["Full stack web", "Hardware", "CAD design", "App development"]);
+      assert.ok(json.resume.maxBytes === 5 * 1024 * 1024, "the page is told the real limit");
+      assert.ok(!("version" in json.form) || typeof json.form.version === "number");
+    });
+
+    await check("the public view leaks nothing about who edits the form", async () => {
+      const json = await (await fetch(`${base}/api/v1/careers/public/form`)).json();
+      const text = JSON.stringify(json);
+      assert.ok(!text.includes("createdByEmail"), "authorship is staff data");
+      assert.ok(!text.includes("@test.local"));
+    });
+
+    let firstId = null;
+    await check("a complete application is accepted, with a résumé", async () => {
+      const r = await apply();
+      assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+      assert.ok(r.body.id, "the applicant gets an id back");
+      firstId = r.body.id;
+      const stored = db.findApplication(firstId);
+      assert.strictEqual(stored.status, "new");
+      assert.strictEqual(stored.domain, "Hardware", "the domain is denormalised for the list");
+      assert.ok(stored.consentAt, "consent is recorded with a timestamp, not assumed");
+      assert.ok(stored.resume.sha256.length === 64);
+      assert.ok(fs.existsSync(resumesLib.pathOf(stored.resume)), "the file is on disk");
+    });
+
+    await check("the response tells a stranger nothing beyond the id", async () => {
+      const r = await apply({ email: "asha@example.com" });
+      assert.strictEqual(r.status, 201);
+      assert.deepStrictEqual(Object.keys(r.body).sort(), ["id", "ok"],
+        "no count, no duplicate warning — nothing to enumerate with");
+    });
+
+    await check("a file is what its BYTES say, not what it is named", async () => {
+      const r = await apply({ email: "spoof@example.com" }, { name: "cv.pdf", type: "application/pdf", bytes: Buffer.from("MZ\x90\x00 this is an executable") });
+      assert.strictEqual(r.status, 415, "a renamed binary must not be stored as a résumé");
+      assert.match(r.body.message, /PDF, DOC or DOCX/);
+    });
+
+    await check("a declared content-type is not evidence either", async () => {
+      // Bytes say ZIP (a docx container); the name and header claim PDF.
+      const r = await apply({ email: "zip@example.com" }, { name: "cv.pdf", type: "application/pdf", bytes: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]) });
+      assert.strictEqual(r.status, 415);
+      assert.strictEqual(r.body.error, "type_mismatch");
+    });
+
+    await check("an oversized upload is refused, and refused WHILE reading", async () => {
+      const big = Buffer.concat([PDF, Buffer.alloc(6 * 1024 * 1024, 0x41)]);
+      const r = await apply({ email: "big@example.com" }, { name: "cv.pdf", type: "application/pdf", bytes: big });
+      assert.strictEqual(r.status, 413);
+      assert.ok(/larger than/.test(r.body.message));
+      assert.strictEqual(db.allApplications().filter((a) => a.email === "big@example.com").length, 0);
+    });
+
+    await check("the option list is an ALLOWLIST — a crafted answer is refused", async () => {
+      const r = await apply({ email: "crafted@example.com", domain: "Payroll access" });
+      assert.strictEqual(r.status, 400, "otherwise the domain column becomes free text");
+      assert.match(r.body.message, /listed options/);
+    });
+
+    await check("a javascript: link cannot be stored in a url field", async () => {
+      // The portal renders a url answer as an anchor, so this is stored XSS
+      // aimed at whoever is screening.
+      const r = await apply({ email: "xss@example.com", portfolio_url: "javascript:alert(document.cookie)" });
+      assert.strictEqual(r.status, 400);
+      assert.match(r.body.message, /http/);
+    });
+
+    await check("required answers and consent are both enforced server-side", async () => {
+      const noWhy = await apply({ email: "nowhy@example.com", why: "" });
+      assert.strictEqual(noWhy.status, 400);
+      const noConsent = await apply({ email: "noconsent@example.com", consent: "" });
+      assert.strictEqual(noConsent.status, 400);
+      assert.match(noConsent.body.message, /agree/i);
+      // Every problem at once — a stranger should not be sent round the loop
+      // one field at a time.
+      const empty = await apply({ name: "", email: "nope", phone: "x", consent: "" });
+      assert.ok(empty.body.errors.length >= 4, "all of them are reported together");
+    });
+
+    await check("a required résumé is required", async () => {
+      const r = await apply({ email: "nofile@example.com" }, null);
+      assert.strictEqual(r.status, 400);
+      assert.match(r.body.message, /Résumé|CV/);
+    });
+
+    await check("the honeypot stores nothing and says nothing", async () => {
+      const before = db.allApplications().length;
+      const r = await apply({ email: "bot@example.com", website: "http://spam.example" });
+      assert.strictEqual(r.status, 200, "a bot is not told it was caught");
+      assert.strictEqual(r.body.id, null);
+      assert.strictEqual(db.allApplications().length, before, "and nothing was stored");
+    });
+
+    await check("the public prefix is the ONLY thing a stranger can reach", async () => {
+      for (const path of [
+        "/api/v1/careers/applications",
+        "/api/v1/careers/form",
+        "/api/v1/careers/applications/export.csv",
+        `/api/v1/careers/applications/${firstId}`,
+        `/api/v1/careers/applications/${firstId}/resume`,
+      ]) {
+        const res = await fetch(base + path);
+        assert.strictEqual(res.status, 401, `${path} must require a session`);
+      }
+    });
+
+    await check("an ordinary employee cannot see applications at all", async () => {
+      const r = await call("GET", "/api/v1/careers/applications", { token: hEmp.token });
+      assert.strictEqual(r.status, 403, "an applicant's CV is not staff-wide reading");
+    });
+
+    await check("contact details are MASKED in the list, for the admin too", async () => {
+      const r = await call("GET", "/api/v1/careers/applications", { token: hAdmin.token });
+      assert.strictEqual(r.status, 200);
+      const row = r.body.applications.find((a) => a.id === firstId);
+      assert.ok(row, "the application is listed");
+      assert.strictEqual(row.name, "Asha Kumari", "a name is not masked — the list is unusable without it");
+      assert.ok(!row.email.includes("asha@"), `email should be masked, got ${row.email}`);
+      assert.ok(row.email.includes("•"), "masking keeps the shape");
+      assert.ok(row.phone.includes("•"));
+      assert.ok(!("sourceIp" in row), "the list does not carry the submitter's address");
+    });
+
+    await check("opening ONE record unmasks it and is audited naming the fields", async () => {
+      const r = await call("GET", `/api/v1/careers/applications/${firstId}`, { token: hAdmin.token });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.body.application.email, "asha@example.com", "opening a record is what reveals it");
+      const entry = [...db.allAudit()].reverse().find((e) => e.action === "careers.application.read");
+      assert.ok(entry, "the read is in the audit trail");
+      assert.deepStrictEqual(entry.fields, ["email", "phone"], "and it names what was revealed");
+      assert.strictEqual(entry.actorEmail, "hire-admin@test.local");
+    });
+
+    await check("the record is answered against the form version the applicant saw", async () => {
+      const r = await call("GET", `/api/v1/careers/applications/${firstId}`, { token: hAdmin.token });
+      assert.strictEqual(r.body.application.formVersion, 0, "version 0 is the built-in form");
+      assert.ok(r.body.form.fields.some((f) => f.key === "domain"));
+    });
+
+    await check("a manager may screen — read, résumé, notes and stage", async () => {
+      const list = await call("GET", "/api/v1/careers/applications", { token: hMgr.token });
+      assert.strictEqual(list.status, 200, "the manager hiring for a domain runs the interviews");
+      const moved = await call("PATCH", `/api/v1/careers/applications/${firstId}`, {
+        token: hMgr.token, body: { status: "shortlisted", note: "Good PCB work." },
+      });
+      assert.strictEqual(moved.status, 200);
+      assert.strictEqual(moved.body.application.status, "shortlisted");
+      const notes = moved.body.application.notes;
+      assert.ok(notes.some((n) => n.text === "Good PCB work." && n.by === "hire-mgr@test.local"));
+      assert.ok(notes.some((n) => n.system && /new → shortlisted/.test(n.text)),
+        "a stage change writes its own line, so the trail reads without the audit log");
+    });
+
+    await check("an invented stage is refused", async () => {
+      const r = await call("PATCH", `/api/v1/careers/applications/${firstId}`, {
+        token: hMgr.token, body: { status: "definitely_hired" },
+      });
+      assert.strictEqual(r.status, 400);
+    });
+
+    await check("the résumé streams back as an attachment, never inline", async () => {
+      const res = await fetch(`${base}/api/v1/careers/applications/${firstId}/resume`, {
+        headers: { authorization: `Bearer ${hMgr.token}` },
+      });
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.headers.get("x-content-type-options"), "nosniff");
+      assert.match(res.headers.get("content-disposition"), /^attachment;/,
+        "a crafted file must not be coaxed into rendering in the portal's own origin");
+      assert.strictEqual(res.headers.get("cache-control"), "no-store, private");
+      const bytes = Buffer.from(await res.arrayBuffer());
+      assert.ok(bytes.subarray(0, 4).toString() === "%PDF", "and the bytes come back intact");
+    });
+
+    await check("the résumé directory is not served statically", async () => {
+      const stored = db.findApplication(firstId);
+      for (const path of [`/resumes/${stored.resume.storedAs}`, `/data/resumes/${stored.resume.storedAs}`]) {
+        const res = await fetch(base + path);
+        assert.ok(res.status === 404, `${path} must not be reachable — it would be an unauthenticated CV`);
+      }
+    });
+
+    await check("the stored filename never comes from the applicant", async () => {
+      const r = await apply({ email: "trav@example.com" }, { name: "../../../../etc/passwd.pdf", type: "application/pdf", bytes: PDF });
+      assert.strictEqual(r.status, 201);
+      const stored = db.findApplication(r.body.id);
+      assert.match(stored.resume.storedAs, /^[0-9a-f-]{36}\.pdf$/, "the name on disk is one we minted");
+      assert.ok(!stored.resume.storedAs.includes("/") && !stored.resume.storedAs.includes(".."));
+      assert.ok(fs.existsSync(path.join(process.env.HR_RESUME_DIR, stored.resume.storedAs)));
+    });
+
+    // ---- the form builder is a PII boundary (D08) ----
+    await check("the form builder REFUSES a question that would collect Aadhaar", async () => {
+      const r = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: {
+          title: "Careers",
+          fields: [{ key: "id_number", label: "Aadhaar number", type: "text", required: true }],
+        },
+      });
+      assert.strictEqual(r.status, 422, "the label is where the collection is declared, whatever the key says");
+      assert.strictEqual(r.body.error, "restricted_field");
+      assert.deepStrictEqual(r.body.blockedBy, ["J08", "B10", "D08"]);
+      assert.ok(r.body.terms.includes("aadhaar"));
+    });
+
+    await check("...and by key, and for PAN, bank and salary too", async () => {
+      for (const field of [
+        { key: "pan", label: "Tax reference", type: "text" },
+        { key: "bank_account_no", label: "Where should we pay you", type: "text" },
+        { key: "expectation", label: "Expected salary", type: "number" },
+      ]) {
+        const r = await call("PUT", "/api/v1/careers/form", {
+          token: hAdmin.token, body: { title: "Careers", fields: [field] },
+        });
+        assert.strictEqual(r.status, 422, `${field.key} must be refused`);
+      }
+    });
+
+    await check("a refused form is not stored, and the live form is untouched", async () => {
+      const live = await call("GET", "/api/v1/careers/public/form");
+      const res = await fetch(`${base}/api/v1/careers/public/form`);
+      const json = await res.json();
+      assert.ok(json.form.fields.some((f) => f.key === "domain"), "still the shipped form");
+      assert.strictEqual(db.allCareerForms().length, 0, "no version was written by a refused save");
+    });
+
+    await check("an hr_manager cannot change what the company asks strangers", async () => {
+      const r = await call("PUT", "/api/v1/careers/form", {
+        token: hMgr.token, body: { title: "Careers", fields: [] },
+      });
+      assert.strictEqual(r.status, 403, "that is a data-protection decision, not a hiring one");
+    });
+
+    await check("a select with no options is refused — it would be unanswerable", async () => {
+      const r = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token, body: { title: "Careers", fields: [{ key: "x", label: "Pick one", type: "select", options: [] }] },
+      });
+      assert.strictEqual(r.status, 400);
+    });
+
+    await check("two questions cannot share a key", async () => {
+      const r = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: { title: "Careers", fields: [
+          { key: "same", label: "One", type: "text" },
+          { key: "same", label: "Two", type: "text" },
+        ] },
+      });
+      assert.strictEqual(r.status, 400);
+    });
+
+    // ---- editing the form for real ----
+    let v1 = null;
+    await check("HR adds a domain and a question, and it becomes a new version", async () => {
+      const r = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: {
+          title: "Work with Dotasara Agrotech",
+          intro: "Tell us what you want to build.",
+          status: "open",
+          resume: { required: true, label: "Résumé / CV" },
+          fields: [
+            {
+              key: "domain", label: "Which domain are you applying for?", type: "select", required: true,
+              // The user's four, plus a fifth added from the portal — the point
+              // of the whole mechanism.
+              options: ["Full stack web", "Hardware", "CAD design", "App development", "Embedded firmware"],
+            },
+            { key: "notice_period", label: "Notice period in days", type: "number", required: false },
+          ],
+          note: "Added embedded firmware.",
+        },
+      });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      v1 = r.body.form;
+      assert.strictEqual(v1.version, 1);
+      assert.deepStrictEqual(r.body.added, ["notice_period"]);
+      assert.ok(r.body.removed.includes("why"), "and it says what went away");
+      const audited = [...db.allAudit()].reverse().find((e) => e.action === "careers.form.updated");
+      assert.match(audited.detail, /v0 -> v1/);
+    });
+
+    await check("the public page immediately offers the new option", async () => {
+      const json = await (await fetch(`${base}/api/v1/careers/public/form`)).json();
+      const domain = json.form.fields.find((f) => f.key === "domain");
+      assert.ok(domain.options.includes("Embedded firmware"), "no deploy involved");
+      const r = await apply({ email: "fw@example.com", domain: "Embedded firmware", notice_period: "30", why: undefined });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+      assert.strictEqual(db.findApplication(r.body.id).formVersion, 1);
+    });
+
+    await check("deleting a question does NOT rewrite what earlier applicants answered", async () => {
+      const r = await call("GET", `/api/v1/careers/applications/${firstId}`, { token: hAdmin.token });
+      assert.ok(r.body.application.answers.why, "the answer survives the question being removed");
+      assert.strictEqual(r.body.form.version, 0, "and it is shown against the form that asked it");
+    });
+
+    await check("a closed form refuses at the API, not only in the page", async () => {
+      await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: { ...v1, status: "closed", closedMessage: "Hiring resumes in April.", note: "Closed for now." },
+      });
+      const r = await apply({ email: "late@example.com", domain: "Hardware", why: undefined });
+      assert.strictEqual(r.status, 409);
+      assert.strictEqual(r.body.message, "Hiring resumes in April.");
+      // Reopen for the checks below.
+      await call("PUT", "/api/v1/careers/form", { token: hAdmin.token, body: { ...v1, status: "open" } });
+    });
+
+    // ---- export ----
+    await check("export.csv is not swallowed by the /:id route", async () => {
+      const res = await fetch(`${base}/api/v1/careers/applications/export.csv`, {
+        headers: { authorization: `Bearer ${hAdmin.token}` },
+      });
+      // A route registered after /:id would answer 404 "no such application" —
+      // exactly how /letters/batch was swallowed in J22.
+      assert.strictEqual(res.status, 200, "specific path must be registered first");
+      assert.match(res.headers.get("content-type"), /text\/csv/);
+      assert.match(res.headers.get("content-disposition"), /attachment; filename="applications-/);
+    });
+
+    await check("only an admin may take the whole table out", async () => {
+      const res = await fetch(`${base}/api/v1/careers/applications/export.csv`, {
+        headers: { authorization: `Bearer ${hMgr.token}` },
+      });
+      assert.strictEqual(res.status, 403, "one record opened is screening; the whole table is an export");
+    });
+
+    await check("the export is unmasked, complete, and audited as an export", async () => {
+      const res = await fetch(`${base}/api/v1/careers/applications/export.csv`, {
+        headers: { authorization: `Bearer ${hAdmin.token}` },
+      });
+      // Read the BYTES: fetch's .text() decodes UTF-8 and strips a leading BOM
+      // per the WHATWG decode spec, so a string check here would pass whether
+      // the BOM was sent or not — and the BOM is the whole point for Excel.
+      const raw = Buffer.from(await res.arrayBuffer());
+      assert.deepStrictEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf],
+        "a BOM, so Excel reads UTF-8 rather than mangling every Devanagari name");
+      const csv = raw.toString("utf8").replace(/^\uFEFF/, "");
+      assert.ok(csv.includes("asha@example.com"), "the export is the unmasked path, deliberately");
+      assert.ok(csv.includes("Which domain are you applying for?"), "columns are labelled by the question");
+      assert.ok(csv.includes("Résumé SHA-256"));
+      const entry = [...db.allAudit()].reverse().find((e) => e.action === "careers.applications.exported");
+      assert.ok(entry, "bulk export gets its own audit action");
+      assert.match(entry.detail, /record\(s\) exported unmasked/);
+      assert.deepStrictEqual(entry.fields, ["name", "email", "phone"]);
+    });
+
+    await check("a formula in an answer cannot execute when the CSV is opened", async () => {
+      const r = await apply({ email: "calc@example.com", name: "=cmd|'/c calc'!A1", domain: "Hardware", why: undefined });
+      assert.strictEqual(r.status, 201);
+      const csv = await (await fetch(`${base}/api/v1/careers/applications/export.csv`, {
+        headers: { authorization: `Bearer ${hAdmin.token}` },
+      })).text();
+      assert.ok(csv.includes(`"'=cmd|'/c calc'!A1"`),
+        "Sheets and Excel EXECUTE a cell starting = + - @, and quoting alone does not stop it");
+    });
+
+    await check("filters and sorting are applied by the server, not only the table", async () => {
+      const hw = await call("GET", "/api/v1/careers/applications?domain=Hardware", { token: hAdmin.token });
+      assert.ok(hw.body.applications.length > 0);
+      assert.ok(hw.body.applications.every((a) => a.domain === "Hardware"));
+      const byName = await call("GET", "/api/v1/careers/applications?sort=name", { token: hAdmin.token });
+      const names = byName.body.applications.map((a) => a.name);
+      assert.deepStrictEqual(names, [...names].sort((x, y) => x.localeCompare(y, "en-IN", { sensitivity: "base" })));
+      const stage = await call("GET", "/api/v1/careers/applications?status=shortlisted", { token: hAdmin.token });
+      assert.ok(stage.body.applications.every((a) => a.status === "shortlisted"));
+      assert.ok(stage.body.counts.new >= 1, "the bar shows a count per stage");
+    });
+
+    await check("the domain filter keeps offering a domain HR has since removed", async () => {
+      const r = await call("GET", "/api/v1/careers/applications", { token: hAdmin.token });
+      // "Hardware" is still in the option list, but the list of filters is built
+      // from what was APPLIED for, so a removed domain stays reachable.
+      assert.ok(r.body.domains.includes("Hardware"));
+      assert.ok(r.body.domains.includes("Embedded firmware"));
+    });
+
+    await check("search does not become an oracle for guessing an address", async () => {
+      const r = await call("GET", "/api/v1/careers/applications?q=asha@example.com", { token: hAdmin.token });
+      assert.strictEqual(r.body.applications.length, 0,
+        "searching the masked email would defeat the masking one character at a time");
+    });
+
+    // ---- erasure ----
+    await check("erasure is admin-only", async () => {
+      const r = await call("DELETE", `/api/v1/careers/applications/${firstId}`, { token: hMgr.token });
+      assert.strictEqual(r.status, 403);
+    });
+
+    await check("erasure takes the résumé off disk, not just the row out of the store", async () => {
+      const before = db.findApplication(firstId);
+      const file = resumesLib.pathOf(before.resume);
+      assert.ok(fs.existsSync(file), "precondition — the file is there");
+      const r = await call("DELETE", `/api/v1/careers/applications/${firstId}`, { token: hAdmin.token });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.body.resumeDeleted, true);
+      assert.ok(!fs.existsSync(file), "an erasure that leaves the CV on disk has erased nothing");
+      assert.strictEqual(db.findApplication(firstId), null);
+      const entry = [...db.allAudit()].reverse().find((e) => e.action === "careers.application.erased");
+      assert.ok(entry, "the audit trail keeps THAT it was deleted, by whom");
+      assert.strictEqual(entry.subjectId, firstId);
+    });
+
+    await check("a recorded résumé that is gone from disk says so, rather than 404ing", async () => {
+      const r = await apply({ email: "ephemeral@example.com", domain: "Hardware", why: undefined });
+      const app = db.findApplication(r.body.id);
+      fs.rmSync(resumesLib.pathOf(app.resume), { force: true });
+      const res = await fetch(`${base}/api/v1/careers/applications/${app.id}/resume`, {
+        headers: { authorization: `Bearer ${hAdmin.token}` },
+      });
+      assert.strictEqual(res.status, 410, "Cloud Run disk is ephemeral until D01 — that is a real state");
+      const body = await res.json();
+      assert.match(body.message, /ephemeral/);
+    });
+
+    await check("the capability report tells the truth about the public surface", async () => {
+      const caps = await (await fetch(`${base}/api/v1/capabilities`)).json();
+      assert.ok(caps.built.J09, "J09 is no longer blocked");
+      assert.ok(!caps.blocked.J09);
+      assert.strictEqual(caps.publicIntake.path, "/api/v1/careers/public/*");
+      assert.match(caps.publicIntake.controls.turnstile, /NOT CONFIGURED/,
+        "B15 has not landed, and the service says so rather than implying it is protected");
+      assert.strictEqual(caps.publicIntake.controls.honeypot, true);
+      assert.strictEqual(caps.publicIntake.controls.fileTypeCheckedByBytes, true);
+    });
+
+    await check("CORS is an allowlist, not a wildcard", async () => {
+      const allowed = await fetch(`${base}/api/v1/careers/public/form`, {
+        headers: { origin: "https://www.dotasaraagrotech.in" },
+      });
+      assert.strictEqual(allowed.headers.get("access-control-allow-origin"), "https://www.dotasaraagrotech.in");
+      assert.strictEqual(allowed.headers.get("vary"), "Origin", "the list is not one value, so caches must key on it");
+      const denied = await fetch(`${base}/api/v1/careers/public/form`, {
+        headers: { origin: "https://evil.example" },
+      });
+      assert.strictEqual(denied.headers.get("access-control-allow-origin"), null);
+      assert.strictEqual(denied.headers.get("access-control-allow-credentials"), null,
+        "this endpoint must never be reachable with somebody's HR session attached");
+    });
+
+    await check("the per-address rate limit actually stops a flood", async () => {
+      const publicRoutes = require("../routes/careersPublic");
+      const was = publicRoutes.LIMITS.perIpPerHour;
+      publicRoutes.LIMITS.perIpPerHour = 2;
+      try {
+        const results = [];
+        for (let i = 0; i < 6; i++)
+          results.push((await apply({ email: `flood${i}@example.com`, domain: "Hardware", why: undefined })).status);
+        assert.ok(results.includes(429),
+          "an unauthenticated write path with no limit is a spam table waiting to happen");
+        const denied = [...db.allAudit()].reverse().find((e) => e.action === "careers.apply.throttled");
+        assert.ok(denied && denied.outcome === "denied", "and a throttled attempt is recorded, not silently dropped");
+      } finally {
+        publicRoutes.LIMITS.perIpPerHour = was;
+      }
     });
   }
 

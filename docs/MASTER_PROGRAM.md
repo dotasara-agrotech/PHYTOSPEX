@@ -329,7 +329,7 @@ against the checkout on 10 Aug 2026.*
 | **G02** ★ | SSL & custom domain completion | `admin.` live over HTTPS — blocked on one DNS CNAME | — | S | 🟡 |
 | **G03** ★ | TOTP MFA integration | No staff access without a second factor | B02 | S | ⬜ |
 | **G04** | Postgres migration | Off the JSON file store | D01 | L | ⬜ |
-| **G05** | Advanced fleet dashboards | Deeper device/agronomic operational insight | D03 | M | ⬜ |
+| **G05** | Advanced fleet dashboards | Deeper device and agronomic operational insight. **The D03 dependency was dropped for this half and the row is only partly delivered — both deliberately.** D03 exists so analytics do not touch production databases; the grower store is a 5 kB JSON file with no analytics load to isolate, so a warehouse would have been built to serve a query the store answers in a millisecond. Everything below is derived from scans already held. What landed: the Fleet screen was a flat serial/scans/last-seen table while `/api/v1/ops` had, since G01, computed each device's active/idle/stale status, its owning org and its staleness — the richer view of the fleet lived on the observability screen and the screen named Fleet showed less. There were two derivations of "what is a device"; there is now one (`fleet.deviceRollup`), so the two screens can no longer disagree about how many units are stale. The list gained status, sync recency, average score and a 30-day trend, a status filter that lives in the URL (G11's rule, which client state would have quietly broken), and `#/devices/:serial` opens a per-unit screen: score history, cadence, the parameter it most often finds deficient, and its readings against the regional baseline its own growers are served. Two floors are deliberate — a trend needs 3 scans in each 30-day window and a cadence needs a week of service, because two scans a day apart otherwise divide out to "14 a week", a rate the device never sustained. **What did NOT land, and cannot yet: device health.** The unit reports battery, calibration state and board temperature over its local API to the phone (API_CONTRACT Part A) and nothing forwards it, so the portal knows a device exists only because a scan carries its serial. `status` is scan-sync recency and every screen says so — a shelved, freshly-calibrated unit reads identically to a broken one. Remaining: telemetry ingest, which is the real dependency for the device half and for `G13`, not D03 | D03 (dropped for the delivered half) | M | 🟡 |
 | **G06** | Org self-service onboarding | FPO/KVK signs itself up without staff effort | G01 | M | ⬜ |
 | **G07** | White-label partner mode | Partner-branded portal instances | G06 | L | ⬜ |
 | **G08** | Portal internationalisation | Hindi/regional UI for org admins | F02 | M | ⬜ |
@@ -405,7 +405,7 @@ against the checkout on 10 Aug 2026.*
 | **J06** | Payslips & Form 16 | Statutory documents generated and delivered | J05 | M | ⬜ |
 | **J07** | Reimbursements & expenses | Claim, approve, reimburse | J05 | M | ⬜ |
 | **J08** ★ | Encrypted document vault | Field-level encryption + masking for Aadhaar/PAN/bank | B10, D08 | L | ⬜ |
-| **J09** | Recruitment / ATS | Careers page → interview → offer pipeline | K11 | L | ⬜ |
+| **J09** | Recruitment / ATS | Careers page → interview → offer pipeline | K11 | L | ✅ |
 | **J10** | Performance reviews & OKRs | Structured review cycles | J01 | M | ⬜ |
 | **J11** | Asset assignment | Laptops, phones, **demo device serials** (links to I05) | J01, I05 | M | ✅ |
 | **J12** | Statutory reports & filings | PF/ESI/TDS returns support | J05 | M | ⬜ |
@@ -431,7 +431,7 @@ against the checkout on 10 Aug 2026.*
 | **K08** | Customer order tracking | Order status, invoice download, warranty lookup | K06, I12 | M | ⬜ |
 | **K09** | SEO, schema & rural performance | Discoverable and usable on a 3G phone | K02 | M | 🟡 |
 | **K10** | Content engine | Blog, case studies, knowledge base, press | K02 | L | ⬜ |
-| **K11** | Careers page → ATS | Applicants flow into the HR pipeline | J09, K02 | S | ⬜ |
+| **K11** | Careers page → ATS | Applicants flow into the HR pipeline | J09, K02 | S | ✅ |
 | **K12** | Privacy-preserving analytics | Conversion insight without PII leakage | K02, D08 | S | ⬜ |
 | **K13** | Email/SMS/WhatsApp automation | Lead nurture, order updates, reminders | K05 | M | ⬜ |
 | **K14** ★ | Legal pages | Privacy policy, T&C, refund, shipping, warranty (DPDP notice) | A11 | S | 🟡 |

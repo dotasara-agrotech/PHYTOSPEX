@@ -95,6 +95,9 @@ async function startApp() {
   if (!ticker) ticker = setInterval(autoRefresh, 15000);
 }
 
+// The hash's path segments, minus G11's ?query. Length > 1 means a detail route.
+const routeParts = () => location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean);
+
 // Periodic refresh of the live views — but NEVER re-render while the user is
 // filling in a form: re-rendering rebuilds the view's innerHTML from scratch,
 // which would wipe the half-typed inputs (this was the "add staff clears my
@@ -107,6 +110,13 @@ function autoRefresh() {
   if (view === "team") return; // team management — no live polling needed
   const ae = document.activeElement;
   if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return; // user is typing
+  // ...and never while a DETAIL screen is open. R09 routes those as view/id, but
+  // the tick re-renders by NAV BUTTON, which for #/scans/<id> means renderScans()
+  // painting the list straight over the scan somebody was reading — after fifteen
+  // seconds, with no interaction and nothing to say it happened. It has been that
+  // way since detail routes existed; G05's device screen is routed the same way
+  // and would have inherited it. The guard is on the route, not on either screen.
+  if (routeParts().length > 1) return;
   render(view);
   refreshAlerts();   // G16 — on the existing tick, not a second timer
 }
@@ -355,6 +365,11 @@ function onRoute({ view, id, query }) {
   const target = views.includes(view) ? view : "overview";
   // G11 — filters are read back before the view paints, so a shared link lands
   // on exactly the queue its author was looking at.
+  // G05 — the fleet's status chip is a filter like any other, so it lives in the
+  // URL too. Without this it was client state: a reload or a shared link landed
+  // on all units while the chip still looked set, which is the defect G11 fixed
+  // for the scan queue and would have been reintroduced here.
+  if (target === "devices" && !id) deviceStatusFilter = (query || {}).status || "";
   if (target === "scans") {
     const q = query || {};
     scanFilter = q.crop || null;
@@ -376,6 +391,18 @@ function onRoute({ view, id, query }) {
       .catch((e) => { $("view-growers").innerHTML = `<div class="card wide"><p class="empty">${esc(e.message)}</p></div>`; });
     return;
   }
+  // G05 — one device in depth. Lazy, like the other screens a session may never
+  // open: the fleet LIST is the daily view, a single unit is a drill-down. The
+  // list stays in app.js precisely because people do open it every session.
+  if (target === "devices" && id) {
+    views.forEach((v) => { $("view-" + v).hidden = v !== "devices"; });
+    document.querySelectorAll("#nav button").forEach((a) => a.classList.toggle("active", a.dataset.view === "devices"));
+    $("page-title").textContent = titles.devices;
+    loadOnce("/device.js")
+      .then(() => window.renderDevice(id))
+      .catch((e) => { $("view-devices").innerHTML = `<div class="card wide"><p class="empty">${esc(e.message)}</p></div>`; });
+    return;
+  }
   if (target === "scans" && id) {
     // Paint the section first, then load the one scan into it.
     views.forEach((v) => { $("view-" + v).hidden = v !== "scans"; });
@@ -393,7 +420,7 @@ async function render(view) {
     else if (view === "scans") await renderScans();
     else if (view === "growers") await renderGrowers();
     else if (view === "devices") await renderDevices();
-    else if (view === "analytics") await renderAnalytics();
+    else if (view === "analytics") { await loadOnce("/analytics.js"); await window.renderAnalytics(); }
     else if (view === "fleetlearning") { await loadOnce("/ops.js"); await window.renderFleetLearning(); }
     else if (view === "ops") { await loadOnce("/ops.js"); await window.renderOps(); }
     else if (view === "team") { await loadOnce("/team.js"); await window.renderTeam(); }
@@ -886,51 +913,66 @@ async function renderGrowers() {
 }
 
 // ---------- devices / fleet ----------
+// G05 — this screen was a flat serial/scans/last-seen table while /api/v1/ops
+// already knew every device's status, org and staleness. One derivation now
+// (fleet.deviceRollup), so the screen called Fleet is no longer the poorer of
+// the two views of the same units. Cadence and the deficiency leader are on the
+// drill-down, where there is room to say what they mean.
+//
+// `status` is SCAN-SYNC RECENCY and the heading says so: the device's battery
+// and calibration state go to the phone over its local API and never reach the
+// portal. Calling a silent unit "unhealthy" would be a guess about hardware
+// drawn from an observation about network.
+const DEV_TONE = { active: "good", idle: "warn", stale: "bad" };
+let deviceStatusFilter = "";
+
 async function renderDevices() {
   const d = await api("/api/v1/devices");
-  const rows = d.map((x) => `<tr data-key="${esc(x.serial)}" tabindex="-1"><td>${esc(x.serial)}</td><td>${x.scans}</td><td>${fmtDate(x.lastSeen)}</td><td>${esc((x.crops || []).join(", ")) || "—"}</td></tr>`).join("");
-  $("view-devices").innerHTML = `<div class="card wide"><h2>Device fleet <span class="muted">· ${d.length} units</span></h2>
-    <div class="tablewrap"><table><thead><tr><th>Serial</th><th>Scans</th><th>Last seen</th><th>Crops tested</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>${d.length ? "" : '<p class="empty">No devices have synced yet.</p>'}</div>`;
-}
+  const counts = { total: d.length, active: 0, idle: 0, stale: 0 };
+  d.forEach((x) => counts[x.status]++);
+  if (deviceStatusFilter && !counts[deviceStatusFilter]) deviceStatusFilter = "";
+  const shown = deviceStatusFilter ? d.filter((x) => x.status === deviceStatusFilter) : d;
 
-// ---------- analytics ----------
-async function renderAnalytics() {
-  const a = await api("/api/v1/analytics");
-  const paramRows = a.paramAverages.map((p) => `<tr><td>${disp(p.key)}</td><td>${num(p.avg)}</td>
-    <td><span class="pill" style="background:${p.deficientPct > 40 ? C.bad : p.deficientPct > 15 ? C.low : C.good}22;color:${p.deficientPct > 40 ? C.bad : p.deficientPct > 15 ? C.low : C.good}">${p.deficientPct}%</span></td>
-    <td>${p.samples}</td></tr>`).join("");
-  $("view-analytics").innerHTML = `
-    <div class="cards">
-      <div class="card"><h2>Parameter averages <span class="muted">· across ${a.total} scans</span></h2>
-        <div class="tablewrap"><table><thead><tr><th>Parameter</th><th>Avg</th><th>Deficient</th><th>Samples</th></tr></thead><tbody>${paramRows || ""}</tbody></table></div>
-        ${a.total ? "" : '<p class="empty">No scans yet.</p>'}</div>
-      <div class="card"><h2>Scan locations <span class="muted">· ${a.geo.length} geotagged</span></h2>${geoSvg(a.geo)}</div>
-      <div class="card wide"><h2>Scans over time</h2>${timeBars(a.timeSeries)}</div>
-    </div>`;
-}
+  const chips = [["", "All units", counts.total], ["active", "Active", counts.active], ["idle", "Idle", counts.idle], ["stale", "Stale", counts.stale]]
+    .map(([k, label, n]) => `<button type="button" class="chip ${deviceStatusFilter === k ? "on" : ""}" data-status="${k}" aria-pressed="${deviceStatusFilter === k}">${label} <strong>${n}</strong></button>`).join(" ");
 
-function geoSvg(pts) {
-  if (!pts.length) return '<p class="empty">No geotagged scans yet.</p>';
-  const lats = pts.map((p) => p.lat), lons = pts.map((p) => p.lon);
-  let minLa = Math.min(...lats), maxLa = Math.max(...lats), minLo = Math.min(...lons), maxLo = Math.max(...lons);
-  const padLa = (maxLa - minLa || 0.02) * 0.2, padLo = (maxLo - minLo || 0.02) * 0.2;
-  minLa -= padLa; maxLa += padLa; minLo -= padLo; maxLo += padLo;
-  const W = 560, H = 260;
-  const x = (lo) => ((lo - minLo) / (maxLo - minLo || 1)) * (W - 40) + 20;
-  const y = (la) => H - (((la - minLa) / (maxLa - minLa || 1)) * (H - 40) + 20);
-  const circles = pts.map((p) => `<circle cx="${x(p.lon).toFixed(0)}" cy="${y(p.lat).toFixed(0)}" r="7" fill="${scoreColor(p.score)}" fill-opacity="0.8"><title>${esc(p.crop)} · score ${p.score}</title></circle>`).join("");
-  return `<svg class="geo" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
-    <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="#F0E8DA"/>${circles}</svg>
-    <p class="muted" style="font-size:12px;margin-top:8px">Point colour = soil score (red poor → sage healthy). Hover for detail.</p>`;
-}
+  $("view-devices").innerHTML = `<div class="card wide">
+    <h2>Device fleet <span class="muted">· ${counts.total} units · active &lt; 24h · idle &lt; 7d · stale after that, measured on last sync</span></h2>
+    <div class="filters" role="group" aria-label="Filter by sync status">${chips}</div>
+    <div id="dev-table"></div></div>`;
 
-function timeBars(series) {
-  if (!series.length) return '<p class="empty">No scans yet.</p>';
-  const max = Math.max(...series.map((s) => s.count), 1);
-  return `<div class="spectrum" style="height:110px">${series.map((s) => `<div>
-    <div class="bar" style="height:${Math.round((s.count / max) * 100)}px;background:${C.sage}"></div>
-    <div class="lbl">${new Date(s.date).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</div></div>`).join("")}</div>`;
+  const tbl = UI.table(
+    [{ label: "Serial" }, { label: "Sync status" }, { label: "Last seen" }, { label: "Scans", num: true },
+     { label: "Avg score", num: true }, { label: "30d trend", num: true }, { label: "Crops" }],
+    shown.map((x) => [
+      x.serial,
+      { node: UI.tag(x.status, DEV_TONE[x.status]), text: x.status, value: x.status },
+      { text: x.lastSeenAgo, value: x.lastSeen },
+      x.scans,
+      x.avgScore == null ? { text: "—", value: -1 } : x.avgScore,
+      x.trend == null
+        ? { text: "—", value: -999 }
+        : { node: UI.tag((x.trend.delta >= 0 ? "+" : "") + x.trend.delta, x.trend.delta >= 0 ? "good" : "bad"), text: String(x.trend.delta), value: x.trend.delta },
+      x.crops.join(", ") || "—",
+    ]),
+    {
+      rowKeys: shown.map((x) => x.serial), // the palette flashes a row by serial
+      exportName: "fleet",
+      empty: counts.total
+        ? { title: "No units with that status", message: "Every device you can see is in another state — clear the filter to list them all." }
+        : { title: "No devices have synced yet", message: "A device appears here the first time a scan carrying its serial reaches the portal." },
+    },
+  );
+  $("dev-table").append(tbl);
+
+  $("view-devices").querySelectorAll(".filters button").forEach((b) =>
+    b.addEventListener("click", () =>
+      ROUTE.go("devices", { query: b.dataset.status ? { status: b.dataset.status } : {}, replace: true })));
+  tbl.querySelectorAll("tbody tr").forEach((tr) => {
+    if (!tr.dataset.key) return;
+    tr.classList.add("click");
+    tr.addEventListener("click", () => ROUTE.go(`devices/${encodeURIComponent(tr.dataset.key)}`));
+  });
 }
 
 // ---------- team (admin only) ----------

@@ -13,6 +13,18 @@
 #                     to the logs exactly once.
 # Mount both from Secret Manager (B10), never as plain --set-env-vars.
 #
+# ── J09 careers intake — optional, and the service boots without any of it ──
+#   CAREERS_ORIGINS   Browser origins allowed to POST an application. Defaults to
+#                     the real website plus localhost. The careers page is on a
+#                     DIFFERENT origin by design, so this is what lets it through.
+#   TURNSTILE_SECRET  B15. Set it and every submission is verified, failing closed.
+#   TURNSTILE_SITE_KEY B15. Set it and the careers page renders the widget.
+#   HR_RESUME_DIR     Where résumés are written. Defaults to $HR_DATA_DIR/resumes,
+#                     so the storage caveat below applies to them as well — and
+#                     harder, because a lost JSON row is a row and a lost résumé
+#                     is somebody's CV. Point this at a mounted volume before
+#                     real hiring, not just before real employees.
+#
 # ── Storage caveat ──
 # The JSON store lives on the container filesystem, which on Cloud Run is
 # EPHEMERAL: every new revision or scale-to-zero loses it. This image is fine for

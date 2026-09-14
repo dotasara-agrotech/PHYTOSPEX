@@ -15,8 +15,8 @@
     "They are not the same axis: an employee's name is personal data that must",
     "appear in a DPDP export, but masking it would make the org chart useless."
   ],
-  "version": 1,
-  "updated": "2026-08-08",
+  "version": 2,
+  "updated": "2026-09-14",
   "classes": {
     "restricted": {
       "meaning": "Regulated identifiers and financial/health data about a person.",
@@ -484,6 +484,51 @@
             "updatedAt": "internal"
           }
         },
+        "careerForm": {
+          "note": "J09 — the careers form, one entry per version. Company copy rather than personal data. A field definition holds a question, a key and an option list, never an answer. createdById and createdByEmail identify the staff member who changed what the company asks strangers, which is why the email is sensitive here as it is in the audit trail. lib/careers.js refuses to DEFINE a field that would collect a restricted class, checking the key and the human label, so the builder cannot be used to route around the boundary lib/pii.js enforces.",
+          "fields": {
+            "version": "internal",
+            "title": "internal",
+            "intro": "internal",
+            "status": "internal",
+            "closedMessage": "internal",
+            "resume": "internal",
+            "fields": "internal",
+            "note": "internal",
+            "createdAt": "internal",
+            "createdById": "internal",
+            "createdByEmail": "sensitive"
+          }
+        },
+        "applications": {
+          "note": "J09 — job applications from the public careers page. The only collection in this portal written by somebody who is not signed in, and the only one with a file behind it. Every applicant is a DPDP data subject who does not work here, so name, email and phone are all personal data and contact details are masked in list views and unmasked only when a single record is opened, which is audited. answers holds whatever HR chose to ask, which is why a question collecting a restricted class is refused when it is DEFINED rather than when it is answered. resume is metadata only — the bytes live outside this store under data/resumes and are reachable solely through an authenticated, RBAC-checked, audited route. sourceIp is the submitter's address, kept for abuse investigation and never used for authorisation. consentAt is the evidence that consent was given before anything was stored.",
+          "fields": {
+            "id": "internal",
+            "formVersion": "internal",
+            "name": "sensitive",
+            "email": "sensitive",
+            "phone": "sensitive",
+            "domain": "internal",
+            "answers": "sensitive",
+            "resume": "sensitive",
+            "status": "internal",
+            "notes": "sensitive",
+            "decidedBy": "sensitive",
+            "decidedAt": "internal",
+            "consentAt": "internal",
+            "sourceIp": "sensitive",
+            "createdAt": "internal",
+            "updatedAt": "internal"
+          },
+          "personalFields": [
+            "name",
+            "email",
+            "phone",
+            "answers",
+            "resume",
+            "sourceIp"
+          ]
+        },
         "audit": {
           "fields": {
             "id": "internal",
@@ -542,7 +587,7 @@
       "tier": "T0",
       "store": "none — static files",
       "residency": "n/a",
-      "note": "Persists nothing. The enquiry form (K05) is deliberately not live; when it is, its fields must be added here BEFORE the endpoint ships.",
+      "note": "Persists nothing. The enquiry form (K05) is deliberately not live; when it is, its fields must be added here BEFORE the endpoint ships. The careers page (K11) DOES ship a live form, and it still persists nothing here — it posts cross-origin to the HR portal, where the application is stored and classified under hr-portal.applications. That split is the point: a T0 static site must not become a place personal data lands.",
       "entities": {}
     }
   }

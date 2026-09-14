@@ -737,18 +737,57 @@ app.post("/api/v1/growers/import", requireStaff, (req, res) => {
 });
 
 // --- Devices / fleet (derived from scans) ---
+//
+// G05 — the rollup itself is `fleet.deviceRollup`, shared with /api/v1/ops so
+// there is one answer to "what is a device" instead of the two that had already
+// drifted apart. What these routes add is presentation the API owes a caller:
+// the org's NAME rather than its id, and a human "3d ago" beside the timestamp.
+const devicePublic = (d, now) => ({
+  serial: d.serial,
+  org: orgName(d.orgId),
+  scans: d.scans,
+  crops: d.crops,
+  firstSeen: d.firstSeen,
+  lastSeen: d.lastSeen,
+  lastSeenAgo: humanAgo(now - d.lastSeen),
+  status: d.status,
+  avgScore: d.avgScore,
+  perWeek: d.perWeek,
+  trend: d.trend,
+  deficiency: d.deficiency,
+  region: d.region,
+});
+
 app.get("/api/v1/devices", requireStaff, (req, res) => {
-  const map = new Map();
-  visibleScans(req).forEach((s) => {
-    if (!s.deviceSerial) return;
-    const d = map.get(s.deviceSerial) || { serial: s.deviceSerial, scans: 0, lastSeen: 0, crops: new Set() };
-    d.scans++;
-    d.lastSeen = Math.max(d.lastSeen, ms(s.capturedAt));
-    if (s.crop) d.crops.add(s.crop);
-    map.set(s.deviceSerial, d);
+  const now = Date.now();
+  res.json(fleet.deviceRollup(visibleScans(req), { now }).map((d) => devicePublic(d, now)));
+});
+
+// One device in depth. Everything is derived from that device's own scans — see
+// the note in fleet.js for why there is no battery or calibration state here.
+app.get("/api/v1/devices/:serial", requireStaff, (req, res) => {
+  const now = Date.now();
+  const d = fleet.deviceRollup(visibleScans(req), { now }).find((x) => x.serial === req.params.serial);
+  // 404 rather than an empty device: "this serial has never synced to you" and
+  // "this device has no scans" are different answers, and only one is true here.
+  if (!d) return res.status(404).json({ error: "not_found", message: "No device with that serial has synced a scan you can see." });
+
+  const scans = d.records.slice().sort((a, b) => ms(b.capturedAt) - ms(a.capturedAt));
+  const byCrop = {};
+  scans.forEach((s) => { const c = s.crop || "None"; byCrop[c] = (byCrop[c] || 0) + 1; });
+
+  res.json({
+    ...devicePublic(d, now),
+    stats: fleet.statsFor(scans),
+    cropBreakdown: Object.keys(byCrop).sort((a, b) => byCrop[b] - byCrop[a]).map((c) => ({ crop: c, scans: byCrop[c] })),
+    series: scans.filter((s) => typeof s.score === "number")
+      .map((s) => ({ at: ms(s.capturedAt), score: s.score, crop: s.crop }))
+      .sort((a, b) => a.at - b.at),
+    recent: scans.slice(0, 10).map((s) => ({ id: s.id, at: ms(s.capturedAt), crop: s.crop, score: s.score, headline: s.headline, plot: s.plot })),
+    // The same regional baseline the grower's app is served, so staff reading a
+    // device see what its growers were told "typical here" is.
+    regionBaseline: d.region ? fleet.baselineFor(d.region.lat, d.region.lon, null) : null,
   });
-  res.json([...map.values()].map((d) => ({ serial: d.serial, scans: d.scans, lastSeen: d.lastSeen, crops: [...d.crops] }))
-    .sort((a, b) => b.lastSeen - a.lastSeen));
 });
 
 // --- Analytics (parameter stats, deficiency prevalence, geo, distributions) ---
@@ -791,22 +830,10 @@ app.get("/api/v1/ops", requireStaff, (req, res) => {
   const dayMs = 86400000;
 
   // Fleet health, derived from scan-sync recency (the portal only "sees" a device
-  // when it syncs). active < 24h · idle < 7d · stale ≥ 7d.
-  const dmap = new Map();
-  scans.forEach((s) => {
-    if (!s.deviceSerial) return;
-    const d = dmap.get(s.deviceSerial) || { serial: s.deviceSerial, scans: 0, lastSeen: 0, orgId: s.orgId, crops: new Set() };
-    d.scans++; d.lastSeen = Math.max(d.lastSeen, ms(s.capturedAt));
-    if (s.crop) d.crops.add(s.crop);
-    dmap.set(s.deviceSerial, d);
-  });
-  const statusOf = (lastSeen) => {
-    const ageH = (now - lastSeen) / 3600000;
-    return ageH < 24 ? "active" : ageH < 24 * 7 ? "idle" : "stale";
-  };
-  const devices = [...dmap.values()]
-    .map((d) => ({ serial: d.serial, org: orgName(d.orgId), scans: d.scans, crops: [...d.crops], lastSeen: d.lastSeen, lastSeenAgo: humanAgo(now - d.lastSeen), status: statusOf(d.lastSeen) }))
-    .sort((a, b) => b.lastSeen - a.lastSeen);
+  // when it syncs). active < 24h · idle < 7d · stale >= 7d. G05 — one derivation,
+  // shared with /api/v1/devices; this screen and the Fleet screen can no longer
+  // disagree about how many units are stale.
+  const devices = fleet.deviceRollup(scans, { now }).map((d) => devicePublic(d, now));
   const summary = { total: devices.length, active: 0, idle: 0, stale: 0 };
   devices.forEach((d) => { summary[d.status]++; });
 

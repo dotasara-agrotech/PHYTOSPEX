@@ -151,6 +151,16 @@ const LAZY_BUDGETS = {
   // when either is first opened. Neither is the landing view and advisory staff
   // working the scan queue open neither in a normal day.
   "portal/public/ops.js": 12 * 1024,
+  // The Analytics screen — parameter averages, the geotagged scatter, the scan
+  // time series — on the same argument that split ops.js: a reporting screen,
+  // not the daily queue. Overview is the landing view and already fetches
+  // /api/v1/analytics for its KPI row, so only the chart renderers moved.
+  "portal/public/analytics.js": 6 * 1024,
+  // G05 — one device in depth, fetched when a fleet row is opened. The fleet
+  // LIST stays in app.js on purpose: it is a daily screen, and splitting it to
+  // move bytes off the first-load number would game this gate while the user
+  // still paid for them. A single unit is a drill-down many sessions never open.
+  "portal/public/device.js": 8 * 1024,
   // I30 — the sales portal's document theming screen: logo, signature, footer
   // notes and the specimen link. Reachable only by `staff:manage`, and opened
   // when somebody sets the company up and then approximately never. app.js had
@@ -197,6 +207,12 @@ const LAZY_BUDGETS = {
   // same profile that justified portal/public/team.js.
   "hr-portal/public/issue.js": 12 * 1024,
   "hr-portal/public/accounts.js": 6 * 1024,
+  // J09 — the recruitment screen: the applicant pipeline AND the form builder
+  // behind it. The largest lazy screen in any portal, and the one with the
+  // clearest case for being lazy: a role is open a few weeks a year, and the
+  // builder is most of the weight. It is never fetched until somebody opens
+  // the Recruitment tab, so the daily path pays nothing for it.
+  "hr-portal/public/careers.js": 28 * 1024,
 };
 
 const PORTALS = [

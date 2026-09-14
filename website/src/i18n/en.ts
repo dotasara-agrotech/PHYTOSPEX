@@ -22,6 +22,7 @@ export const en = {
   "nav.howItWorks": "How it works",
   "nav.about": "About",
   "nav.contact": "Contact",
+  "nav.careers": "Careers",
   "nav.menu": "Menu",
   "nav.skip": "Skip to main content",
 
@@ -331,6 +332,40 @@ export const en = {
   "faq.a8":
     "Email us with your district, what you grow, and roughly how much land — that is genuinely all we need to start a conversation. We reply within two working days.",
   "faq.more": "Something we have not answered?",
+
+
+  /* --- Careers (K11) ---
+     Only the CHROME is translated. The questions themselves come from the HR
+     portal at runtime, in whatever wording HR configured, so a Hindi visitor
+     sees Hindi page furniture around English questions until the form builder
+     grows a second language. That is a real gap and it is better stated here
+     than hidden. */
+  "careers.title": "Careers",
+  "careers.lede":
+    "We are a small team building farm instruments and the software that runs them. If you want to work on something physical that ends up in a field, tell us what you have built.",
+  "careers.loading": "Loading the application form…",
+  "careers.unavailable":
+    "The application form could not be loaded just now. Please try again in a few minutes, or email us directly.",
+  "careers.form.name": "Full name",
+  "careers.form.email": "Email",
+  "careers.form.phone": "Phone number",
+  "careers.form.resume": "Résumé / CV",
+  "careers.form.resumeHelp": "PDF, DOC or DOCX, up to 5 MB.",
+  "careers.form.required": "Required",
+  "careers.form.optional": "Optional",
+  "careers.form.choose": "Choose one…",
+  "careers.form.consent":
+    "I agree that Dotasara Agrotech may store this application and my résumé to consider me for a role, and I can ask for it to be deleted at any time.",
+  "careers.form.submit": "Send application",
+  "careers.form.sending": "Sending…",
+  "careers.form.fixErrors": "Please check the highlighted fields.",
+  "careers.success.title": "Application received.",
+  "careers.success.body":
+    "We read every application ourselves. If it looks like a fit we will be in touch — usually within two weeks.",
+  "careers.error.network":
+    "We could not reach our server. Check your connection and try again, or email us directly.",
+  "careers.privacy": "How we handle your data",
+  "careers.noOpenings": "Applications are closed at the moment.",
 
   /* --- Errors --- */
   "404.title": "Page not found",

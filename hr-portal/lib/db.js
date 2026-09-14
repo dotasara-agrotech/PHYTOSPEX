@@ -48,6 +48,18 @@ const EMPTY = {
   // /(\w+)\s*:/ regex, so a colon inside these comments reads as a collection
   // name and fails the D08 gate. Keep prose here colon-free.
   documents: [],
+  // J09 — the careers form, one entry per VERSION, on the same rule as
+  // letterCopy above. An application records the version it answered, so a
+  // question deleted next month does not silently rewrite what somebody was
+  // asked last month. Version 0 is the built-in form in lib/careers.js and has
+  // no record here.
+  careerForm: [],
+  // J09 — applications from the public careers page (K11). This is the only
+  // collection in the portal written by somebody who is not signed in, and the
+  // only one with a file behind it. The résumé bytes are NOT here — they live
+  // under data/resumes and the record keeps a reference and a hash, because
+  // this whole file is rewritten on every single write.
+  applications: [],
   audit: [],
   settings: {},
 };
@@ -294,6 +306,59 @@ module.exports = {
     d.letterCopy.push(v);
     write(d);
     return v;
+  },
+
+  // ---------- careers form (J09) ----------
+  allCareerForms: () => read().careerForm,
+  /** The version in force. Null means nobody has customised the form yet. */
+  activeCareerForm() {
+    const all = read().careerForm;
+    return all.length ? all[all.length - 1] : null;
+  },
+  findCareerForm(version) {
+    return read().careerForm.find((v) => v.version === Number(version)) || null;
+  },
+  addCareerFormVersion(v) {
+    const d = read();
+    d.careerForm.push(v);
+    write(d);
+    return v;
+  },
+
+  // ---------- applications (J09) ----------
+  allApplications: () => read().applications,
+  findApplication(id) {
+    return read().applications.find((a) => a.id === id) || null;
+  },
+  /** Newest first — a hiring list is read from the top. */
+  addApplication(a) {
+    const d = read();
+    d.applications.unshift(a);
+    write(d);
+    return a;
+  },
+  updateApplication(id, patch) {
+    const d = read();
+    const a = d.applications.find((x) => x.id === id);
+    if (!a) return null;
+    Object.assign(a, patch, { updatedAt: nowIso() });
+    write(d);
+    return a;
+  },
+  /** DPDP erasure. The caller must delete the résumé file too — see routes. */
+  removeApplication(id) {
+    const d = read();
+    const i = d.applications.findIndex((a) => a.id === id);
+    if (i === -1) return null;
+    const [gone] = d.applications.splice(i, 1);
+    write(d);
+    return gone;
+  },
+  /** How many applications this email already has — a duplicate is a signal,
+   *  not an error, so this informs rather than blocks. */
+  applicationsByEmail(email) {
+    const e = String(email || "").toLowerCase();
+    return read().applications.filter((a) => String(a.email || "").toLowerCase() === e);
   },
 
   // ---------- holidays (J20) ----------
