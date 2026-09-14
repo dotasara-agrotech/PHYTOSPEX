@@ -1,58 +1,44 @@
 ---
 /**
- * K01 — the mark. An interim typographic wordmark with a soil-and-shoot glyph:
- * two strata lines (clay) under a single shoot (sage), which is the whole
- * company in one figure — what is under the ground, and what comes up because
- * of it.
+ * K01 — the mark, in the header.
  *
- * Inline SVG on purpose: it costs no extra request, scales to any density, and
- * inherits currentColor so it works in both the light and "night field" themes.
- * Replace with the final identity when a designer sets A05 (trademark) in motion.
+ * WHY THE MARK AND NOT THE FULL LOCKUP. The registered lockup is three stacked
+ * lines — DOTASARA / AGROTECH / PRIVATE LIMITED — and a header strip is about
+ * 34px tall. Measured: at 34px the third line renders 3.7px high, and even at
+ * 52px, where the header has started growing to fit it, it is 5.7px. There is
+ * no size that makes it legible without the header eating the page. So the
+ * header takes the mark on its own beside live text, which is what the interim
+ * wordmark did structurally and what the three portals now do too.
+ *
+ * The full lockup is used where there is real width — the footer — and that is
+ * the right place for "Private Limited" to be readable, since it is a legal
+ * identifier rather than decoration.
+ *
+ * The text stays TEXT rather than becoming part of an image: it is selectable,
+ * it re-colours for the night-field theme, it stays crisp at any density, and
+ * it costs nothing to load. Baking it into the PNG would lose all four.
+ *
+ * `alt` is empty on purpose — every use sits inside a link already carrying
+ * aria-label={company.legalName}, so a description would announce the name a
+ * second time.
  */
 interface Props {
-  /** Height of the glyph in px; the wordmark scales with the surrounding text. */
+  /** Height of the mark in px; the text scales with the surrounding type. */
   size?: number;
 }
-const { size = 26 } = Astro.props;
+const { size = 30 } = Astro.props;
 ---
 
 <span class="wordmark">
-  <svg
-    class="wordmark__glyph"
+  <img
+    class="wordmark__mark"
+    src="/mark-32.png"
+    alt=""
     width={size}
     height={size}
-    viewBox="0 0 32 32"
-    fill="none"
-    aria-hidden="true"
-    focusable="false"
-  >
-    {/* shoot */}
-    <path
-      d="M16 19V10"
-      stroke="var(--sage)"
-      stroke-width="1.6"
-      stroke-linecap="round"></path>
-    <path
-      d="M16 13c0-2.6 1.9-4.6 4.4-5-.2 2.7-1.9 4.6-4.4 5Z"
-      fill="var(--sage)"
-      opacity="0.9"></path>
-    <path
-      d="M16 15.5c0-2.2-1.6-3.9-3.8-4.3.2 2.3 1.7 3.9 3.8 4.3Z"
-      fill="var(--sage)"
-      opacity="0.55"></path>
-    {/* strata */}
-    <path
-      d="M6 22.5h20"
-      stroke="var(--clay)"
-      stroke-width="1.6"
-      stroke-linecap="round"></path>
-    <path
-      d="M9 26.5h14"
-      stroke="var(--clay)"
-      stroke-width="1.6"
-      stroke-linecap="round"
-      opacity="0.5"></path>
-  </svg>
+    decoding="async"
+    fetchpriority="high"
+  />
   <span class="wordmark__text">
     <span class="wordmark__name">Dotasara</span><span class="wordmark__suffix">Agrotech</span>
   </span>
@@ -65,8 +51,14 @@ const { size = 26 } = Astro.props;
     gap: var(--s-2);
   }
 
-  .wordmark__glyph {
+  .wordmark__mark {
     flex: none;
+    display: block;
+    /* The artwork carries its own dark panel and its own rounded corners, so it
+       takes no background, border or tint here — that would be a box in a box.
+       width/height are set as attributes so the header reserves the space and
+       does not reflow when the image lands, which is what K09 cares about on a
+       slow connection. */
   }
 
   .wordmark__text {
@@ -80,16 +72,18 @@ const { size = 26 } = Astro.props;
   }
 
   .wordmark__name {
-    font-size: 1.05rem;
-    font-weight: 400;
-    color: var(--ink);
+    font-weight: 600;
   }
 
   .wordmark__suffix {
-    font-size: 0.78rem;
-    font-weight: 300;
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
     color: var(--ink-muted);
+  }
+
+  @media (max-width: 26rem) {
+    /* On a narrow phone the mark alone carries it; the name is in the page
+       title and the footer anyway. */
+    .wordmark__suffix {
+      display: none;
+    }
   }
 </style>

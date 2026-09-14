@@ -148,3 +148,17 @@ details code { display: block; margin-top: .4rem; padding: .5rem .6rem; backgrou
 }
 .bulkbar > .small:first-child { margin-right: auto; font-weight: var(--weight-ui); }
 @media print { .bulkbar { display: none; } }
+
+/* --- K01 brand lockup ------------------------------------------------------
+   The logo is a PNG with its own black panel baked in, so it is NOT tinted or
+   given a background here — doing either would put a box inside a box. It is
+   sized in rem so it tracks the header's type rather than pinning to a pixel
+   height that stops matching when the density control changes the scale. */
+.brand { display: flex; align-items: center; gap: 0.6rem; }
+.brand__logo { height: 2rem; width: 2rem; display: block; border-radius: 7px; }
+.brand__text { display: block; }
+@media (max-width: 34rem) {
+  /* On a phone the lockup and the words say the same thing twice, and the
+     header has no room for both. The logo carries it. */
+  .brand__text { display: none; }
+}

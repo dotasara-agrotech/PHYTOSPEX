@@ -61,10 +61,19 @@ const orgSchema = {
     <meta property="og:url" content={canonical} />
     <meta property="og:locale" content={HTML_LANG[locale].replace("-", "_")} />
     <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content={new URL("/mark-512.png", company.siteUrl).href} />
+    <meta property="og:image:alt" content={`${company.legalName} logo`} />
 
     <meta name="theme-color" content="#f3ece0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#211e19" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {/* K01 — the real identity. The .ico is listed first and without a type so
+        the browsers that go looking for /favicon.ico anyway are answered, and
+        the PNG covers everything modern. og:image is the mark rather than the
+        full lockup: a link preview crops to a square, and the wordmark would
+        lose its words. */}
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/mark-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/mark-180.png" />
 
     <script type="application/ld+json" set:html={JSON.stringify(orgSchema)} />
     {

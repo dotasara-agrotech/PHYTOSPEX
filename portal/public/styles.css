@@ -28,7 +28,9 @@ a { color: inherit; text-decoration: none; }
 .sidebar { background: var(--cream); border-right: 1px solid var(--hair); padding: 20px 16px;
   display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
-.brand .mark { font-size: 26px; }
+/* K01 — was a 🌱 emoji at 26px; now the real mark, which carries its own
+   dark panel and so takes no background or tint here. */
+.brand .mark { width: 32px; height: 32px; display: block; border-radius: 7px; }
 .brand .title { font-size: 18px; letter-spacing: 0.5px; }
 .brand .byline { font-size: 11px; color: var(--muted); }
 nav { display: flex; flex-direction: column; gap: 2px; }

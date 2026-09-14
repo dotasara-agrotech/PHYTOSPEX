@@ -17,7 +17,20 @@ const year = new Date().getFullYear();
   <div class="wrap">
     <div class="site-footer__grid">
       <div class="site-footer__brand">
-        <p class="site-footer__name">{t("site.name")}</p>
+        {/* K01 — the full registered lockup, here rather than in the header,
+            because this is the one place with the width to render "Private
+            Limited" legibly. That line is a legal identifier, not decoration,
+            so a footer is exactly where it belongs. alt carries the name since
+            the text below is the tagline, not the company name. */}
+        <img
+          class="site-footer__logo"
+          src="/logo-full.png"
+          alt={company.legalName}
+          width={194}
+          height={80}
+          loading="lazy"
+          decoding="async"
+        />
         <p class="small muted">{t("footer.tagline")}</p>
       </div>
 
@@ -132,5 +145,15 @@ const year = new Date().getFullYear();
 
   .site-footer__base p {
     margin: 0;
+  }
+</style>
+
+<style>
+  .site-footer__logo {
+    display: block;
+    height: auto;
+    width: min(194px, 60vw);
+    margin-bottom: var(--s-3);
+    /* No background, border or tint: the dark panel is part of the artwork. */
   }
 </style>

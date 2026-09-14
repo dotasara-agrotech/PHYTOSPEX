@@ -7,6 +7,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PHYTOSPEX — Admin Panel</title>
+  <!-- K01 — the identity. Served from shared/ui/brand so the three portals
+       cannot drift apart, for the same reason the palette moved there in R01.
+       This is the mark alone; the full wordmark lockup is logo-full.png. -->
+  <link rel="icon" href="/shared/brand/favicon.ico" sizes="any" />
+  <link rel="icon" href="/shared/brand/mark-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="/shared/brand/mark-180.png" />
   <!-- R01 — shared tokens first; styles.css consumes them. -->
   <link rel="stylesheet" href="/shared/tokens.css" />
   <link rel="stylesheet" href="styles.css" />
@@ -22,7 +28,7 @@
   <div id="login" class="login-overlay" hidden>
     <form id="login-form" class="login-card">
       <div class="brand center">
-        <span class="mark">🌱</span>
+        <img class="mark" src="/shared/brand/mark-32.png" alt="" width="32" height="32" />
         <div>
           <div class="title">PHYTOSPEX</div>
           <div class="byline">Admin panel · staff sign-in</div>
@@ -89,7 +95,7 @@
   <div class="app" id="app" hidden>
     <aside class="sidebar">
       <div class="brand">
-        <span class="mark">🌱</span>
+        <img class="mark" src="/shared/brand/mark-32.png" alt="" width="32" height="32" />
         <div>
           <div class="title">PHYTOSPEX</div>
           <div class="byline">Admin panel</div>
