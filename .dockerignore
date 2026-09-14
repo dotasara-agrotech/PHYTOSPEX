@@ -19,11 +19,24 @@ hr-portal/data
 sales-portal/data
 
 # Nothing outside the Node services belongs in a service image.
+#
+# `website` is NOT excluded here, and that is deliberate. It used to be, which
+# was right while only the portals built from this context — and it silently
+# broke the website image the moment that one started building from the root
+# too (it must, because src/styles/tokens.css imports shared/ui after R01).
+#
+# website/Dockerfile.dockerignore would override this file, but ONLY under
+# BuildKit. The deploy path is gcr.io/cloud-builders/docker, which runs the
+# LEGACY builder and reads this file alone — so relying on the per-Dockerfile
+# ignore would work on a laptop and fail in Cloud Build, which is the worst
+# place to find out. Keeping `website` in the context costs the portal images
+# nothing: their Dockerfiles COPY hr-portal/, sales-portal/, portal/ and
+# shared/ by name and never copy this directory, so it is upload weight only
+# and never reaches an image.
 .git
 .github
 android-app
 firmware
-website
 docs
 scripts
 **/test
