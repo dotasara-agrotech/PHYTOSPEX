@@ -39,6 +39,12 @@ const { readMultipart, UploadError } = require("../../shared/http/multipart");
 const db = require("../lib/db");
 const careers = require("../lib/careers");
 const resumes = require("../lib/resumes");
+const notify = require("../lib/notify");
+const { createMailer } = require("../../shared/email");
+
+// One mailer for the process. Un-configured it records instead of sending, so
+// there is no branch here that only runs in production.
+const mailer = createMailer();
 
 const HOUR = 60 * 60 * 1000;
 
@@ -264,9 +270,71 @@ function register(app, audit) {
     // The response says nothing an attacker could use to enumerate: no count,
     // no duplicate warning, no record beyond the id we just minted.
     res.status(201).json({ ok: true, id: application.id });
+
+    // K13 — told AFTER the response, deliberately.
+    //
+    // The applicant's submission is already stored and already acknowledged on
+    // screen by this point. Mail is slow, and it is the part most likely to be
+    // broken: a token exchange, somebody else's server, a scope an admin
+    // revoked. None of that is the applicant's problem, and none of it should
+    // hold a request open or turn a stored application into a 500. So this runs
+    // after, resolves either way, and records what happened.
+    // .catch() is not decoration. This is fired and not awaited, so a throw
+    // inside it is an UNHANDLED REJECTION, which takes the process down — and
+    // an applicant losing the service because our mail was broken is the exact
+    // thing sending after the response was supposed to prevent.
+    deliverNotifications(req, application, form).catch((e) => {
+      try {
+        audit.record(req, {
+          action: "careers.application.notify_failed",
+          subjectType: "application",
+          subjectId: application.id,
+          outcome: "error",
+          detail: `notification raised: ${e && e.message}`,
+        });
+      } catch { /* the audit write is the last thing that can fail; never rethrow here */ }
+    });
   });
 
-  return { ORIGINS, LIMITS, turnstileConfigured };
+  /** Tell the applicant we have it, and tell whoever is hiring. Never throws. */
+  async function deliverNotifications(req, application, form) {
+    const staffTo = (process.env.CAREERS_NOTIFY_TO || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const portalUrl = process.env.PORTAL_PUBLIC_URL || null;
+
+    const toApplicant = notify.applicationReceived({ name: application.name, formTitle: form.title });
+    const toStaff = notify.applicationForStaff({
+      name: application.name,
+      domain: application.domain,
+      openingType: (application.answers || {}).opening_type,
+      portalUrl,
+      applicationId: application.id,
+    });
+
+    // allSettled, not all: one recipient failing must not cancel the other.
+    // With Promise.all, a throw from the applicant's send would mean nobody
+    // told the people hiring either.
+    const attempt = (p) => Promise.resolve(p).then((r) => r, (e) => ({ ok: false, error: e && e.message }));
+    const [applicant, staff] = await Promise.all([
+      attempt(mailer.send({ to: application.email, ...toApplicant })),
+      staffTo.length
+        ? attempt(mailer.send({ to: staffTo, replyTo: application.email, ...toStaff }))
+        : Promise.resolve({ ok: false, skipped: "CAREERS_NOTIFY_TO is not set" }),
+    ]);
+
+    // Audited either way. A silent mail failure is how a pipeline quietly stops
+    // reaching anybody, and the integrity job taught that lesson already.
+    audit.record(req, {
+      action: applicant.ok || staff.ok ? "careers.application.notified" : "careers.application.notify_failed",
+      subjectType: "application",
+      subjectId: application.id,
+      outcome: applicant.ok || staff.ok ? "ok" : "error",
+      detail:
+        `applicant ${applicant.ok ? "sent" : `not sent (${applicant.error || applicant.skipped})`}; ` +
+        `staff ${staff.ok ? `sent to ${staffTo.length} address(es)` : `not sent (${staff.error || staff.skipped})`}`,
+    });
+  }
+
+  return { ORIGINS, LIMITS, turnstileConfigured, mailer };
 }
 
-module.exports = { register, ORIGINS, LIMITS, turnstileConfigured };
+module.exports = { register, ORIGINS, LIMITS, turnstileConfigured, mailer };

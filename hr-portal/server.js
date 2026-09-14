@@ -130,6 +130,10 @@ app.get("/api/v1/capabilities", (req, res) => {
         "the list for everybody and unmasked only when a single record is opened, which is audited.",
       K11: "The public careers page renders from the form above, so what the website asks and what " +
         "HR configured cannot drift apart.",
+      "K13 (subset)": "Transactional email. An applicant is told their application arrived and how long a " +
+        "reply takes; whoever is hiring is told one came in. Sent through Google Workspace with a delegated " +
+        "service account and no key file. Both are sent AFTER the response and can fail without costing " +
+        "anybody their application — a failed send is audited, which is the whole recovery story today.",
       "B07 (subset)": "Server-enforced RBAC permission matrix",
       "B09 (subset)": "Hash-chained append-only audit log",
       "D08 (subset)": "PII classification + boundary rejection of restricted fields",
@@ -156,12 +160,14 @@ app.get("/api/v1/capabilities", (req, res) => {
         sizeCapEnforcedWhileReading: true,
         fileTypeCheckedByBytes: true,
         rateLimited: true,
+        email: careerPublicRoutes.mailer.describe(),
         turnstile: careerPublicRoutes.turnstileConfigured()
           ? "configured — every submission is verified"
           : "NOT CONFIGURED (B15). Verification is wired and runs the moment TURNSTILE_SECRET is set; until then the honeypot and the rate limits are the only bot controls.",
       },
     },
     caveats: [
+      "Email (K13) has no queue, no retry and no bounce handling. A send that fails is audited and not tried again, which is the recovery story in full — so a spell of failed sends means applicants were acknowledged on screen and not by mail, and the audit trail is where that shows.",
       "The careers intake (J09) is a public write path on a T4 service. That is a deliberate trade — the applications have to land somewhere and this is where the pipeline lives — and it is why the public routes are confined to one prefix and one file. When B12 puts IAP or an IP allowlist in front of this service, /api/v1/careers/public/* is the prefix that must stay open, and nothing else.",
       "A résumé is a file from a stranger held on the container filesystem. Cloud Run disk is ephemeral, so until D01 an application can outlive its own attachment — the download route reports that as a 410 rather than pretending the application never had one.",
       "Letters (J17) can PRINT a salary but the portal never STORES one, so a letter that carries compensation cannot be regenerated from the register — reissue it with the figure supplied again. That is J08's constraint, not an oversight.",

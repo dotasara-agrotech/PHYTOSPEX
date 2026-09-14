@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 192 checks
+npm test             # 202 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -216,6 +216,52 @@ Both records point at each other afterwards (`application.hiredEmployeeId`,
 application does not delete the employee: the employment record stands on its
 own statutory footing.
 
+### Telling people an application arrived (K13)
+
+Two messages, sent **after** the response, through Google Workspace:
+
+- **To the applicant** — we have it, we read every one, expect about two weeks,
+  and here is how to ask for it to be deleted. It **echoes nothing back**: not
+  their answers, their number or their résumé filename. Email is the least
+  controlled place their data could end up, and they already know what they
+  wrote.
+- **To whoever is hiring** — name, domain, and a link. Contact details and
+  answers stay behind the portal's masking and its audited read; mailing the
+  record around would quietly undo the thing that design exists for.
+
+**No key file.** Domain-wide delegation normally means a downloaded
+service-account JSON sitting in a secret forever. Instead the service account
+signs its own assertion through the IAM Credentials API using the identity Cloud
+Run already gives it, exchanges that for a `gmail.send` token, and sends. There
+is nothing to leak or rotate.
+
+**Sending cannot cost anybody their application.** It runs after the response
+and after the record is stored, every send resolves rather than throws, one
+recipient failing does not cancel the other, and the fire-and-forget call has a
+`.catch()` — without which a throw would be an unhandled rejection and take the
+process down, which is precisely the outcome sending-after-the-response exists
+to avoid.
+
+```bash
+MAIL_TRANSPORT=gmail                  # anything else records and sends nothing
+MAIL_SENDER=ronak@dotasaraagrotech.in # the Workspace mailbox it sends as
+MAIL_SERVICE_ACCOUNT=<sa>@<project>.iam.gserviceaccount.com
+CAREERS_NOTIFY_TO=ronak@dotasaraagrotech.in   # comma-separated
+PORTAL_PUBLIC_URL=https://hr.dotasaraagrotech.in
+```
+
+Two things have to be true outside this repo: the service account needs
+`roles/iam.serviceAccountTokenCreator` **on itself**, and a Workspace admin has
+to authorise its client id for the `gmail.send` scope. Miss the second and the
+token exchange returns `unauthorized_client` — which the error message says in
+words, because nobody should have to decode that.
+
+**There is no queue, no retry and no bounce handling.** A failed send is audited
+and not tried again. That is the recovery story in full: a spell of failures
+means applicants were acknowledged on screen and not by mail, and the audit
+trail is where that shows. `GET /api/v1/capabilities` reports whether this
+deployment can send at all.
+
 ### The public intake, and the trade it makes
 
 `/api/v1/careers/public/*` holds the **only unauthenticated routes in this
@@ -355,6 +401,7 @@ catches is corruption, truncation, and an edit that did not bother to recompute.
 
 ```
 ops/    verify-store.js                    ← B09 scheduled integrity check + backup
+lib/    notify.js                          ← K13 what the portal says when it mails
 lib/    db.js  pii.js  rbac.js  audit.js  auth.js  totp.js  ratelimit.js
         letters.js                         ← J17 document templates
 routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
@@ -364,7 +411,7 @@ routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 lib/    careers.js  resumes.js             ← J09 form definition, and file handling
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
         careers.js                         ← J09 screen, fetched on demand
-test/   run.js                             ← 192 checks, security-first
+test/   run.js                             ← 202 checks, security-first
 ```
 
 The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document
