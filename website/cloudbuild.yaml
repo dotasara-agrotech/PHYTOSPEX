@@ -6,8 +6,19 @@
 # It had been deployed by hand exactly twice, which is how its image managed to
 # stay unbuildable from R01 (2026-08-10) until somebody tried to deploy it.
 #
-# Run it:
-#   gcloud builds submit --region=asia-south1 --config=website/cloudbuild.yaml .
+# It ships two ways, and both use this file:
+#
+#   • automatically, on every push to main, via the Cloud Build trigger
+#     `cloudrun-website-asia-south1-deploy`. That trigger is deliberately
+#     `filename: website/cloudbuild.yaml` rather than carrying its steps inline
+#     the way the other three do — so changing how this ships is a reviewable
+#     diff rather than an edit somebody made in the console.
+#   • by hand, when you need to ship without a commit:
+#       gcloud builds submit --region=asia-south1 --config=website/cloudbuild.yaml .
+#
+# The image tag is $BUILD_ID rather than $COMMIT_SHA (which the other triggers
+# use) precisely because both paths must work: a manual `builds submit` has no
+# commit, and $COMMIT_SHA would expand to nothing and tag the image `:`.
 #
 # THE TRAILING `.` IS THE POINT — the context is the REPO ROOT, not website/.
 # src/styles/tokens.css imports shared/ui/tokens.css (R01) and [slug].pdf.ts
