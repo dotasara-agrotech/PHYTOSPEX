@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 183 checks
+npm test             # 191 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -313,9 +313,48 @@ supported, and restricted holidays are shown but still charged. Left recorded
 here because a README that still describes a limitation somebody fixed is how it
 gets rebuilt.
 
+## Checking the store is still intact
+
+`ops/verify-store.js` opens the store on disk, parses it, walks the audit chain
+and takes a copy. Run on a schedule, it is what turns three existing controls —
+the hash chain, GCS object versioning, soft delete — from decoration into
+something that would actually catch a bad night.
+
+```bash
+node ops/verify-store.js                  # human output
+node ops/verify-store.js --json           # one structured line, for Cloud Logging
+node ops/verify-store.js --backup <dir>   # and copy the store aside
+```
+
+**Why it reads the file rather than calling `/api/v1/audit/verify`.** That
+endpoint needs an hr_admin session that has passed MFA, and a scheduler cannot
+hold a TOTP secret — the alternative would be an unauthenticated integrity
+endpoint on a tier-T4 service, a new public surface to save reading a file we
+already have. More to the point, the failure being watched for is a **truncated
+store**: writes rewrite the whole file onto a gcsfuse mount and are not atomic,
+and a service that cannot parse its own store will not answer a question about
+it. The bytes are the subject, so the bytes are what it opens.
+
+**Problems page, warnings do not.** A broken chain, a store that will not parse,
+zero bytes or a missing collection exit non-zero. An application that outlived
+its résumé, or a register entry with no SHA-256, are reported and exit zero.
+Collapsing the two would mean either paging on housekeeping or burying
+corruption in it, and the second is how a check stops being read.
+
+**It will not back up a store it could not verify.** Copying corruption would
+push the last good copy further down the retention window — the one thing you
+need when this fires. An unchanged store is not copied twice either, so a daily
+run does not churn object versions for identical bytes.
+
+What it does NOT do: repair anything, or prove the chain was never rewritten.
+Anyone who can write the store can recompute every hash in it — the standing
+`B09` caveat, which running the check more often does not soften. What it
+catches is corruption, truncation, and an edit that did not bother to recompute.
+
 ## Layout
 
 ```
+ops/    verify-store.js                    ← B09 scheduled integrity check + backup
 lib/    db.js  pii.js  rbac.js  audit.js  auth.js  totp.js  ratelimit.js
         letters.js                         ← J17 document templates
 routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
@@ -325,7 +364,7 @@ routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 lib/    careers.js  resumes.js             ← J09 form definition, and file handling
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
         careers.js                         ← J09 screen, fetched on demand
-test/   run.js                             ← 183 checks, security-first
+test/   run.js                             ← 191 checks, security-first
 ```
 
 The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document

@@ -2373,6 +2373,141 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
   }
 
+  // --------------------------------------------- store integrity (ops/verify-store.js)
+  //
+  // The portal has had a tamper-evident chain since its first commit and
+  // nothing ever checked it. These pin what the scheduled check actually
+  // catches — and, as much, that it refuses to back up a store it could not
+  // verify, which is how a corrupt copy would otherwise push the last good one
+  // out of the retention window.
+  section("Store integrity check (B09 — scheduled)");
+  {
+    const { execFileSync } = require("node:child_process");
+    const script = path.join(__dirname, "..", "ops", "verify-store.js");
+
+    // A known-good store, built here rather than copied from the suite's own.
+    // The B09 section above deliberately tampers with the live chain to prove
+    // detection works and does not put it back, so copying it would make every
+    // check below depend on test ordering — and "healthy" would be a lie.
+    const auditLib = require("../lib/audit");
+    const freshStore = () => {
+      const entries = [];
+      let prev = auditLib.GENESIS;
+      for (let i = 0; i < 6; i++) {
+        const e = auditLib.build(prev, { action: "fixture.event", actorEmail: "fixture@test.local", detail: `entry ${i}` });
+        entries.push(e);
+        prev = e.hash;
+      }
+      return {
+        sessions: {}, employees: [{ id: "e1", empCode: "FIX-1", name: "Fixture" }],
+        leaveTypes: [], leaveRequests: [], attendance: [], assets: [], lifecycle: [],
+        letterCopy: [], holidays: [], documents: [], careerForm: [], applications: [],
+        audit: entries, settings: {},
+      };
+    };
+
+    /** Run the checker over a store built from `mutate`. Returns { code, report }. */
+    const runCheck = (mutate, extraArgs = []) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "verify-"));
+      const file = path.join(dir, "hr-store.json");
+      const good = freshStore();
+      const out = mutate(good);
+      fs.writeFileSync(file, typeof out === "string" ? out : JSON.stringify(good, null, 2));
+      try {
+        const stdout = execFileSync(process.execPath, [script, "--json", ...extraArgs], {
+          env: { ...process.env, HR_STORE_FILE: file, HR_RESUME_DIR: path.join(dir, "resumes") },
+          encoding: "utf8",
+        });
+        return { code: 0, report: JSON.parse(stdout), dir };
+      } catch (e) {
+        return { code: e.status, report: JSON.parse(String(e.stdout || "{}")), dir };
+      }
+    };
+
+    await check("a healthy store verifies, and says what it holds", () => {
+      const { code, report } = runCheck((d) => d);
+      assert.strictEqual(code, 0, `healthy store reported problems: ${JSON.stringify(report.problems)}`);
+      assert.strictEqual(report.ok, true);
+      assert.strictEqual(report.chainOk, true);
+      assert.strictEqual(report.chainLength, 6, "the fixture chain verifies end to end");
+      assert.strictEqual(report.severity, "INFO");
+      assert.ok(report.sha256 && report.sha256.length === 64);
+      // The suite has erased applications by now, so their résumés are gone
+      // from disk. That is housekeeping, not corruption, and must not page
+      // anybody — it belongs in warnings and the run still passes.
+      assert.ok(Array.isArray(report.warnings), "warnings are reported separately from problems");
+    });
+
+    await check("an EDITED audit entry is caught, and the entry is named", () => {
+      const { code, report } = runCheck((d) => { d.audit[2].detail = "quietly changed"; });
+      assert.strictEqual(code, 1, "a broken chain must wake somebody");
+      assert.strictEqual(report.chainOk, false);
+      assert.strictEqual(report.brokenAt, 2);
+      assert.strictEqual(report.severity, "ERROR", "so a log-based alert can match on it");
+      assert.match(report.problems.join(" "), /hash mismatch/);
+    });
+
+    await check("a DELETED audit entry is caught too", () => {
+      const { code, report } = runCheck((d) => { d.audit.splice(1, 1); });
+      assert.strictEqual(code, 1);
+      assert.match(report.problems.join(" "), /prevHash mismatch/);
+    });
+
+    await check("a TRUNCATED store is caught — the failure this exists for", () => {
+      // Every write rewrites the whole file onto a gcsfuse mount and is not
+      // atomic, so a half-written store is the realistic corruption, not a
+      // patient forger.
+      const { code, report } = runCheck(() => JSON.stringify({ audit: [{ a: 1 }] }).slice(0, 12));
+      assert.strictEqual(code, 1);
+      assert.match(report.problems.join(" "), /not valid JSON|cut short/);
+      assert.match(report.problems.join(" "), /previous generation/, "and it says how to recover");
+    });
+
+    await check("a zero-byte store is not mistaken for an empty deployment", () => {
+      const { code, report } = runCheck(() => "");
+      assert.strictEqual(code, 1);
+      assert.match(report.problems.join(" "), /zero bytes|truncated/);
+    });
+
+    await check("a store missing a collection is reported", () => {
+      const { code, report } = runCheck((d) => { delete d.employees; });
+      assert.strictEqual(code, 1);
+      assert.match(report.problems.join(" "), /Collections absent/);
+    });
+
+    await check("a healthy store is copied, and an unchanged one is not copied twice", () => {
+      const first = runCheck((d) => d, ["--backup", "BACKUP"]);
+      // The placeholder is replaced per-run below; check the shape instead.
+      assert.strictEqual(first.code, 0);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vb-"));
+      const file = path.join(dir, "hr-store.json");
+      fs.writeFileSync(file, JSON.stringify(freshStore(), null, 2));
+      const env = { ...process.env, HR_STORE_FILE: file, HR_RESUME_DIR: path.join(dir, "r") };
+      const run = () => JSON.parse(execFileSync(process.execPath, [script, "--json", "--backup", path.join(dir, "b")], { env, encoding: "utf8" }));
+      const a = run();
+      assert.ok(a.backup.written, "the first run takes a copy");
+      const b = run();
+      assert.ok(b.backup.skipped, "the second does not churn a new object version for identical bytes");
+    });
+
+    await check("a store that did NOT verify is never backed up", () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vb2-"));
+      const file = path.join(dir, "hr-store.json");
+      fs.writeFileSync(file, "{\"audit\": [ truncated");
+      let report;
+      try {
+        execFileSync(process.execPath, [script, "--json", "--backup", path.join(dir, "b")], {
+          env: { ...process.env, HR_STORE_FILE: file, HR_RESUME_DIR: path.join(dir, "r") }, encoding: "utf8",
+        });
+        assert.fail("a corrupt store must exit non-zero");
+      } catch (e) {
+        report = JSON.parse(String(e.stdout || "{}"));
+      }
+      assert.ok(report.backup.skipped, "backing up corruption would push the last good copy out of retention");
+      assert.ok(!fs.existsSync(path.join(dir, "b")) || fs.readdirSync(path.join(dir, "b")).length === 0);
+    });
+  }
+
   server.close();
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(52)}`);
