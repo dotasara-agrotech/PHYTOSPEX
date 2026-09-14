@@ -60,6 +60,26 @@ const MATRIX = {
   // as it stands, changing it changes every letter issued from then on.
   "letter:copy": ["hr_admin"],
 
+  // Recruitment / ATS (J09)
+  //
+  // An applicant is a data subject who does not work here and cannot see what
+  // we hold about them, so the split is tighter than the employee one:
+  //   • read, résumé, decisions — hr_manager too, because the manager hiring for
+  //     a domain is the person who has to read the CV and run the interview.
+  //   • the FORM — hr_admin only. Changing what is asked changes what the
+  //     company collects from strangers, which is a data-protection decision
+  //     rather than a hiring one.
+  //   • bulk EXPORT — hr_admin only, and audited as its own action. One record
+  //     opened is screening; the whole table leaving in a spreadsheet is the
+  //     event an investigation asks about.
+  //   • ERASURE — hr_admin only, and it takes the CV off disk with it.
+  "careers:read": ["hr_admin", "hr_manager"],
+  "careers:resume": ["hr_admin", "hr_manager"],
+  "careers:decide": ["hr_admin", "hr_manager"],
+  "careers:form": ["hr_admin"],
+  "careers:export": ["hr_admin"],
+  "careers:erase": ["hr_admin"],
+
   // Oversight
   "audit:read": ["hr_admin"],
   "account:manage": ["hr_admin"],

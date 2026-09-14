@@ -1,0 +1,257 @@
+---
+import Base from "../../layouts/Base.astro";
+import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
+import { company } from "../../data/company";
+
+/**
+ * K11 — careers page → ATS.
+ *
+ * THIS IS THE FIRST PAGE ON THIS SITE THAT SHIPS JAVASCRIPT, and the first with
+ * a live form. Both are departures from how the rest of the site is built, so
+ * here is why each one is justified rather than a slide.
+ *
+ * WHY A FORM HERE WHEN /contact STILL HAS NONE.
+ * The contact page has no form because of two blockers: a submitted lead had
+ * nowhere to land (the sales pipeline I22/I04 does not exist), and
+ * PLATFORM_ROADMAP §3 makes anti-abuse mandatory before a public submission is
+ * accepted. Neither applies in the same way here. An application DOES have
+ * somewhere to land — the HR portal's applicant pipeline (J09) — and the intake
+ * carries rate limits, a honeypot, byte-level file checks and a Turnstile
+ * verification that runs as soon as B15 provides a key. When I22 lands, the
+ * enquiry form can follow the same shape.
+ *
+ * WHY THE FORM IS RENDERED BY SCRIPT AND NOT BAKED INTO THIS PAGE.
+ * The questions are DATA, held by HR in the portal. Baking them into a static
+ * build would mean a redeploy every time somebody adds a domain to a dropdown —
+ * and worse, a silent drift where the page asks one thing and the pipeline
+ * expects another. So the page fetches the form definition and renders it. The
+ * cost is that this one page needs JavaScript, which is a real cost on a 3G
+ * phone (K09), and it is paid down by keeping the script small, deferred, and
+ * same-origin — and by the page being readable and the email route usable
+ * before any of it runs.
+ *
+ * WHERE IT POSTS. Cross-origin, to the HR portal. The website is tier T0 and
+ * stores nothing; the application is personal data and belongs in the T4
+ * service that has the audit trail, the RBAC and the retention rules. Standing
+ * principle 2 is why they are different origins, and shared/data-classification
+ * .json records that this page persists nothing itself.
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+
+// Where the HR portal lives. Overridable at build time so a staging site can
+// point at a staging portal; the default is the real one.
+const careersApi = import.meta.env.PUBLIC_CAREERS_API ?? "https://hr.dotasaraagrotech.in";
+
+/**
+ * Page furniture for the script, handed over as a JSON data block.
+ *
+ * A <script type="application/json"> is DATA, not code — browsers never execute
+ * it, so `script-src 'self'` is satisfied and nothing here needs an inline-script
+ * exemption. The alternative, a dozen data-* attributes, would be the same
+ * strings in a worse shape.
+ */
+const strings = {
+  name: t("careers.form.name"),
+  email: t("careers.form.email"),
+  phone: t("careers.form.phone"),
+  resume: t("careers.form.resume"),
+  resumeHelp: t("careers.form.resumeHelp"),
+  required: t("careers.form.required"),
+  optional: t("careers.form.optional"),
+  choose: t("careers.form.choose"),
+  consent: t("careers.form.consent"),
+  submit: t("careers.form.submit"),
+  sending: t("careers.form.sending"),
+  fixErrors: t("careers.form.fixErrors"),
+  successTitle: t("careers.success.title"),
+  successBody: t("careers.success.body"),
+  network: t("careers.error.network"),
+  unavailable: t("careers.unavailable"),
+  closed: t("careers.noOpenings"),
+};
+---
+
+<Base locale={locale} path="/careers" title={t("careers.title")} description={t("careers.lede")}>
+  <section class="section">
+    <div class="wrap">
+      <h1>{t("careers.title")}</h1>
+      <p class="lede">{t("careers.lede")}</p>
+
+      <div class="careers__grid">
+        <div>
+          {/*
+            The script replaces this block. Until it does — and if it never does,
+            because the script failed or is blocked — what stands here is a
+            working route to a human, not a spinner. A careers page that is
+            useless without JavaScript turns a network hiccup into a lost
+            applicant.
+          */}
+          <div id="careers-form" data-api={careersApi} data-privacy={localePath(locale, "/legal/privacy")}>
+            <noscript>
+              <div class="careers__fallback">
+                <p>
+                  The application form needs JavaScript. You can apply just as well by email — send
+                  your résumé and tell us which area you want to work in.
+                </p>
+                <p><a class="btn btn--primary" href={`mailto:${company.email}`}>{company.email}</a></p>
+              </div>
+            </noscript>
+            <p class="muted small" id="careers-boot">{t("careers.loading")}</p>
+          </div>
+          <script type="application/json" id="careers-i18n" set:html={JSON.stringify(strings)}></script>
+        </div>
+
+        <aside class="careers__aside">
+          <h2>What we look for</h2>
+          <p class="small">
+            Evidence over adjectives. A board you laid out, a repo we can read, a part you machined,
+            a bug you chased down — one real thing you built beats a page of skills.
+          </p>
+          <h2>What happens next</h2>
+          <ol class="careers__steps">
+            <li>We read every application ourselves.</li>
+            <li>If it looks like a fit, a short call about what you have built.</li>
+            <li>A small paid task in your area, then a decision.</li>
+          </ol>
+          <p class="small muted">
+            <a href={localePath(locale, "/legal/privacy")}>{t("careers.privacy")}</a>
+          </p>
+          <p class="small muted">
+            Prefer email? <a href={`mailto:${company.email}`}>{company.email}</a>
+          </p>
+        </aside>
+      </div>
+    </div>
+  </section>
+</Base>
+
+{/* is:inline keeps this as a plain same-origin script from /public rather than
+    something the build rewrites, so `script-src 'self'` covers it unchanged. */}
+<script src="/careers.js" defer is:inline></script>
+
+<style>
+  .careers__grid {
+    display: grid;
+    gap: var(--s-8);
+    margin-top: var(--s-8);
+  }
+
+  @media (min-width: 52rem) {
+    .careers__grid {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+      gap: var(--s-12);
+    }
+  }
+
+  .careers__aside h2 {
+    font-size: var(--step-h3);
+    margin-top: var(--s-6);
+  }
+
+  .careers__aside h2:first-child {
+    margin-top: 0;
+  }
+
+  .careers__steps {
+    display: grid;
+    gap: var(--s-3);
+    margin: var(--s-4) 0;
+    padding-left: var(--s-4);
+    font-size: var(--step-small);
+  }
+
+  .careers__fallback {
+    border: 1px solid var(--hairline);
+    padding: var(--s-6);
+  }
+
+  /* The form the script builds. Styled here rather than in the script so the
+     markup stays free of inline style attributes — `style-src 'unsafe-inline'`
+     is already more than this site needs and nothing new should lean on it. */
+  :global(.cf-field) {
+    display: grid;
+    gap: var(--s-2);
+    margin-bottom: var(--s-4);
+  }
+
+  :global(.cf-field > label) {
+    font-weight: 600;
+  }
+
+  :global(.cf-hint) {
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+  }
+
+  :global(.cf-field input[type="text"]),
+  :global(.cf-field input[type="email"]),
+  :global(.cf-field input[type="tel"]),
+  :global(.cf-field input[type="url"]),
+  :global(.cf-field input[type="date"]),
+  :global(.cf-field input[type="number"]),
+  :global(.cf-field input[type="file"]),
+  :global(.cf-field select),
+  :global(.cf-field textarea) {
+    width: 100%;
+    padding: var(--s-3);
+    border: 1px solid var(--hairline);
+    background: var(--cream);
+    color: var(--ink);
+    font: inherit;
+    border-radius: var(--radius-sm);
+  }
+
+  :global(.cf-field textarea) {
+    min-height: 8rem;
+    resize: vertical;
+  }
+
+  :global(.cf-field--check) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--s-3);
+  }
+
+  :global(.cf-field--check label) {
+    font-weight: 400;
+    font-size: var(--step-small);
+  }
+
+  /* An error is announced in text, never by colour alone. */
+  :global(.cf-error) {
+    font-size: var(--step-small);
+    color: var(--bad);
+  }
+
+  :global(.cf-field--invalid input),
+  :global(.cf-field--invalid select),
+  :global(.cf-field--invalid textarea) {
+    border-color: var(--bad);
+    border-width: 2px;
+  }
+
+  :global(.cf-notice) {
+    border: 1px solid var(--hairline);
+    border-left: 3px solid var(--bad);
+    padding: var(--s-4);
+    margin-bottom: var(--s-4);
+  }
+
+  :global(.cf-done) {
+    border: 1px solid var(--hairline);
+    padding: var(--s-8);
+  }
+
+  :global(.cf-honeypot) {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+</style>

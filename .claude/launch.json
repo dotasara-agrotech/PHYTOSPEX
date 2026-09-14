@@ -35,6 +35,15 @@
         "cd sales-portal && IDENTITY_MFA_KEY=dev-only-not-a-secret IDENTITY_DATA_DIR=../.devdata node --disable-warning=ExperimentalWarning server.js"
       ],
       "port": 4300
+    },
+    {
+      "name": "website",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd website && PUBLIC_CAREERS_API=http://localhost:4200 npm run dev -- --port 4321"
+      ],
+      "port": 4321
     }
   ]
 }

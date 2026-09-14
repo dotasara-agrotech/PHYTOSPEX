@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 63 checks
+npm test             # 169 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -23,6 +23,8 @@ There is no default password — that is the failure `B01` exists to kill.
 | **J04** | Leave: apply, approve, balances |
 | **J11** | Asset assignment, including demo device serials |
 | **J17** | Letters & certificates — 11 templates, issued as numbered PDFs with a hash-verified register |
+| **J09** | Recruitment — a careers form HR configures, a public intake that takes a résumé, an applicant pipeline |
+| **K11** | The public careers page renders from that form, so the site and the pipeline cannot drift apart |
 | **B01** | Hashed/file bootstrap credential; forced first-login password change |
 | **B02** | Mandatory TOTP MFA with recovery codes and replay protection |
 | **B03** | Audited admin MFA reset — kills the target's sessions, forces re-enrolment |
@@ -127,6 +129,91 @@ Aadhaar are different capabilities, and the refusal on the second must keep
 working. `PUT /api/v1/organisation` sets the letterhead; no letter issues until
 it is configured.
 
+## Recruitment (J09) and the careers page (K11)
+
+These two were each other's blocker — J09 waited on a careers page, K11 waited on
+somewhere for an application to land — so they shipped together.
+
+**The questions are data.** `PUT /api/v1/careers/form` stores a form definition:
+a list of fields with a key, a label, a type and, for a dropdown, its options.
+The public page fetches that definition and renders from it. Adding a hiring
+domain, reordering the questions or closing applications for the season is an
+admin action in the portal, not a deploy — and because the page renders from the
+same document the pipeline validates against, the two cannot drift.
+
+**The form builder is a PII boundary, and this is the part to understand before
+changing it.** `lib/pii.js` refuses to *store* Aadhaar, PAN, bank or salary data
+because J08 does not exist. A form builder that could not see that would be a way
+straight around it — an admin adds a question labelled "Aadhaar number", an
+applicant types one in, and a regulated identifier lands in a plaintext file
+having never passed a route `pii.js` guards. So a field is checked **when it is
+defined**, on its key *and* on its human label, and refused with the same 422 and
+the same blocking phases.
+
+One consequence that looks like a bug and is not: **you cannot add an "expected
+salary" question.** `salary` is a restricted class, and the careers form is not
+an exception to a rule the employee record obeys. Ask it at interview; it is a
+conversation, not a column.
+
+**Applicants are data subjects who do not work here.** They cannot sign in and
+cannot see what is held about them, so the access rules are tighter than for
+employees:
+
+- Contact details are **masked in the list for everybody**, including `hr_admin`.
+  Opening one record unmasks it, and that read is audited naming the fields
+  revealed. Nobody needs two hundred phone numbers at a glance.
+- Searching the list does **not** search the email field — that would turn a
+  masked column into an oracle for guessing an address a character at a time.
+- The **CSV export** is the deliberate bulk path out. It is `hr_admin` only and
+  it is audited as its own action, because one record opened is screening and
+  the whole table in a spreadsheet is the event an investigation asks about.
+- `DELETE` removes the record **and the file on disk**. An erasure that leaves
+  the CV behind has erased nothing. The audit entry survives, which is the point.
+
+**The résumé.** Up to 5 MB, PDF/DOC/DOCX. The cap is enforced *while reading* —
+a 2 GB POST is cut off after one chunk, not buffered and then rejected — and the
+type is decided by the file's **bytes**, not by its name or its `Content-Type`,
+both of which the client chooses. Files are written under a generated UUID, mode
+`0600`, in a directory nothing serves statically; the only route to those bytes
+is authenticated, RBAC-checked and audited, and streams them as an attachment.
+
+### The public intake, and the trade it makes
+
+`/api/v1/careers/public/*` holds the **only unauthenticated routes in this
+service**, and the POST is the only route in the company that takes a file from a
+stranger. This portal is tier T4. That is a deliberate trade — an application has
+to land where the pipeline is — and it is why those routes live in their own file
+on their own prefix: **when `B12` puts IAP or an IP allowlist in front of this
+service, that prefix is the one thing that stays open, and it must be possible to
+see that by looking rather than by auditing every handler.**
+
+`SECURITY_ARCHITECTURE` §3 makes anti-abuse mandatory before a public form is
+accepted. Three of the four controls are here and unconditional — a honeypot,
+size caps enforced while reading, and rate limits (per address, per email, and a
+global ceiling; the ceiling is the one that holds, because `trust proxy` makes
+`req.ip` client-controlled and an IP-keyed counter is dodged by rotating a
+header). **Turnstile (`B15`) is wired but not configured**: verification runs the
+moment `TURNSTILE_SECRET` is set, fails closed if the verifier is unreachable,
+and the page renders the widget as soon as the portal reports a site key.
+`GET /api/v1/capabilities` says which of those two states a deployment is in
+rather than leaving it to be assumed.
+
+```bash
+# Environment this feature reads. None is required to boot.
+CAREERS_ORIGINS=https://www.dotasaraagrotech.in   # browser origins allowed to POST
+TURNSTILE_SECRET=...        # B15 — set it and every submission is verified
+TURNSTILE_SITE_KEY=...      # B15 — set it and the page renders the widget
+HR_RESUME_DIR=/app/data/resumes                   # defaults beside the store
+CAREERS_RESUME_MAX_BYTES=5242880
+```
+
+**The website is a different origin on purpose** (standing principle 2), so the
+careers page reaches this service through CORS against the allowlist above, and
+`shared/data-classification.json` records that the website still persists nothing
+itself — the application is personal data and belongs in the T4 service that has
+the audit trail and the retention rules.
+
+
 ## What is deliberately not built
 
 Every one of these is blocked on work that does not exist, and each fails loudly
@@ -141,7 +228,6 @@ with a `501` naming its blockers rather than 404-ing:
   stating net pay when no payroll run has ever happened would be a fabrication on
   company letterhead, so it fails loudly rather than not appearing in a menu.
 - **`J08` document vault** — needs `B10` (KMS).
-- **`J09` ATS** — needs the careers page (`K11`).
 
 ## Known gaps
 
@@ -173,8 +259,12 @@ lib/    db.js  pii.js  rbac.js  audit.js  auth.js  totp.js  ratelimit.js
         letters.js                         ← J17 document templates
 routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
         letters.js                         ← J17 issue / register / verify / revoke
+        careers.js                         ← J09 staff side, behind auth + RBAC
+        careersPublic.js                   ← J09 the ONLY unauthenticated routes
+lib/    careers.js  resumes.js             ← J09 form definition, and file handling
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
-test/   run.js                             ← 85 checks, security-first
+        careers.js                         ← J09 screen, fetched on demand
+test/   run.js                             ← 169 checks, security-first
 ```
 
 The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document

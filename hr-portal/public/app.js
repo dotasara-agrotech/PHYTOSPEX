@@ -180,6 +180,9 @@ const lazyScreen = (src, globalName, label) => {
 };
 const renderLetters = lazyScreen("/issue.js", "HRIssue", "letters");
 const renderAccounts = lazyScreen("/accounts.js", "HRAccounts", "accounts");
+// J09 — lazy for the same reason as the two above: hiring is not the daily
+// path, and the form builder is most of this screen's weight.
+const renderCareers = lazyScreen("/careers.js", "HRCareers", "recruitment");
 
 const TABS = [
   // First, and therefore the landing screen: a manager arriving at the portal
@@ -196,6 +199,9 @@ const TABS = [
   { id: "attendance", label: "Attendance", show: () => can("attendance:read.self"), render: renderAttendance },
   { id: "assets", label: "Assets", show: () => can("asset:read.self"), render: renderAssets },
   { id: "lifecycle", label: "Joiners & leavers", show: () => can("lifecycle:read"), render: renderLifecycle },
+  // J09 — the applicant pipeline and the form that feeds it. hr_manager sees
+  // it too, because the manager hiring for a domain runs the interviews.
+  { id: "careers", label: "Recruitment", show: () => can("careers:read"), render: renderCareers },
   { id: "letters", label: "Documents", show: () => can("letter:read"), render: renderLetters },
   // J22 — one letter to many people.
   { id: "batch", label: "Batch letters", show: () => can("letter:issue"), render: renderBatch },

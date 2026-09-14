@@ -405,7 +405,7 @@ against the checkout on 10 Aug 2026.*
 | **J06** | Payslips & Form 16 | Statutory documents generated and delivered | J05 | M | ⬜ |
 | **J07** | Reimbursements & expenses | Claim, approve, reimburse | J05 | M | ⬜ |
 | **J08** ★ | Encrypted document vault | Field-level encryption + masking for Aadhaar/PAN/bank | B10, D08 | L | ⬜ |
-| **J09** | Recruitment / ATS | Careers page → interview → offer pipeline | K11 | L | ⬜ |
+| **J09** | Recruitment / ATS | Careers page → interview → offer pipeline | K11 | L | ✅ |
 | **J10** | Performance reviews & OKRs | Structured review cycles | J01 | M | ⬜ |
 | **J11** | Asset assignment | Laptops, phones, **demo device serials** (links to I05) | J01, I05 | M | ✅ |
 | **J12** | Statutory reports & filings | PF/ESI/TDS returns support | J05 | M | ⬜ |
@@ -431,7 +431,7 @@ against the checkout on 10 Aug 2026.*
 | **K08** | Customer order tracking | Order status, invoice download, warranty lookup | K06, I12 | M | ⬜ |
 | **K09** | SEO, schema & rural performance | Discoverable and usable on a 3G phone | K02 | M | 🟡 |
 | **K10** | Content engine | Blog, case studies, knowledge base, press | K02 | L | ⬜ |
-| **K11** | Careers page → ATS | Applicants flow into the HR pipeline | J09, K02 | S | ⬜ |
+| **K11** | Careers page → ATS | Applicants flow into the HR pipeline | J09, K02 | S | ✅ |
 | **K12** | Privacy-preserving analytics | Conversion insight without PII leakage | K02, D08 | S | ⬜ |
 | **K13** | Email/SMS/WhatsApp automation | Lead nurture, order updates, reminders | K05 | M | ⬜ |
 | **K14** ★ | Legal pages | Privacy policy, T&C, refund, shipping, warranty (DPDP notice) | A11 | S | 🟡 |
