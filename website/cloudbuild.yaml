@@ -1,0 +1,69 @@
+# Build and deploy the public website to Cloud Run.
+#
+# WHY THIS FILE EXISTS. The other three services deploy from triggers whose
+# build steps live in GCP, not in this repo — so "how does this ship?" was a
+# question only the console could answer, and the website had no trigger at all.
+# It had been deployed by hand exactly twice, which is how its image managed to
+# stay unbuildable from R01 (2026-08-10) until somebody tried to deploy it.
+#
+# Run it:
+#   gcloud builds submit --region=asia-south1 --config=website/cloudbuild.yaml .
+#
+# THE TRAILING `.` IS THE POINT — the context is the REPO ROOT, not website/.
+# src/styles/tokens.css imports shared/ui/tokens.css (R01) and [slug].pdf.ts
+# requires shared/pdf/layout.js, both of which live outside website/. This
+# mirrors what the hr-portal and sales-portal triggers already do: `docker build
+# . -f <service>/Dockerfile`.
+#
+# The steps are deliberately the same shape as those triggers — pull for cache,
+# build, push, then `run services update`. `services update --image` rather than
+# `run deploy` is what keeps the service's existing env, scaling and service
+# account: a `deploy` with a partial flag set would quietly drop them.
+steps:
+  - id: Pull
+    name: gcr.io/cloud-builders/docker
+    entrypoint: /bin/bash
+    args: ['-c', 'docker pull $_IMAGE:latest || exit 0']
+
+  - id: Build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --cache-from
+      - $_IMAGE:latest
+      - -t
+      - $_IMAGE:$BUILD_ID
+      - -t
+      - $_IMAGE:latest
+      - .
+      - -f
+      - website/Dockerfile
+
+  - id: Push
+    name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, $_IMAGE]
+
+  - id: Deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - update
+      - $_SERVICE_NAME
+      - --image=$_IMAGE:$BUILD_ID
+      - --region=$_DEPLOY_REGION
+      - --quiet
+
+images:
+  - $_IMAGE:$BUILD_ID
+  - $_IMAGE:latest
+
+substitutions:
+  _SERVICE_NAME: website
+  _DEPLOY_REGION: asia-south1
+  _IMAGE: asia-south1-docker.pkg.dev/shaped-totem-503912-k2/cloud-run-source-deploy/dotasara-agrotech-phytospex/website
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: ALLOW_LOOSE

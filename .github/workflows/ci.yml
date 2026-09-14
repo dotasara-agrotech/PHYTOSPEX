@@ -454,7 +454,14 @@ jobs:
       - name: The website image still builds
         working-directory: ${{ github.workspace }}
         run: |
-          docker build -f website/Dockerfile -t phx-website:ci .
+          # DOCKER_BUILDKIT=0 on purpose. The deploy path is Cloud Build's
+          # gcr.io/cloud-builders/docker, which runs the LEGACY builder — and
+          # the two disagree about .dockerignore: BuildKit prefers
+          # website/Dockerfile.dockerignore, the legacy builder reads only the
+          # root .dockerignore. Building here with BuildKit while deploying with
+          # the legacy builder is how a green CI ships an image that cannot be
+          # built. Test the builder you deploy with.
+          DOCKER_BUILDKIT=0 docker build -f website/Dockerfile -t phx-website:ci .
           id=$(docker run -d -p 18080:8080 phx-website:ci)
           for i in $(seq 1 20); do
             curl -sf -o /dev/null http://localhost:18080/ && break || sleep 0.5
