@@ -288,8 +288,30 @@ with a `501` naming its blockers rather than 404-ing:
 - **JSON file store**, single writer, like the grower portal. `D01` migrates both
   to Postgres. The audit array is never trimmed — it is a compliance artefact,
   not a ring buffer.
-- **Leave day-counting is whole days**, inclusive. Half-days and holiday-calendar
-  exclusion are not modelled.
+
+  Read that as an operational risk, not just a schema one: **every write rewrites
+  the whole file**, onto a gcsfuse-mounted bucket, and `fs.writeFileSync` there is
+  not atomic. An instance killed mid-write can leave a truncated store. What keeps
+  the single-writer assumption honest is `maxScale=1` on the Cloud Run service —
+  do not raise it before `D01`, because two instances would silently clobber each
+  other's writes.
+
+  What stands behind the store today: GCS **object versioning** plus a lifecycle
+  rule keeping the 20 most recent generations and expiring noncurrent ones after
+  30 days, and GCS soft delete at 7 days. Both are on the HR bucket and on the
+  identity bucket, which holds every staff credential. That is a recovery path,
+  not a backup strategy, and **nothing alerts on corruption** —
+  `GET /api/v1/audit/verify` would detect a broken chain and nothing runs it on a
+  schedule.
+
+### Leave is costed in working days (J20)
+
+The bullet that used to sit above said leave was counted in whole days with no
+half-days and no holiday exclusion. That was true before `J20` and is not now —
+weekends and public holidays do not come out of an entitlement, half-days are
+supported, and restricted holidays are shown but still charged. Left recorded
+here because a README that still describes a limitation somebody fixed is how it
+gets rebuilt.
 
 ## Layout
 
