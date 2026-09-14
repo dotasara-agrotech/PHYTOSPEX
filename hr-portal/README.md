@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 202 checks
+npm test             # 203 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -256,6 +256,14 @@ to authorise its client id for the `gmail.send` scope. Miss the second and the
 token exchange returns `unauthorized_client` — which the error message says in
 words, because nobody should have to decode that.
 
+**A send outcome goes to the logs as well as the audit trail.** The first real
+send failed because the Gmail API was not enabled in the project, and finding
+that out meant pulling the whole HR store out of its bucket to read one audit
+entry — a store holding every employee record and every applicant's contact
+details. Diagnosing a mail problem must not require handling personal data, so
+each attempt also emits a structured line carrying the application id, what
+succeeded and the error, and no address.
+
 **There is no queue, no retry and no bounce handling.** A failed send is audited
 and not tried again. That is the recovery story in full: a spell of failures
 means applicants were acknowledged on screen and not by mail, and the audit
@@ -411,7 +419,7 @@ routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 lib/    careers.js  resumes.js             ← J09 form definition, and file handling
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
         careers.js                         ← J09 screen, fetched on demand
-test/   run.js                             ← 202 checks, security-first
+test/   run.js                             ← 203 checks, security-first
 ```
 
 The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document
