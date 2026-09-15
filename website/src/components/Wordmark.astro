@@ -19,8 +19,9 @@
  * it costs nothing to load. Baking it into the PNG would lose all four.
  *
  * `alt` is empty on purpose — every use sits inside a link already carrying
- * aria-label={company.legalName}, so a description would announce the name a
- * second time.
+ * aria-label={company.displayName}, so a description would announce the name a
+ * second time. (displayName, not legalName: a screen-reader user tabbing the
+ * header wants "Dotasara Agrotech", not the registered entity in full.)
  */
 interface Props {
   /** Height of the mark in px; the text scales with the surrounding type. */

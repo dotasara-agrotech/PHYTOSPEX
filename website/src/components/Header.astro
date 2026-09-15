@@ -35,7 +35,7 @@ const others = alternates(path).filter((a) => a.locale !== locale);
     it costs ~70px. Below that it scrolls away like any other content. */}
 <header class="site-header">
   <div class="wrap site-header__inner">
-    <a class="site-header__brand" href={localePath(locale, "/")} aria-label={company.legalName}>
+    <a class="site-header__brand" href={localePath(locale, "/")} aria-label={company.displayName}>
       <Wordmark />
     </a>
 
