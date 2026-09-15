@@ -570,6 +570,43 @@
         "An answer must be one of these. A submission naming anything else is refused, so this list is the allowlist as well as the menu." }));
     }
 
+    // Bounds, for the types where "no bounds" is how -1 years of experience got
+    // into a stored record. Shown only where they mean something.
+    if (f.type === "number" || f.type === "date") {
+      const isDate = f.type === "date";
+      const lo = el("input", {
+        type: isDate ? "date" : "number",
+        value: f.min == null ? "" : f.min === "today" ? "" : f.min,
+      });
+      const hi = el("input", {
+        type: isDate ? "date" : "number",
+        value: f.max == null ? "" : f.max === "today" ? "" : f.max,
+      });
+      lo.oninput = () => { f.min = lo.value === "" ? null : (isDate ? lo.value : Number(lo.value)); };
+      hi.oninput = () => { f.max = hi.value === "" ? null : (isDate ? hi.value : Number(hi.value)); };
+
+      const row = [
+        el("label", { textContent: isDate ? "Earliest date" : "Minimum" }, lo),
+        el("label", { textContent: isDate ? "Latest date" : "Maximum" }, hi),
+      ];
+
+      if (isDate) {
+        // "today" is stored as a literal and resolved when the form is
+        // answered, so a window set once does not go stale tomorrow.
+        const rolling = el("input", { type: "checkbox", checked: f.min === "today" });
+        rolling.onchange = () => {
+          f.min = rolling.checked ? "today" : (lo.value || null);
+          lo.disabled = rolling.checked;
+        };
+        lo.disabled = rolling.checked;
+        row.push(el("label", { className: "row" }, [rolling, el("span", { textContent: "No earlier than today" })]));
+      }
+      box.append(el("div", { className: "grid two" }, row));
+      box.append(el("p", { className: "muted small", textContent: isDate
+        ? "Leave both blank to accept any date. A year more than a century away is refused regardless."
+        : "Leave blank for no limit. Without a minimum, a negative answer is accepted — which is how -1 years of experience got stored." }));
+    }
+
     const help = el("input", { value: f.help || "", placeholder: "Optional hint shown under the question" });
     help.oninput = () => { f.help = help.value; };
     box.append(el("label", { textContent: "Hint" }, help));

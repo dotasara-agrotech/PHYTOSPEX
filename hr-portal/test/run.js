@@ -1787,6 +1787,36 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       assert.match(r.body.message, /listed options/);
     });
 
+    await check("a NEGATIVE number is refused — the bug this pins", async () => {
+      // Found in production: "Years of experience" accepted -1, and -999, and
+      // 1e9, and a start date in 1901. One missing concept, not four bugs —
+      // the field definition had no notion of bounds at all.
+      const r = await apply({ email: "neg@example.com", experience_years: "-1" });
+      assert.strictEqual(r.status, 400);
+      assert.match(r.body.message, /cannot be less than 0/);
+    });
+
+    await check("...and so are the rest of that family", async () => {
+      for (const [field, value, expect] of [
+        ["experience_years", "-999", /less than 0/],
+        ["experience_years", "1e9", /more than 60/],
+        ["experience_years", "500", /more than 60/],
+        ["available_from", "1901-01-01", /before today/],
+        ["available_from", "2999-01-01", /real date/],
+      ]) {
+        const r = await apply({ email: `bound-${field}-${value}@example.com`, [field]: value });
+        assert.strictEqual(r.status, 400, `${field}=${value} should be refused`);
+        assert.match(r.body.message, expect, `${field}=${value}`);
+      }
+    });
+
+    await check("legitimate answers still get through", async () => {
+      const ok = await apply({ email: "zero@example.com", experience_years: "0" });
+      assert.strictEqual(ok.status, 201, "0 years is the honest answer for a student");
+      const frac = await apply({ email: "frac@example.com", experience_years: "7.5" });
+      assert.strictEqual(frac.status, 201, "and half years are real");
+    });
+
     await check("a javascript: link cannot be stored in a url field", async () => {
       // The portal renders a url answer as an anchor, so this is stored XSS
       // aimed at whoever is screening.
@@ -2017,6 +2047,42 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       const r = await apply({ email: "fw@example.com", domain: "Embedded firmware", notice_period: "30", why: undefined });
       assert.strictEqual(r.status, 201, JSON.stringify(r.body));
       assert.strictEqual(db.findApplication(r.body.id).formVersion, 1);
+    });
+
+    await check("a bound is only as good as what HR can set", async () => {
+      // A number field HR adds with no minimum is the same bug again, so the
+      // definition has to carry bounds and the server has to honour them.
+      // The live form is READ and EXTENDED rather than replaced — an earlier
+      // version of this check swapped the whole form out and broke five later
+      // tests that rely on it still asking for a domain.
+      const before = (await call("GET", "/api/v1/careers/form", { token: hAdmin.token })).body.form;
+      const r = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: {
+          ...before,
+          fields: [...before.fields, { key: "notice_days", label: "Notice period in days", type: "number", min: 0, max: 180 }],
+        },
+      });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      const f = r.body.form.fields.find((x) => x.key === "notice_days");
+      assert.strictEqual(f.min, 0);
+      assert.strictEqual(f.max, 180);
+
+      // A nonsense window is refused rather than stored.
+      const bad = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: { ...before, fields: [{ key: "backwards", label: "Backwards", type: "number", min: 10, max: 2 }] },
+      });
+      assert.strictEqual(bad.status, 400);
+      assert.match(bad.body.message, /minimum above its maximum/);
+    });
+
+    await check("the page is told the bounds, or it cannot enforce them either", async () => {
+      const json = await (await fetch(`${base}/api/v1/careers/public/form`)).json();
+      const notice = json.form.fields.find((f) => f.key === "notice_days");
+      assert.ok(notice, "the field is published");
+      assert.strictEqual(notice.min, 0, "and its bounds travel with it");
+      assert.strictEqual(notice.max, 180);
     });
 
     await check("deleting a question does NOT rewrite what earlier applicants answered", async () => {
