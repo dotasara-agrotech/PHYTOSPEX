@@ -27,6 +27,7 @@ const db = require("../lib/db");
 const rbac = require("../lib/rbac");
 const letters = require("../lib/letters");
 const letterCopy = require("../lib/letterCopy");
+const brandMark = require("../lib/brandMark");
 const { KINDS, BLOCKED_KINDS, financialYear } = letters;
 
 const clean = (s) => String(s ?? "").trim();
@@ -125,9 +126,20 @@ function withoutUnstored(params = {}) {
   return { params: out, redacted };
 }
 
-/** The employer identity on the letterhead. */
+/**
+ * The employer identity on the letterhead, with the mark attached.
+ *
+ * The record and the image are stored apart on purpose — see lib/brandMark.js:
+ * the bytes sit beside the store like a résumé, and the PUT below rebuilds the
+ * organisation record field by field, so a logo living on that object would be
+ * dropped the first time somebody fixed a typo in the address.
+ *
+ * They are joined here, at the one point that needs them together.
+ */
 function organisation() {
-  return db.getSetting("organisation", null) || {};
+  const org = db.getSetting("organisation", null) || {};
+  const logo = brandMark.decoded(db);
+  return logo ? { ...org, logo } : org;
 }
 
 function docNumberFor(series, issuedOn) {
@@ -405,6 +417,44 @@ function register(app, audit, requireAuth) {
   // --- the issuing entity on the letterhead ---
   app.get("/api/v1/organisation", requireAuth, (req, res) =>
     res.json({ organisation: db.getSetting("organisation", null) }));
+
+  // --- the mark on the letterhead ---
+  // Metadata only. The bytes are never in a list response: a settings screen
+  // needs to know whether a logo is set and what it is, not to carry 160 kB
+  // into every page load.
+  app.get("/api/v1/organisation/logo", requireAuth, (req, res) =>
+    res.json({ logo: brandMark.current(db) }));
+
+  // The bytes, for the settings screen's own preview. Separate route, so
+  // asking for the image is a deliberate act rather than a side effect.
+  app.get("/api/v1/organisation/logo/image", requireAuth, (req, res) => {
+    const data = brandMark.dataUrl(db);
+    if (!data) return res.status(404).json({ error: "not_found", message: "No logo is set." });
+    res.json({ dataUrl: data });
+  });
+
+  app.put("/api/v1/organisation/logo", requireAuth, rbac.require("account:manage"), (req, res) => {
+    try {
+      const record = brandMark.set(db, (req.body || {}).image);
+      audit.record(req, {
+        action: "organisation.logo_updated",
+        // The hash, not the image. An audit entry naming what changed is the
+        // point; an audit entry carrying 160 kB of base64 is a different file.
+        detail: record ? `${record.width}x${record.height} ${record.mime}, sha256 ${record.sha256.slice(0, 12)}` : "cleared",
+      });
+      res.json({ logo: record });
+    } catch (e) {
+      if (e instanceof brandMark.BrandMarkError)
+        return res.status(400).json({ error: "invalid_image", message: e.message });
+      throw e;
+    }
+  });
+
+  app.delete("/api/v1/organisation/logo", requireAuth, rbac.require("account:manage"), (req, res) => {
+    brandMark.set(db, null);
+    audit.record(req, { action: "organisation.logo_updated", detail: "cleared" });
+    res.json({ logo: null });
+  });
 
   app.put("/api/v1/organisation", requireAuth, rbac.require("account:manage"), (req, res) => {
     const b = req.body || {};

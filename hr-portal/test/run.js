@@ -8,6 +8,7 @@
 // Run: npm test   (uses a scratch store; never touches real data)
 const os = require("os");
 const path = require("path");
+const brandMark = require("../lib/brandMark");
 const fs = require("fs");
 const assert = require("assert");
 
@@ -630,6 +631,96 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
     assert.strictEqual(r.status, 200);
     assert.strictEqual(r.body.organisation.docPrefix, "DA");
+  });
+
+  await check("only an account manager can set the mark", async () => {
+    const r = await call("PUT", "/api/v1/organisation/logo", {
+      token: mgrS.token, body: { image: "x" },
+    });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.body.need, "account:manage");
+  });
+
+  await check("a junk upload is refused with the reason, not a stack trace", async () => {
+    for (const [image, expect] of [
+      ["", /No image was supplied/],
+      ["not base64 at all!!", /does not decode as base64/],
+      [Buffer.from("PK\u0003\u0004 definitely a zip").toString("base64"), /Unrecognised image format/i],
+    ]) {
+      const r = await call("PUT", "/api/v1/organisation/logo", { token: admin.token, body: { image } });
+      assert.strictEqual(r.status, 400, `should refuse: ${String(image).slice(0, 20)}`);
+      assert.match(r.body.message, expect);
+    }
+  });
+
+  await check("an oversized image is refused, and told the real limit", async () => {
+    // A valid PNG header would still fail the size check first, which is the
+    // order that matters: the message must name the limit, not the format.
+    const huge = Buffer.alloc(brandMark.MAX_BYTES + 1, 0x41).toString("base64");
+    const r = await call("PUT", "/api/v1/organisation/logo", { token: admin.token, body: { image: huge } });
+    assert.strictEqual(r.status, 400);
+    assert.match(r.body.message, /The limit is 160 kB/);
+  });
+
+  await check("the real mark uploads, and its BYTES never enter the store", async () => {
+    const png = fs.readFileSync(path.join(__dirname, "..", "..", "shared", "ui", "brand", "mark.png"));
+    const r = await call("PUT", "/api/v1/organisation/logo", {
+      token: admin.token, body: { image: png.toString("base64") },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.logo.mime, "image/png");
+    assert.strictEqual(r.body.logo.width, 293);
+    assert.ok(r.body.logo.hasAlpha, "the mark has transparent corners");
+
+    // The store is rewritten in full on every write. A base64 logo in it would
+    // be re-serialised on every leave approval — which is why resumes.js keeps
+    // files beside the store, and why this does too.
+    const raw = fs.readFileSync(STORE, "utf8");
+    assert.ok(!raw.includes(png.toString("base64").slice(0, 200)), "the store swallowed the image bytes");
+    assert.ok(raw.includes(r.body.logo.sha256), "but it does keep the hash");
+    assert.ok(JSON.parse(raw).settings.brandMark.storedAs.startsWith("logo-"), "and the reference");
+
+    // And the file is actually on disk, readable only by the service.
+    const onDisk = path.join(brandMark.DIR, r.body.logo.storedAs);
+    assert.ok(fs.existsSync(onDisk), "the bytes are beside the store");
+    assert.strictEqual(fs.readFileSync(onDisk).length, png.length);
+    assert.strictEqual(fs.statSync(onDisk).mode & 0o777, 0o600);
+  });
+
+  await check("and it actually reaches the letterhead", async () => {
+    // DRAFT on purpose. An issued letter writes a register entry and a
+    // `letter.issued` audit line, and a later check in this file asserts that
+    // every such line is an OFR reference. Issuing an NTC here would break a
+    // test three hundred lines away — the shared ordered state this suite is
+    // documented as stepping in. A preview renders the same letterhead.
+    const r = await pdfCall("POST", "/api/v1/letters/notice", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id, draft: true,
+        subject: "Letterhead check", body: "This letter should carry the mark.",
+      },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    // An image in a PDF is an XObject with a colour space. Before the logo was
+    // wired in, no letter this service produced contained one.
+    assert.match(r.text, /\/Subtype\s*\/Image/, "the PDF carries no image \u2014 the mark did not reach the page");
+    assert.match(r.text, /\/SMask/, "and its alpha, or the transparent corners print as white");
+  });
+
+  await check("clearing the mark removes the file as well as the record", async () => {
+    const before = (await call("GET", "/api/v1/organisation/logo", { token: admin.token })).body.logo;
+    const onDisk = path.join(brandMark.DIR, before.storedAs);
+    assert.ok(fs.existsSync(onDisk));
+
+    const r = await call("DELETE", "/api/v1/organisation/logo", { token: admin.token });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.logo, null);
+    assert.ok(!fs.existsSync(onDisk), "a cleared logo that stays on disk has not been cleared");
+
+    // Put it back: the rest of the suite renders letters, and a letterhead with
+    // a mark is the state this portal is meant to be in.
+    const png = fs.readFileSync(path.join(__dirname, "..", "..", "shared", "ui", "brand", "mark.png"));
+    await call("PUT", "/api/v1/organisation/logo", { token: admin.token, body: { image: png.toString("base64") } });
   });
 
   await check("the catalogue declares every template and what each needs", async () => {
