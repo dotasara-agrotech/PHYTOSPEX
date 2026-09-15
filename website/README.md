@@ -25,16 +25,31 @@ a measurable claim, so the build is held to it:
 | | measured | CI gate |
 |---|---|---|
 | JS shipped to the browser | **1 file** (`careers.js`, `/careers` only) | 8 kB gzipped |
-| Home page | 6.5 kB gzipped | 12 kB |
+| Home page | 6.4 kB gzipped | 12 kB |
 | Hindi home page | 7.4 kB gzipped | — |
-| Whole site (27 pages, both locales) | 708 kB | 800 kB |
+| Whole site (27 pages, both locales) | **651 kB** | 800 kB |
 
-Re-measure after anything that adds a page or an asset — the numbers above were
-written at 19 pages and 284 kB and were two products and one photograph out of
-date before anybody looked. **The 800 kB gate now has 92 kB of headroom**, most
-of it spent by `phytospex-unit.jpg` (64 kB). The next photograph needs either a
-tool that can write WebP (this environment has only `sips`, which cannot) or an
-honest raise of the gate.
+Re-measure after anything that adds a page or an asset — these were written at
+19 pages and 284 kB and were two products and two photographs out of date before
+anybody looked. **149 kB of headroom**, 106 kB of it spent by the two product
+photographs. The next one needs a tool that can write WebP: this environment has
+only `sips`, which reads WebP but cannot write it, and no `cwebp`, ImageMagick
+or `sharp`.
+
+### Do not measure this with `du`
+
+The total is **real bytes**, summed by Node. It was `du -sk dist` until
+2026-09-15, when that failed a PR at 836 kB which measured 728 kB on the
+author's laptop — while the site itself was 651 kB. `du` reports disk
+*allocation*: on the runner's ext4 every file rounds up to a 4 kB block (+77 kB
+over 42 files) and every directory costs a 4 kB inode (+108 kB over 27). Astro
+emits one directory per page, so the old gate charged 4 kB for a page existing
+before weighing any of its content, drifted with page count rather than payload,
+and could not be reproduced locally because APFS allocates differently.
+
+`K09` promises a site "discoverable and usable on a 3G phone" — a claim about
+what a phone downloads. Block padding and inodes are not downloaded. The 800 kB
+threshold is unchanged; it now measures the thing it was always meant to.
 
 No webfont is loaded — the type stack is the platform sans, the same reasoning
 the Android app uses for shipping no font files. Anything that would add a
