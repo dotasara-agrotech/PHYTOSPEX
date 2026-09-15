@@ -85,15 +85,41 @@ files the website serves. The logo replaced a hand-drawn placeholder vector — 
 ring cradling a sprout — that predated the real identity (K01); the resource
 name was kept so the three call sites (splash, login, contact) needed no edit.
 
-**Two things here are still placeholders and one of them is visible:**
+### The launcher icon
 
-- `ic_launcher_foreground.xml` is still the placeholder sprout, so the launcher
-  icon is not the real mark. Fixing it properly needs an adaptive-icon asset set
-  built to the 108dp/72dp safe zone, not a PNG dropped in — and it wants
-  checking on a launcher before it ships.
-- `contact_address` is coarse (`Dotasara Agrotech Private Limited, India`)
-  because no registered address is published yet — the same gap `company.ts` has
-  on the website.
+`drawable-{m,h,x,xx,xxx}hdpi/ic_launcher_foreground.png` plus a matching
+`ic_launcher_monochrome.png`, generated from `shared/ui/brand/mark.png`. The
+placeholder sprout vector is gone.
+
+Three decisions in it, none of them obvious:
+
+- **The background is black, not beige.** The mark is not a transparent glyph —
+  it is a complete rounded tile with a pure black field. On the old `#EAE0CF`
+  background that put a black rounded rectangle inside a beige square, and the
+  launcher mask then rounded it again: two sets of corners. Black background
+  plus black tile is one seamless shape under any mask.
+- **The tile is 60dp of the 108dp canvas**, which is the largest size that a
+  circular mask clips *nothing* of the monogram. Measured, not guessed: at 70dp
+  a circle cut 1.0% of the artwork and at 64dp it cut 0.14%. The monogram fills
+  98% of the tile, so the tile has to be sized as if it were the logo, because
+  it is.
+- **The monochrome layer is a separate silhouette.** Android tints that layer,
+  so pointing it at the colour foreground would have tinted the opaque pixels
+  and produced a solid blob with no letterform. `ic_launcher_monochrome.png`
+  carries alpha only where the brown and cream artwork is.
+
+Every density is a *downscale* from the 293px master — nothing is upscaled, but
+that master is also the ceiling. A larger export would not change the icon, only
+its crispness at xxxhdpi.
+
+`themes.xml` uses the same foreground for the Android 12+ splash screen
+(`windowSplashScreenAnimatedIcon`), so the splash shows the real mark now too —
+a black tile on the beige splash background instead of the sage sprout. That is
+a deliberate consequence, not an oversight.
+
+**Still coarse:** `contact_address` (`Dotasara Agrotech Private Limited, India`)
+because no registered address is published yet — the same gap `company.ts` has
+on the website.
 
 `contact_phone` is **empty on purpose** and the Contact screen hides the row when
 it is. It held `+91 00000 00000`, a tappable number that dials nothing. Put a
