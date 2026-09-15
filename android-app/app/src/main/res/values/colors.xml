@@ -5,5 +5,8 @@
     <color name="sage_primary">#7C8B6A</color>
     <color name="clay_secondary">#C08457</color>
     <color name="warm_charcoal">#3A342B</color>
-    <color name="ic_launcher_background">#EAE0CF</color>
+    <!-- The mark's own field colour. It was #EAE0CF, which framed the black
+         tile in beige and left the launcher mask rounding an already-rounded
+         rectangle. Matching the tile makes the two layers one shape. -->
+    <color name="ic_launcher_background">#000000</color>
 </resources>
