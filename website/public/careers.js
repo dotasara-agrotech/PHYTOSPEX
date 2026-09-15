@@ -51,6 +51,12 @@
     number: "number", date: "date",
   };
 
+  /** "today" is resolved here as well as on the server, so the attribute is a
+   *  real date the picker understands rather than a literal it ignores. */
+  function resolveBound(v) {
+    return v === "today" ? new Date().toISOString().slice(0, 10) : v;
+  }
+
   var fieldSeq = 0;
 
   /**
@@ -84,6 +90,12 @@
     } else {
       control = el("input", { id: id, type: INPUT_TYPE[spec.type] || "text" });
       if (spec.placeholder) control.placeholder = spec.placeholder;
+      // Bounds, so the spinner and the date picker refuse what the server
+      // refuses. The server is still the authority — this is the difference
+      // between being told now and being told after a round trip, and it stops
+      // the number spinner offering -1 at all.
+      if (spec.min !== null && spec.min !== undefined) control.min = resolveBound(spec.min);
+      if (spec.max !== null && spec.max !== undefined) control.max = resolveBound(spec.max);
     }
 
     var label = el("label", { htmlFor: id }, [txt(spec.label)]);

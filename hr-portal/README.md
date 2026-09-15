@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 203 checks
+npm test             # 208 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -389,6 +389,17 @@ store**: writes rewrite the whole file onto a gcsfuse mount and are not atomic,
 and a service that cannot parse its own store will not answer a question about
 it. The bytes are the subject, so the bytes are what it opens.
 
+**Questions can carry bounds, and a number field without them is a bug waiting.**
+`min`/`max` on a field definition mean numbers on a number field and ISO dates
+on a date field, where the literal `"today"` resolves when the form is
+*answered* so a window set once does not go stale overnight. This exists because
+"Years of experience" accepted `-1` in production — and `-999`, and `1e9`, and a
+start date in 1901. One missing concept, not four bugs. The page renders them as
+native `min`/`max` so the spinner never offers a negative, and the server
+enforces them again because the page is a convenience. A date field with no
+declared window still refuses a year more than a century away, since that is a
+typo rather than an answer.
+
 **Problems page, warnings do not.** A broken chain, a store that will not parse,
 zero bytes or a missing collection exit non-zero. An application that outlived
 its résumé, or a register entry with no SHA-256, are reported and exit zero.
@@ -419,7 +430,7 @@ routes/ auth.js  employees.js  leave.js  attendance.js  assets.js  lifecycle.js
 lib/    careers.js  resumes.js             ← J09 form definition, and file handling
 public/ index.html  app.js  style.css      ← no framework, no build, CSP-safe
         careers.js                         ← J09 screen, fetched on demand
-test/   run.js                             ← 203 checks, security-first
+test/   run.js                             ← 208 checks, security-first
 ```
 
 The PDF engine itself lives in `shared/pdf/` (multi-page writer + a document

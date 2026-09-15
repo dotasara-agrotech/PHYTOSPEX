@@ -119,6 +119,8 @@ const DEFAULT_FORM = {
       options: [],
       help: "Put 0 if you are still studying.",
       placeholder: null,
+      min: 0,
+      max: 60,
     },
     {
       key: "portfolio_url",
@@ -137,6 +139,9 @@ const DEFAULT_FORM = {
       options: [],
       help: null,
       placeholder: null,
+      // A start date in the past is a data-entry slip, not an answer.
+      min: "today",
+      max: null,
     },
     {
       key: "why",
@@ -212,6 +217,33 @@ function normaliseField(raw, seen) {
     throw err;
   }
 
+  // Bounds. A number field with no floor accepts -1 years of experience, and a
+  // date field with no window accepts a start date in 1901 — both were real,
+  // both reached the stored record, and both are the same missing concept
+  // rather than two bugs. `min`/`max` mean numbers on a number field and ISO
+  // dates on a date field; the literal "today" resolves at validation time so a
+  // form definition does not go stale the day after it is written.
+  let min = null;
+  let max = null;
+  if (type === "number") {
+    for (const [name, raw] of [["min", field.min], ["max", field.max]]) {
+      if (raw === undefined || raw === null || raw === "") continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n)) throw invalid(`"${label}" has a ${name} that is not a number.`);
+      if (name === "min") min = n; else max = n;
+    }
+    if (min !== null && max !== null && min > max)
+      throw invalid(`"${label}" has a minimum above its maximum.`);
+  } else if (type === "date") {
+    for (const [name, raw] of [["min", field.min], ["max", field.max]]) {
+      if (raw === undefined || raw === null || raw === "") continue;
+      const v = clean(raw);
+      if (v !== "today" && !/^\d{4}-\d{2}-\d{2}$/.test(v))
+        throw invalid(`"${label}" has a ${name} that is not a date or "today".`);
+      if (name === "min") min = v; else max = v;
+    }
+  }
+
   const wantsOptions = type === "select" || type === "multiselect";
   const options = wantsOptions
     ? [...new Set((Array.isArray(field.options) ? field.options : []).map(collapse).filter(Boolean))]
@@ -230,6 +262,8 @@ function normaliseField(raw, seen) {
     options,
     help: collapse(field.help) || null,
     placeholder: collapse(field.placeholder) || null,
+    min,
+    max,
   };
 }
 
@@ -283,6 +317,8 @@ function publicView(form) {
       options: f.options,
       help: f.help,
       placeholder: f.placeholder,
+      min: f.min ?? null,
+      max: f.max ?? null,
     })),
   };
 }
@@ -322,6 +358,12 @@ function checkAnswer(field, raw) {
     case "number": {
       const n = Number(clean(raw));
       if (!Number.isFinite(n)) return { error: `${field.label} must be a number.` };
+      // The bounds the field declares come first; the absolute cap is only a
+      // backstop for a field nobody bounded.
+      if (field.min !== null && field.min !== undefined && n < field.min)
+        return { error: `${field.label} cannot be less than ${field.min}.` };
+      if (field.max !== null && field.max !== undefined && n > field.max)
+        return { error: `${field.label} cannot be more than ${field.max}.` };
       if (Math.abs(n) > 1e9) return { error: `${field.label} is out of range.` };
       return { value: n };
     }
@@ -329,6 +371,19 @@ function checkAnswer(field, raw) {
       const v = clean(raw);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)))
         return { error: `${field.label} must be a date.` };
+      const bound = (b) => (b === "today" ? new Date().toISOString().slice(0, 10) : b);
+      const lo = field.min ? bound(field.min) : null;
+      const hi = field.max ? bound(field.max) : null;
+      // String comparison is exact for ISO dates and needs no Date arithmetic.
+      if (lo && v < lo)
+        return { error: `${field.label} cannot be before ${lo === new Date().toISOString().slice(0, 10) ? "today" : lo}.` };
+      if (hi && v > hi) return { error: `${field.label} cannot be after ${hi}.` };
+      // A date field with no declared window still should not accept a year in
+      // the 1900s or the 2900s — those are typos, not answers.
+      const year = Number(v.slice(0, 4));
+      const thisYear = new Date().getFullYear();
+      if (year < thisYear - 100 || year > thisYear + 100)
+        return { error: `${field.label} does not look like a real date.` };
       return { value: v };
     }
     case "url": {
