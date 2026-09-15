@@ -1,6 +1,6 @@
 ---
 import Base from "../../layouts/Base.astro";
-import SpectrumFigure from "../../components/SpectrumFigure.astro";
+import RangeFigure from "../../components/RangeFigure.astro";
 import ProofStrip from "../../components/ProofStrip.astro";
 import CtaBand from "../../components/CtaBand.astro";
 import Icon from "../../components/Icon.astro";
@@ -28,6 +28,11 @@ import { getProducts } from "../../data/products";
  * and took the full width instead. It was competing with a card for attention
  * and losing, which for the one section that exists to be read is the wrong
  * outcome.
+ *
+ * The hero figure was SpectrumFigure — a soil reflectance curve — which
+ * illustrated half the range and quietly re-made a company page into a
+ * soil-testing page. RangeFigure shows what both instruments give back. See its
+ * header for why it is not the two product photographs.
  */
 export function getStaticPaths() {
   return localePaths();
@@ -68,7 +73,7 @@ const audiences = [
         <p class="notice hero__note">{t("home.hero.note")}</p>
       </div>
       <div class="hero__figure">
-        <SpectrumFigure />
+        <RangeFigure />
       </div>
     </div>
   </section>

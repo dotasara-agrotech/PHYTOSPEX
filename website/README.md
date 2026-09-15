@@ -25,13 +25,13 @@ a measurable claim, so the build is held to it:
 | | measured | CI gate |
 |---|---|---|
 | JS shipped to the browser | **1 file** (`careers.js`, `/careers` only) | 8 kB gzipped |
-| Home page | 6.4 kB gzipped | 12 kB |
-| Hindi home page | 7.4 kB gzipped | — |
-| Whole site (27 pages, both locales) | **651 kB** | 800 kB |
+| Home page | 6.8 kB gzipped | 12 kB |
+| Hindi home page | 7.7 kB gzipped | — |
+| Whole site (27 pages, both locales) | **683 kB** | 800 kB |
 
 Re-measure after anything that adds a page or an asset — these were written at
 19 pages and 284 kB and were two products and two photographs out of date before
-anybody looked. **149 kB of headroom**, 106 kB of it spent by the two product
+anybody looked. **117 kB of headroom**, 106 kB of it spent by the two product
 photographs. The next one needs a tool that can write WebP: this environment has
 only `sips`, which reads WebP but cannot write it, and no `cwebp`, ImageMagick
 or `sharp`.
@@ -107,10 +107,12 @@ is a build error**, not a silently English page. Adding Marathi/Punjabi/Telugu
 
 Every page carries a canonical URL, a full `hreflang` set (both locales plus
 `x-default`), Open Graph tags and an `Organization` JSON-LD block. Product pages
-add `Product` + `BreadcrumbList`; *How it works* adds a locale-aware `HowTo`.
+add `Product` + `BreadcrumbList`; *How it works* adds one locale-aware `HowTo`
+per instrument — two of them, rather than one spanning both, because nobody
+calibrates a spectrometer and then mounts a pest trap as a single procedure.
 `sitemap-index.xml` and `robots.txt` are generated at build.
 
-All 39 JSON-LD blocks across the 27 pages are validated as parseable with a
+All 41 JSON-LD blocks across the 27 pages are validated as parseable with a
 `@context` — worth re-running after touching `Base.astro`:
 
 ```bash
