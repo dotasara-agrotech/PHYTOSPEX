@@ -20,6 +20,8 @@ import com.dotasara.phytospex.ui.screens.connect.ConnectScreen
 import com.dotasara.phytospex.ui.screens.contact.ContactScreen
 import com.dotasara.phytospex.ui.screens.manual.ManualScreen
 import com.dotasara.phytospex.ui.screens.device.DeviceScreen
+import com.dotasara.phytospex.ui.screens.devicechoice.DeviceChoiceScreen
+import com.dotasara.phytospex.ui.screens.devicechoice.EntoveSoonScreen
 import com.dotasara.phytospex.ui.screens.fieldinfo.FieldInfoScreen
 import com.dotasara.phytospex.ui.screens.health.DeviceHealthScreen
 import com.dotasara.phytospex.ui.screens.history.HistoryScreen
@@ -58,6 +60,8 @@ private fun NavGraphBuilder.appDestinations(nav: AppNavigator) {
     composable(Routes.SPLASH) { SplashScreen(nav) }
     composable(Routes.ONBOARDING) { OnboardingScreen(nav) }
     composable(Routes.LOGIN) { LoginScreen(nav) }
+    composable(Routes.DEVICE_CHOICE) { DeviceChoiceScreen(nav) }
+    composable(Routes.ENTOVE_SOON) { EntoveSoonScreen(nav) }
     composable(Routes.HOME) { HomeScreen(nav) }
 
     composable(Routes.CONNECT) { ConnectScreen(nav) }
