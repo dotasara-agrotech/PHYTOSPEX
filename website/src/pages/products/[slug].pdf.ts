@@ -120,7 +120,7 @@ export const GET: APIRoute = ({ props }) => {
     },
     {
       title: printable(product.name).toUpperCase(),
-      subtitle: "Product specification",
+      subtitle: product.specs.length > 0 ? "Product specification" : "Product summary",
       meta: [
         ["Status", product.status === "available" ? "Available" : "In development"],
         ["Issued", layout.longDate(layout.today())],
@@ -136,6 +136,12 @@ export const GET: APIRoute = ({ props }) => {
   if (product.benefitKeys.length) {
     layout.heading(doc, "What it does", { rule: true });
     layout.list(doc, product.benefitKeys.map((k) => printable(t(k as never))));
+  }
+
+  // --- what it does not do ------------------------------------------------
+  if (product.limitKeys.length) {
+    layout.heading(doc, "What it does not do", { rule: true });
+    layout.list(doc, product.limitKeys.map((k) => printable(t(k as never))));
   }
 
   // --- specifications -----------------------------------------------------

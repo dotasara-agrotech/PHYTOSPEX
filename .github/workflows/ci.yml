@@ -406,8 +406,35 @@ jobs:
           gz=$(gzip -c dist/index.html | wc -c | tr -d ' ')
           echo "home page gzipped: ${gz} bytes"
           test "$gz" -lt 12000 || { echo "FAIL: home page over the 12 kB gzipped budget"; exit 1; }
-          total=$(du -sk dist | cut -f1)
-          echo "total site: ${total} kB"
+          # REAL BYTES, NOT `du -sk`. This was `du -sk dist` until 2026-09-15,
+          # when it failed a PR at 836 kB that measured 728 kB on the author's
+          # laptop. Neither number was the site: the real content was 651 kB.
+          #
+          # `du` reports DISK ALLOCATION, so on the runner's ext4 every file is
+          # rounded up to a 4 kB block (+77 kB across 42 files) and every
+          # directory costs a 4 kB inode (+108 kB across 27 of them). Astro emits
+          # one directory per page — `/products/entove/index.html` — so this gate
+          # charged 4 kB for the existence of a page before weighing a byte of
+          # it, and the figure drifted with page count rather than payload. It
+          # also made the budget unverifiable locally: APFS allocates differently
+          # and reported 108 kB less for a byte-identical tree.
+          #
+          # K09 promises a site "discoverable and usable on a 3G phone". That is
+          # a claim about what a phone downloads, and block padding and inodes
+          # are not downloaded. The threshold is unchanged at 800 kB; it now
+          # measures the thing it was always meant to.
+          total=$(node -e '
+            const fs = require("fs"), p = require("path");
+            let bytes = 0;
+            (function walk(d) {
+              for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+                const q = p.join(d, e.name);
+                e.isDirectory() ? walk(q) : (bytes += fs.statSync(q).size);
+              }
+            })("dist");
+            console.log(Math.round(bytes / 1024));
+          ')
+          echo "total site: ${total} kB (real bytes, not disk allocation)"
           test "$total" -lt 800 || { echo "FAIL: site over the 800 kB budget"; exit 1; }
 
       # K22 — structural accessibility. Runs on the BUILT pages, next to the

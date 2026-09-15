@@ -10,6 +10,35 @@
  * page, its nav entry, its sitemap URL and its schema.org markup. No template
  * mentions PHYTOSPEX by name.
  *
+ * ── What adding the second product actually cost ────────────────────────────
+ * ENTOVE was the first record inserted after PHYTOSPEX, and the rule above held
+ * only in the sense that mattered: no template learned a product NAME. But four
+ * things PHYTOSPEX had been allowed to leave implicit had to become fields,
+ * because with one record there is no difference between "the product" and "a
+ * product" and the template could not tell which it was rendering:
+ *
+ *   • `category`  — the Product JSON-LD said "Agricultural soil testing
+ *     instrument" in the template. On a pest trap that is not a style problem,
+ *     it is false structured data served to search engines.
+ *   • `figure`    — the template rendered <SpectrumFigure/>, a soil reflectance
+ *     curve, on every product page. ENTOVE does not measure reflectance.
+ *   • `noticeKey` — the pre-order notice named "laboratory validation", which
+ *     is PHYTOSPEX's open gate (H07). ENTOVE's are WPC/ETA and BIS.
+ *   • `limitKeys` — new, and the reason ENTOVE can be published at all. See
+ *     below.
+ *
+ * The lesson is not that the rule was wrong; it is that a one-record catalogue
+ * cannot demonstrate it. Adding OJAS should now genuinely be an insert.
+ *
+ * ── Why `limitKeys` exists ──────────────────────────────────────────────────
+ * Standing principle 9 says never overstate. For PHYTOSPEX that is one
+ * sentence — it infers chemistry from light — and it lives in the notice and on
+ * the home page. ENTOVE needs five, and they are not caveats bolted onto a
+ * claim, they ARE the claim: it monitors rather than controls, it reports a
+ * relative trend rather than a density, and whole classes of pest never reach
+ * it. A product whose honest description needs a list gets a list, rendered on
+ * the page and on the printed sheet so the two cannot diverge.
+ *
  * ── Where this data will actually live ──────────────────────────────────────
  * This file is a stand-in for `I03 Product catalog` in the sales portal. The
  * commerce fields below (hsn, gstRatePct, warrantyMonths, sku) are deliberately
@@ -19,6 +48,38 @@
  */
 
 export type ProductStatus = "available" | "in-development";
+
+/**
+ * Which diagram heads the product page.
+ *
+ * Both are diagrams rather than product photography for the same reason: no
+ * finished unit has been photographed, and a rendered mock-up of hardware still
+ * in field validation would misrepresent it. Each figure shows what the
+ * instrument OUTPUTS, which is the thing being sold and the thing we can
+ * honestly draw.
+ */
+export type ProductFigure = "spectrum" | "pressure";
+
+/**
+ * A photograph of the actual hardware, served from public/.
+ *
+ * Null for anything not yet photographed, which is the honest default — the two
+ * figure types above exist precisely because for a long time nothing had been.
+ * When a record carries one, the photo leads the product page INSTEAD of the
+ * diagram (a buyer asking "what is it" is better served by the object than by a
+ * chart of its output) and becomes that page's social preview.
+ *
+ * Kept small on purpose. The site's total payload is capped in CI at 800 kB for
+ * a 3G phone, and one photograph is the largest single thing on the site.
+ */
+export interface ProductPhoto {
+  /** Absolute path under public/. */
+  src: string;
+  width: number;
+  height: number;
+  /** i18n key. Required — the a11y gate fails a built page on an image with no alt. */
+  altKey: string;
+}
 
 export interface SpecGroup {
   /** i18n key for the group heading, e.g. "spec.optics" */
@@ -36,7 +97,26 @@ export interface Product {
   status: ProductStatus;
   /** Bullet points of what it does for the buyer. i18n keys. */
   benefitKeys: string[];
+  /**
+   * What it does NOT do. Rendered as its own section on the page and the sheet
+   * whenever it is non-empty. Empty is allowed and means the product's limits
+   * are carried elsewhere (PHYTOSPEX's are in its notice, the home page and the
+   * FAQ) — it does not mean the product has none.
+   */
+  limitKeys: string[];
+  /**
+   * May be empty. An empty specs array renders no specification section and no
+   * spec-sheet download, which is the correct behaviour for a product we
+   * describe by what it does rather than by its internals — see ENTOVE below.
+   */
   specs: SpecGroup[];
+  /** schema.org `category`. Must describe THIS device, not the first one. */
+  category: string;
+  figure: ProductFigure;
+  /** Real hardware photography, or null where none exists yet. */
+  photo: ProductPhoto | null;
+  /** i18n key for the "before you order" body. Certification gates differ. */
+  noticeKey: string;
 
   /* --- Commerce (owned by I03 once the sales portal exists) --- */
   sku: string | null;
@@ -69,35 +149,104 @@ export const products: Product[] = [
       "product.phytospex.benefit3",
       "product.phytospex.benefit4",
     ],
-    specs: [
-      {
-        labelKey: "spec.group.optics",
-        rows: [
-          { labelKey: "spec.method", value: "Vis–NIR diffuse reflectance" },
-          { labelKey: "spec.wavelengths", value: "405 · 470 · 530 · 590 · 660 · 740 · 850 · 940 nm" },
-          { labelKey: "spec.detector", value: "Photodiode + 24-bit ADC" },
-          { labelKey: "spec.reference", value: "White / dark reference calibration" },
-        ],
-      },
-      {
-        labelKey: "spec.group.electronics",
-        rows: [
-          { labelKey: "spec.mcu", value: "ESP32-S3" },
-          { labelKey: "spec.construction", value: "3-board stack" },
-          { labelKey: "spec.power", value: "18650 Li-ion, USB-C charging" },
-          { labelKey: "spec.connectivity", value: "Wi-Fi (SoftAP) + Bluetooth LE" },
-        ],
-      },
-      {
-        labelKey: "spec.group.software",
-        rows: [
-          { labelKey: "spec.app", value: "Android (English / हिन्दी)" },
-          { labelKey: "spec.offline", value: "Full offline operation" },
-          { labelKey: "spec.updates", value: "Signed over-the-air firmware updates" },
-          { labelKey: "spec.export", value: "PDF / CSV / Soil Health Card export" },
-        ],
-      },
+    /**
+     * PHYTOSPEX's limits were carried only by its notice, the home page and the
+     * FAQ — three places a buyer reading the product page may never reach. They
+     * are now stated where ENTOVE's are, and on the printed sheet with them, so
+     * the two products are honest in the same way rather than one of them being
+     * honest somewhere else.
+     */
+    limitKeys: [
+      "product.phytospex.limit1",
+      "product.phytospex.limit2",
+      "product.phytospex.limit3",
+      "product.phytospex.limit4",
     ],
+    /**
+     * Emptied 2026-09-15, deliberately, bringing PHYTOSPEX into line with
+     * ENTOVE: the site describes both products by what they do rather than by
+     * their internals. What came out was the optics group (method, the eight
+     * wavelengths, detector, calibration), the electronics group (ESP32-S3,
+     * 3-board stack, cell, radios) and the software group.
+     *
+     * It had been published for a long time and is therefore indexed — expect
+     * the spec table to persist in search snippets for a while, and note that
+     * the printed sheet for this product is now a summary rather than a
+     * specification. `git log` this file to restore the rows; the `spec.*` i18n
+     * keys they used were removed from en.ts/hi.ts in the same commit and come
+     * back from the same place.
+     */
+    specs: [],
+    category: "Agricultural soil testing instrument",
+    figure: "spectrum",
+    photo: {
+      src: "/phytospex-unit.jpg",
+      width: 900,
+      height: 675,
+      altKey: "product.phytospex.photoAlt",
+    },
+    noticeKey: "product.phytospex.notice",
+    sku: null,
+    hsn: null,
+    gstRatePct: null,
+    warrantyMonths: null,
+    priceInr: null,
+    published: true,
+  },
+
+  {
+    /**
+     * ENTOVE — published as FEATURES ONLY, deliberately.
+     *
+     * Its dossier is classified "Confidential — engineering & commercial", and
+     * the engineering is the part worth keeping: the compute architecture, the
+     * detection model, the emitter wavelengths, the capture subsystem, the
+     * indexed cost structure and the go-to-market are all omitted here, and
+     * `specs: []` is what omits them. PHYTOSPEX publishes its internals because
+     * that decision was taken separately and has been live for a long time;
+     * this record is not a precedent for changing it, and the difference
+     * between the two pages is intentional rather than an oversight.
+     *
+     * What survives is what a buyer needs: what it does, and where it stops.
+     */
+    slug: "entove",
+    name: "ENTOVE",
+    taglineKey: "product.entove.tagline",
+    bodyKeys: ["product.entove.body1", "product.entove.body2"],
+    status: "in-development",
+    benefitKeys: [
+      "product.entove.benefit1",
+      "product.entove.benefit2",
+      "product.entove.benefit3",
+      "product.entove.benefit4",
+      "product.entove.benefit5",
+    ],
+    limitKeys: [
+      "product.entove.limit1",
+      "product.entove.limit2",
+      "product.entove.limit3",
+      "product.entove.limit4",
+      "product.entove.limit5",
+      "product.entove.limit6",
+    ],
+    specs: [],
+    category: "Agricultural pest monitoring instrument",
+    figure: "pressure",
+    /**
+     * PROVENANCE, for whoever replaces this. This is a generated visualisation
+     * made 2026-09-15, not a photograph: no ENTOVE node had been built and
+     * mounted in a field at that point, and the roadmap's first deployments
+     * come with Phase 2 validation. Published as the product image on the
+     * owner's decision. Swap it for real field photography as soon as a unit is
+     * on a pole — that is the version that should be here.
+     */
+    photo: {
+      src: "/entove-unit.jpg",
+      width: 900,
+      height: 506,
+      altKey: "product.entove.photoAlt",
+    },
+    noticeKey: "product.entove.notice",
     sku: null,
     hsn: null,
     gstRatePct: null,
