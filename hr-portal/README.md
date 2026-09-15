@@ -389,6 +389,36 @@ store**: writes rewrite the whole file onto a gcsfuse mount and are not atomic,
 and a service that cannot parse its own store will not answer a question about
 it. The bytes are the subject, so the bytes are what it opens.
 
+### The catch-all: `notice`
+
+Seventeen kinds each state a specific thing, and between them they did not cover
+"put this on letterhead" — a transfer, a shift change, a show-cause, a reminder.
+That gap was filled by typing into a word processor, which produces a document
+with no reference number, no register entry and no way to answer *did we issue
+this?*
+
+`notice` takes a subject and a body written by HR on the day, prints them on the
+same letterhead as everything else, and numbers them `DA/NTC/2026-27/0001`.
+
+**Its text is never stored, and the reason is sharper than the salary one.** A
+money field is a known field with a known shape; a notice body is a textarea.
+Nothing validates what goes into one, so it can contain an Aadhaar number, a
+bank account, a CTC or a medical detail — and `lib/pii.js` cannot help, because
+it guards field *definitions* and employee records, not the words inside a
+letter. Persisting the body would be a route straight around the boundary the
+rest of this service maintains. So `FREE_TEXT_FIELDS` in `routes/letters.js`
+strips `subject` and `body` alongside the money fields, and the register keeps
+the reference, the SHA-256 of the issued bytes, the issuer and the date.
+
+The consequence is deliberate: **a notice cannot be reproduced from the
+register.** Reissue it by supplying the text again; verify a copy somebody is
+holding by its hash, which is what `GET /api/v1/letters/verify/:sha256` is for.
+
+`withoutMoney()` became `withoutUnstored()` when it stopped being only about
+money. `MONEY_FIELDS` is still exported under its own name because
+`routes/careers.js` uses it for money *semantics* — refusing compensation on a
+hire request — which is a different question from what the register may hold.
+
 **Questions can carry bounds, and a number field without them is a bug waiting.**
 `min`/`max` on a field definition mean numbers on a number field and ISO dates
 on a date field, where the literal `"today"` resolves when the form is

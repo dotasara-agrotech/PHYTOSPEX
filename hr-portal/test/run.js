@@ -743,6 +743,80 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     }
   });
 
+  let noticeNo = null, noticeHash = null;
+  await check("a general notice renders on the same letterhead, with its own series", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/notice", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id,
+        subject: "Change of reporting location",
+        body: "Your reporting location moves to the Hamirpur office.\n\nNothing else in your terms changes.",
+        effectiveDate: "2026-10-01",
+      },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    noticeNo = r.headers.get("x-document-number");
+    noticeHash = r.headers.get("x-document-sha256");
+    assert.ok(/^DA\/NTC\/\d{4}-\d{2}\/\d{4}$/.test(noticeNo), `unexpected number: ${noticeNo}`);
+    assert.ok(r.text.includes("NOTICE"), "the letterhead names the document");
+    assert.ok(r.text.includes("Change of reporting location"), "the subject is printed");
+    assert.ok(r.text.includes("Hamirpur office"), "the body HR typed is printed");
+  });
+
+  // ★ The same bargain the offer letter strikes with salary, for a different
+  // and sharper reason: nothing validates what HR types into a notice.
+  await check("the notice body is PRINTED but NEVER written to the store", async () => {
+    const secret = "Aadhaar 9999 8888 7777 and account 0123456789";
+    const r = await pdfCall("POST", "/api/v1/letters/notice", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id,
+        subject: "Verification of records",
+        body: `Please confirm the following on file: ${secret}.`,
+      },
+    });
+    assert.strictEqual(r.status, 200);
+    const docNo = r.headers.get("x-document-number");
+    assert.ok(r.text.includes("9999 8888 7777"), "the letter must actually print what HR wrote");
+
+    // lib/pii.js cannot see inside a letter body, so NOT STORING it is the only
+    // thing standing between a textarea and a regulated identifier at rest.
+    const raw = fs.readFileSync(STORE, "utf8");
+    for (const needle of ["9999 8888 7777", "0123456789", "Verification of records"])
+      assert.ok(!raw.includes(needle), `the store leaked the notice text ("${needle}")`);
+
+    const reg = await call("GET", "/api/v1/letters/register", { token: admin.token });
+    const entry = reg.body.documents.find((d) => d.docNo === docNo);
+    assert.ok(entry, "the issue is still registered");
+    assert.deepStrictEqual(entry.redactedParams.sort(), ["body", "subject"]);
+    assert.strictEqual(entry.params.subject, undefined);
+    assert.strictEqual(entry.params.body, undefined);
+    assert.ok(entry.sha256 && entry.sha256.length === 64, "the hash is what makes it verifiable");
+  });
+
+  await check("a notice is verifiable by its hash even though its words are gone", async () => {
+    const r = await call("GET", `/api/v1/letters/verify/${noticeHash}`, { token: admin.token });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.issued, true);
+    assert.strictEqual(r.body.document.docNo, noticeNo);
+    assert.strictEqual(r.body.document.kind, "notice");
+  });
+
+  await check("a notice needs a subject and a body, and the body is bounded", async () => {
+    const bare = await call("POST", "/api/v1/letters/notice", {
+      token: admin.token, body: { employeeId: mgr.body.employee.id, subject: "No body" },
+    });
+    assert.strictEqual(bare.status, 400);
+    assert.match(bare.body.message, /needs: body/);
+
+    const huge = await call("POST", "/api/v1/letters/notice", {
+      token: admin.token,
+      body: { employeeId: mgr.body.employee.id, subject: "War and Peace", body: "x".repeat(20001) },
+    });
+    assert.strictEqual(huge.status, 400, "an unbounded body reaching the layout is a request that never returns");
+    assert.match(huge.body.message, /longer than 20000/);
+  });
+
   await check("a draft is stamped, burns no number and is not registered", async () => {
     const before = (await call("GET", "/api/v1/letters/register", { token: admin.token })).body.count;
     const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
