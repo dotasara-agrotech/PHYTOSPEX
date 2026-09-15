@@ -22,10 +22,12 @@
   const TALL_FIELD = /^body$/;
 
   async function renderLetters() {
-    const [{ kinds, blocked, note }, { employees }, org] = await Promise.all([
+    const [{ kinds, blocked, note }, { employees }, org, mark] = await Promise.all([
       api("GET", "/api/v1/letters/kinds"),
       api("GET", "/api/v1/employees"),
       api("GET", "/api/v1/organisation"),
+      // Metadata only — whether a mark is set, not 160 kB of it.
+      api("GET", "/api/v1/organisation/logo").catch(() => ({ logo: null })),
     ]);
     const p = $("panel"); p.innerHTML = "";
     p.append(el("h1", { textContent: "Documents" }));
@@ -34,6 +36,14 @@
       p.append(el("div", { className: "notice bad", textContent:
         "No issuing entity is configured, so there is no letterhead to print on. An administrator must set it "
         + "(PUT /api/v1/organisation) before any letter can be issued." }));
+    } else if (!mark.logo && can("account:manage")) {
+      // Not an error: letters issue perfectly well on a text letterhead, and
+      // this is the state the portal shipped in for a long time. Shown only to
+      // somebody who can actually fix it, and only once the entity is set, so
+      // it reads as the next thing rather than a second complaint.
+      p.append(el("div", { className: "notice", textContent:
+        "Letters are going out without the company mark. Upload one with PUT /api/v1/organisation/logo "
+        + "({ image: \"<base64 PNG or JPEG>\" }), up to 160 kB." }));
     }
 
     if (can("letter:issue")) {

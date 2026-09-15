@@ -24,6 +24,11 @@
 #                     harder, because a lost JSON row is a row and a lost résumé
 #                     is somebody's CV. Point this at a mounted volume before
 #                     real hiring, not just before real employees.
+#   HR_BRAND_DIR      Where the letterhead mark is written. Defaults to
+#                     $HR_DATA_DIR/brand. The bytes live beside the store rather
+#                     than inside it (lib/brandMark.js), so this needs the same
+#                     mount — a logo on an ephemeral disk vanishes on redeploy
+#                     and every letter quietly loses its letterhead.
 #
 # ── Storage caveat ──
 # The JSON store lives on the container filesystem, which on Cloud Run is

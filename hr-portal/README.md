@@ -389,6 +389,38 @@ store**: writes rewrite the whole file onto a gcsfuse mount and are not atomic,
 and a service that cannot parse its own store will not answer a question about
 it. The bytes are the subject, so the bytes are what it opens.
 
+### The mark on the letterhead
+
+`shared/pdf/layout.js` has drawn `org.logo` since I30. Nothing in this service
+ever set it, so every letter it has issued went out on a text-only letterhead.
+`lib/brandMark.js` is the missing half: `PUT /api/v1/organisation/logo` with
+`{ image: "<base64 PNG or JPEG>" }`, up to **160 kB**.
+
+**The bytes do not go in the store.** The sales portal keeps its `docTheme`
+images in a settings row, which is right on Postgres and wrong here for a reason
+this service already wrote down once: `data/hr-store.json` is rewritten in full
+on every write, so a base64 logo in a setting would be re-serialised on every
+leave approval, every letter and every audit entry. The store is a few
+kilobytes; a logo is a few hundred. `lib/resumes.js` made exactly this call about
+exactly this store, so the mark follows it — bytes beside the store under
+`$HR_DATA_DIR/brand`, metadata and a SHA-256 in the setting, decode cached by
+content hash.
+
+**It is its own setting key, not a field on `organisation`.** `PUT
+/api/v1/organisation` rebuilds that record from the request body field by field,
+so a `logo` living on it would be silently dropped the first time somebody fixed
+a typo in the address — a trap that would present as "the logo disappeared by
+itself".
+
+160 kB is not a round number by accident: `server.js` caps a JSON body at 256 kB
+and base64 inflates by 4/3, so a larger raw cap could never be reached — the
+upload would 413 in express before any check ran and the uploader would be told
+"request entity too large" instead of the real limit.
+
+⚠ `HR_BRAND_DIR` needs the same mounted volume as the store and résumés. A logo
+on an ephemeral disk vanishes on redeploy and every letter quietly loses its
+letterhead.
+
 ### The catch-all: `notice`
 
 Seventeen kinds each state a specific thing, and between them they did not cover
