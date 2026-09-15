@@ -2,6 +2,7 @@
 import CtaBand from "../../../components/CtaBand.astro";
 import Base from "../../../layouts/Base.astro";
 import SpectrumFigure from "../../../components/SpectrumFigure.astro";
+import PressureFigure from "../../../components/PressureFigure.astro";
 import { LOCALES, localeFrom, localePath, useTranslations } from "../../../i18n";
 import { company } from "../../../data/company";
 import { getProducts } from "../../../data/products";
@@ -27,6 +28,18 @@ const t = useTranslations(locale);
 const tagline = t(product.taglineKey as any);
 const path = `/products/${product.slug}`;
 
+// Which diagram heads the page is a catalogue decision, not a template one.
+// Until ENTOVE this rendered SpectrumFigure unconditionally, which on a pest
+// trap would have drawn a soil reflectance curve and called it the product.
+const FIGURES = { spectrum: SpectrumFigure, pressure: PressureFigure } as const;
+const Figure = FIGURES[product.figure];
+
+// A photograph, where one exists, outranks the diagram at the head of the page:
+// somebody who has just clicked a product name is asking what the thing IS, and
+// a chart of its output answers a later question. The diagram is not lost — the
+// home page still leads with it.
+const photoAlt = product.photo ? t(product.photo.altKey as any) : null;
+
 // Product schema. Offers are omitted on purpose: there is no price and no
 // availability to advertise until certification and the sales portal land, and
 // claiming otherwise in structured data would be a false signal to search.
@@ -39,7 +52,7 @@ const schema = [
     name: product.name,
     description: tagline,
     brand: { "@type": "Brand", name: company.legalName },
-    category: "Agricultural soil testing instrument",
+    category: product.category,
     ...(product.sku ? { sku: product.sku } : {}),
   },
   {
@@ -54,7 +67,14 @@ const schema = [
 ];
 ---
 
-<Base locale={locale} path={path} title={product.name} description={tagline} schema={schema}>
+<Base
+  locale={locale}
+  path={path}
+  title={product.name}
+  description={tagline}
+  schema={schema}
+  image={product.photo && photoAlt ? { src: product.photo.src, alt: photoAlt } : undefined}
+>
   <section class="section">
     <div class="wrap">
       {/* K23 — its own class because print.css hides the breadcrumb, and hiding
@@ -76,7 +96,28 @@ const schema = [
           </p>
           <a class="btn btn--primary" href={localePath(locale, "/contact")}>{t("cta.enquire")}</a>
         </div>
-        <SpectrumFigure />
+        {
+          product.photo && photoAlt ? (
+            <figure class="product__photo">
+              {/* Intrinsic width/height so the page reserves the space before the
+                  image arrives — on the 3G connection this site is built for,
+                  the alternative is text that jumps once it lands. `loading` is
+                  eager and fetchpriority high precisely because this one is
+                  above the fold; the lazy default would delay it. */}
+              <img
+                src={product.photo.src}
+                width={product.photo.width}
+                height={product.photo.height}
+                alt={photoAlt}
+                loading="eager"
+                fetchpriority="high"
+                decoding="async"
+              />
+            </figure>
+          ) : (
+            <Figure />
+          )
+        }
       </div>
 
       <div class="product__body">
@@ -85,7 +126,7 @@ const schema = [
 
       <div class="notice product__notice">
         <h2 class="product__noticeTitle">{t("product.notice.title")}</h2>
-        <p>{t("product.notice.body")}</p>
+        <p>{t(product.noticeKey as any)}</p>
       </div>
 
       <h2>{t("products.whatItDoes")}</h2>
@@ -93,8 +134,25 @@ const schema = [
         {product.benefitKeys.map((key) => <li>{t(key as any)}</li>)}
       </ul>
 
+      {
+        /* The counterpart to "what it does", and for ENTOVE the more important
+           half: a monitoring device that is read as a control device has been
+           mis-sold. Rendered only when the record carries limits — an empty
+           list means they are stated elsewhere, not that there are none. */
+        product.limitKeys.length > 0 && (
+          <div class="product__limits">
+            <h2>{t("products.whatItDoesNot")}</h2>
+            <ul>
+              {product.limitKeys.map((key) => (
+                <li>{t(key as any)}</li>
+              ))}
+            </ul>
+          </div>
+        )
+      }
+
       <div class="product__specsHead">
-        <h2>{t("products.specs")}</h2>
+        <h2>{product.specs.length > 0 ? t("products.specs") : t("products.sheetTitle")}</h2>
         {/* K17 — the same catalogue record, rendered as a printable sheet at
             build time by src/pages/products/[slug].pdf.ts. It is a real file in
             dist/, so it costs the page nothing and needs no JavaScript. The
@@ -106,6 +164,7 @@ const schema = [
           {locale !== "en" && <span class="small muted">{t("products.specSheetEnglish")}</span>}
         </p>
       </div>
+      {product.specs.length > 0 && (
       <div class="grid grid--3">
         {
           product.specs.map((group) => (
@@ -123,6 +182,7 @@ const schema = [
           ))
         }
       </div>
+      )}
 
       {/* Only render commerce facts that actually exist — see company.ts. */}
       {
@@ -190,6 +250,24 @@ const schema = [
     margin-block: var(--s-4) var(--s-6);
   }
 
+  /* Framed like the diagrams it replaces, so a page with a photo and a page
+     with a chart sit at the same visual weight. */
+  .product__photo {
+    margin: 0;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: var(--s-4);
+    box-shadow: var(--shadow-card);
+  }
+
+  .product__photo img {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: var(--radius-sm);
+  }
+
   .product__body {
     max-width: var(--measure);
     margin-bottom: var(--s-8);
@@ -207,6 +285,30 @@ const schema = [
 
   .product__benefits {
     margin-bottom: var(--s-12);
+  }
+
+  /* The limits sit in clay, the same colour the home page gives "what we will
+     not claim" — so the two read as the same voice rather than as a disclaimer
+     somebody was made to add. */
+  .product__limits {
+    border-left: 2px solid var(--clay);
+    padding-left: var(--s-6);
+    max-width: var(--measure);
+    margin-bottom: var(--s-12);
+  }
+
+  .product__limits h2 {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-3);
+  }
+
+  .product__limits ul {
+    margin-bottom: 0;
+  }
+
+  .product__limits li {
+    font-size: var(--step-small);
+    color: var(--ink-muted);
   }
 
   .spec {

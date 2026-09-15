@@ -7,13 +7,13 @@ That one is `/careers` (K11). Its questions are held by HR in the portal and
 edited there, so a static build cannot bake them in without going stale the
 first time somebody adds a hiring domain — the page fetches them instead. It is
 4.7 kB gzipped, deferred, same-origin, and the page states its content and an
-email route before the script runs. CI enforces the split: 23 of 25 built pages
+email route before the script runs. CI enforces the split: 25 of 27 built pages
 must execute nothing at all, and a second bundle fails the build.
 
 ```bash
 npm install
 npm run dev      # http://localhost:4321
-npm run build    # → dist/ (25 pages)
+npm run build    # → dist/ (27 pages)
 npm run preview  # serve the built output
 ```
 
@@ -22,12 +22,19 @@ npm run preview  # serve the built output
 `K09` commits to a site that is "discoverable and usable on a 3G phone". That is
 a measurable claim, so the build is held to it:
 
-| | measured |
-|---|---|
-| JS shipped to the browser | **0 files** |
-| Home page | 4.2 kB gzipped |
-| Hindi home page | 4.8 kB gzipped |
-| Whole site (19 pages, both locales) | 284 kB |
+| | measured | CI gate |
+|---|---|---|
+| JS shipped to the browser | **1 file** (`careers.js`, `/careers` only) | 8 kB gzipped |
+| Home page | 6.5 kB gzipped | 12 kB |
+| Hindi home page | 7.4 kB gzipped | — |
+| Whole site (27 pages, both locales) | 708 kB | 800 kB |
+
+Re-measure after anything that adds a page or an asset — the numbers above were
+written at 19 pages and 284 kB and were two products and one photograph out of
+date before anybody looked. **The 800 kB gate now has 92 kB of headroom**, most
+of it spent by `phytospex-unit.jpg` (64 kB). The next photograph needs either a
+tool that can write WebP (this environment has only `sips`, which cannot) or an
+honest raise of the gate.
 
 No webfont is loaded — the type stack is the platform sans, the same reasoning
 the Android app uses for shipping no font files. Anything that would add a
@@ -57,8 +64,17 @@ under 24 px, no page scrolls horizontally at 375 px.**
 ## Product pages are data, not code
 
 `src/data/products.ts` is the catalog. Every product page, nav entry, sitemap URL
-and schema.org block is generated from it — no template names PHYTOSPEX. Adding
-ENTOVE or OJAS is a record insert.
+and schema.org block is generated from it — no template names PHYTOSPEX.
+
+ENTOVE was the first record inserted after PHYTOSPEX, and the rule half held: no
+template had learned a product *name*, but four things the single record had been
+allowed to leave implicit were hard-coded in the template and had to become
+fields — `category` (the Product JSON-LD said "soil testing instrument" for
+everything), `figure` (every product rendered the soil reflectance curve),
+`noticeKey` (the pre-order notice named PHYTOSPEX's lab-validation gate; ENTOVE's
+are WPC/ETA and BIS) and `photo`. A fifth, `limitKeys`, is new — see *Honesty
+constraints* below. The file's header records this. Adding OJAS should now
+genuinely be an insert.
 
 That file is a stand-in for `I03` (product catalog) in the sales portal, and its
 commerce fields (`sku`, `hsn`, `gstRatePct`, `warrantyMonths`) are shaped like
@@ -79,7 +95,7 @@ Every page carries a canonical URL, a full `hreflang` set (both locales plus
 add `Product` + `BreadcrumbList`; *How it works* adds a locale-aware `HowTo`.
 `sitemap-index.xml` and `robots.txt` are generated at build.
 
-All 25 JSON-LD blocks across the 19 pages are validated as parseable with a
+All 39 JSON-LD blocks across the 27 pages are validated as parseable with a
 `@context` — worth re-running after touching `Base.astro`:
 
 ```bash
@@ -111,19 +127,53 @@ advice) is the one that matters most; `A13`'s legal opinion should firm it up.
   and on certification, below.
 - **Commerce legal pages** (refund, shipping, warranty). Nothing to govern until
   there is a checkout; `/legal` says so rather than shipping empty policies.
-- **`og:image`.** No social preview image yet — needs a 1200×630 raster, and this
-  environment has no SVG→PNG converter and no `sharp`. The only open `K09` item.
+- **A site-wide `og:image`.** Partly closed. The PHYTOSPEX product page now
+  previews as a large card carrying its own photograph — the *same* 900×675 file
+  the page renders, rather than a second 1200×630 crop charged to the payload
+  budget. Every other page still previews as the square mark on a `summary`
+  card, which is deliberate: a shared preview image would put one product's
+  photograph on the careers page and on the other product's page. What is still
+  missing is a neutral company-level 1200×630 raster, and this environment still
+  has no SVG→PNG converter and no `sharp`.
 
 ## Honesty constraints in the copy
 
-Two things govern the wording and should be revisited when the underlying phases
-close:
+Four things govern the wording. The first two should be revisited when the
+underlying phases close; the last two are standing:
 
 1. **Standing principle 9** — never overstate measurement confidence. `H07` (lab
    calibration) is open, so nothing claims laboratory accuracy and the limitation
    is stated on the home and product pages.
-2. **`P01`/`P02`** — WPC/ETA and BIS certification are open, so the device cannot
-   be sold at scale. The site offers pilots, not orders, and publishes no price.
+2. **`P01`/`P02`** — WPC/ETA and BIS certification are open, so neither device
+   can be sold at scale. The site offers pilots, not orders, and publishes no
+   price. ENTOVE carries a cellular radio, so its notice names WPC/ETA and BIS
+   specifically; PHYTOSPEX's also names lab validation (`H07`).
+
+3. **ENTOVE is published as features only, and its limits are the product.** Its
+   dossier is classified *Confidential — engineering & commercial*: the compute
+   architecture, the detection model, the emitter wavelengths, the capture
+   subsystem, the indexed cost structure and the go-to-market are all omitted,
+   and `specs: []` on its catalogue record is what omits them. The difference
+   between its page and PHYTOSPEX's — which does publish its internals, a
+   decision taken separately and long live — is intentional, not an oversight.
+
+   Its six `limitKeys` are not caveats appended to a claim, they *are* the
+   claim, and they are load-bearing: it monitors and does not control; it
+   reports a relative pressure trend and never a per-plant or per-acre density;
+   whole classes of pest (sucking, sub-canopy, soil, larval) never reach it;
+   weakly phototactic day-fliers are variant-dependent and secondary; bycatch
+   including beneficials is counted and reported rather than dropped; and the
+   advice is CIB&RC-label-aligned decision support routed through SAU/KVK/NPSS,
+   never an independent prescription. They render on the page *and* on the
+   printed sheet, so a dealer cannot quote the optimistic half.
+
+4. **Imagery must be of real hardware.** `src/components/SpectrumFigure.astro`
+   and `PressureFigure.astro` are diagrams rather than product shots because for
+   a long time no finished unit had been photographed, and a rendered mock-up of
+   hardware still in field validation would misrepresent it. That rule did not
+   lapse when real photography arrived: `phytospex-unit.jpg` is a photograph of
+   a built unit, and anything that is a render or a generated image must be
+   labelled as one on the page or must not be published.
 
 `src/data/company.ts` holds CIN, GSTIN, registered address and phone as `null`
 because the entity is not yet incorporated (`A01`). Templates omit null fields

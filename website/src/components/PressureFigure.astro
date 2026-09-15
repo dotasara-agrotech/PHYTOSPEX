@@ -1,0 +1,124 @@
+---
+/**
+ * ENTOVE's output, drawn: fourteen nights of catch counts rising into a
+ * threshold crossing.
+ *
+ * The counterpart to SpectrumFigure, and made for the same reason — there is no
+ * photography of a finished unit, and a rendered mock-up of hardware still in
+ * field validation would misrepresent it. So this shows what the node produces
+ * rather than what it looks like.
+ *
+ * WHY THE Y-AXIS HAS NO NUMBERS, AND WHY THAT IS THE POINT.
+ * A trap catch is a biased sample: the adults that were flying that night, drawn
+ * to the light and responsive to the fitted lure. That tracks field pressure and
+ * the timing of an outbreak, which is what makes it worth acting on — but it is
+ * not a per-plant or per-acre density, and a labelled axis would imply it is.
+ * The honest reading of this chart is the SHAPE and the crossing, so the chart
+ * shows exactly those and nothing more. The alt text says so too.
+ *
+ * The numbers below are illustrative — a plausible pre-outbreak ramp, not data
+ * from a deployed node. There is no deployed node yet.
+ */
+const nights = [3, 5, 4, 7, 6, 9, 8, 13, 16, 15, 22, 29, 34, 31];
+const threshold = 18;
+
+const W = 460;
+const H = 260;
+const padX = 34;
+const padY = 34;
+const plotW = W - padX * 2;
+const plotH = H - padY * 2;
+
+const peak = 38; // headroom above the tallest bar so it never touches the frame
+const barGap = 5;
+const barW = plotW / nights.length - barGap;
+
+const x = (i: number) => padX + (plotW / nights.length) * i + barGap / 2;
+const y = (v: number) => padY + plotH - (v / peak) * plotH;
+const thresholdY = y(threshold);
+---
+
+<figure class="pressure">
+  <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="pressure-title" class="pressure__svg">
+    <title id="pressure-title">
+      A bar chart of nightly pest catch counts over fourteen nights. The bars are low and flat for the
+      first week, then climb steadily and cross a dashed threshold line on the eleventh night. The
+      vertical axis is deliberately unlabelled: the chart shows a relative pressure trend, not an
+      absolute number of pests per plant or per acre.
+    </title>
+
+    {/* baseline + gridlines */}
+    {
+      [0, 0.5, 1].map((f) => (
+        <line
+          x1={padX}
+          x2={W - padX}
+          y1={padY + plotH * f}
+          y2={padY + plotH * f}
+          stroke="var(--hairline)"
+          stroke-width="1"
+          opacity={f === 1 ? 1 : 0.5}
+        />
+      ))
+    }
+
+    {/* nightly catch — bars below the threshold sit in sage, those above in clay */}
+    {
+      nights.map((v, i) => (
+        <rect
+          x={x(i)}
+          y={y(v)}
+          width={barW}
+          height={padY + plotH - y(v)}
+          rx="1.5"
+          fill={v >= threshold ? "var(--clay)" : "var(--sage)"}
+          opacity={v >= threshold ? 0.9 : 0.55}
+        />
+      ))
+    }
+
+    {/* the threshold — the only line that means anything on this chart */}
+    <line
+      x1={padX}
+      x2={W - padX}
+      y1={thresholdY}
+      y2={thresholdY}
+      stroke="var(--clay-dark)"
+      stroke-width="1.5"
+      stroke-dasharray="5 4"
+    ></line>
+    {/* Labelled on the LEFT. Right-aligned it sat on top of the tallest bars —
+        the ones the chart exists to draw attention to — and became unreadable
+        over the clay. The early nights are always the low ones, so the space
+        above the line at this end is the one part of the plot that is reliably
+        empty. */}
+    <text x={padX + 4} y={thresholdY - 7} font-size="10" fill="var(--ink-muted)">threshold</text>
+
+    <text x={padX} y={18} font-size="10" fill="var(--ink-muted)" letter-spacing="0.06em">
+      NIGHTLY CATCH
+    </text>
+    <text x={padX} y={H - 8} font-size="10" fill="var(--ink-muted)" letter-spacing="0.04em">
+      night 1
+    </text>
+    <text x={W - padX} y={H - 8} text-anchor="end" font-size="10" fill="var(--ink-muted)" letter-spacing="0.04em">
+      night 14
+    </text>
+  </svg>
+</figure>
+
+<style>
+  .pressure {
+    margin: 0;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: var(--s-4);
+    box-shadow: var(--shadow-card);
+  }
+
+  .pressure__svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+</style>

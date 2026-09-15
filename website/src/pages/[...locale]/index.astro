@@ -8,13 +8,26 @@ import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n
 import { getProducts } from "../../data/products";
 
 /**
- * Home page, structured as Hero → Proof → What → How → Who → Honesty → CTA.
+ * Home page, structured as Hero → Proof → What → Range → Honesty → Who → CTA.
  *
  * The one deliberate departure from a standard trust-and-authority landing page
  * is the "what we will not claim" section. Convention says never volunteer a
- * limitation above the fold. But the product's whole differentiator is that it
- * tells a farmer the truth about a reading, and burying that on page four would
+ * limitation above the fold. But the products' whole differentiator is that they
+ * tell a farmer the truth about a reading, and burying that on page four would
  * contradict the thing being sold.
+ *
+ * WHAT CHANGED WHEN THERE WERE TWO PRODUCTS. This page used to give its third
+ * section to PHYTOSPEX's four-step workflow — calibrate, scan, read, act — which
+ * is a product tour, not a company's front page, and it was already published in
+ * full at /how-it-works. That section is now the range: both instruments, side
+ * by side, which is what a visitor who has just read "what we make" is actually
+ * asking. The steps were not rewritten or deleted, only unlinked from here; the
+ * link at the foot of the range still reaches them.
+ *
+ * The honesty note came out of the half-column it shared with the product list
+ * and took the full width instead. It was competing with a card for attention
+ * and losing, which for the one section that exists to be read is the wrong
+ * outcome.
  */
 export function getStaticPaths() {
   return localePaths();
@@ -28,13 +41,6 @@ const pillars = [
   { icon: "scan", title: t("home.pillar1.title"), body: t("home.pillar1.body") },
   { icon: "sprout", title: t("home.pillar2.title"), body: t("home.pillar2.body") },
   { icon: "sun", title: t("home.pillar3.title"), body: t("home.pillar3.body") },
-];
-
-const steps = [
-  { title: t("how.step1.title"), body: t("how.step1.body") },
-  { title: t("how.step2.title"), body: t("how.step2.body") },
-  { title: t("how.step3.title"), body: t("how.step3.body") },
-  { title: t("how.step4.title"), body: t("how.step4.body") },
 ];
 
 const audiences = [
@@ -93,25 +99,33 @@ const audiences = [
     </div>
   </section>
 
-  <!-- ── How it works, surfaced rather than buried ────────── -->
+  <!-- ── The range ────────────────────────────────────────── -->
   <section class="section section--alt">
     <div class="wrap">
       <div class="section__head">
-        <h2>{t("home.how.title")}</h2>
-        <p class="lede">{t("home.how.body")}</p>
+        <h2>{t("home.range.title")}</h2>
+        <p class="lede">{t("home.range.body")}</p>
       </div>
 
-      <ol class="steps-row">
+      <div class="grid grid--2 home__range">
         {
-          steps.map((s, i) => (
-            <li>
-              <span class="steps-row__num">{String(i + 1).padStart(2, "0")}</span>
-              <h3>{s.title}</h3>
-              <p>{s.body}</p>
-            </li>
+          products.map((p) => (
+            <article class="card home__product">
+              {/* Read the status off the record. It was hard-coded to "in
+                  development" while there was one product, which happened to be
+                  true and would have quietly stayed on the day it stopped. */}
+              <span class={p.status === "available" ? "tag" : "tag tag--pending"}>
+                {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
+              </span>
+              <h3>{p.name}</h3>
+              <p class="small muted">{t(p.taglineKey as any)}</p>
+              <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
+                {t("cta.viewProduct")}
+              </a>
+            </article>
           ))
         }
-      </ol>
+      </div>
 
       <p class="section__more">
         <a href={localePath(locale, "/how-it-works")}>
@@ -122,30 +136,13 @@ const audiences = [
     </div>
   </section>
 
-  <!-- ── Product + the honesty note, side by side ─────────── -->
+  <!-- ── What we will not claim ───────────────────────────── -->
   <section class="section">
     <div class="wrap">
-      <div class="grid grid--2 home__split">
-        <div>
-          <h2>{t("products.title")}</h2>
-          {
-            products.map((p) => (
-              <article class="card home__product">
-                <span class="tag tag--pending">{t("common.inDevelopment")}</span>
-                <h3>{p.name}</h3>
-                <p class="small muted">{t(p.taglineKey as any)}</p>
-                <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
-                  {t("cta.viewProduct")}
-                </a>
-              </article>
-            ))
-          }
-        </div>
-        <div class="home__honesty">
-          <span class="card__icon card__icon--plain" aria-hidden="true"><Icon name="scale" size={22} /></span>
-          <h2>{t("home.honesty.title")}</h2>
-          <p>{t("home.honesty.body")}</p>
-        </div>
+      <div class="home__honesty">
+        <span class="card__icon card__icon--plain" aria-hidden="true"><Icon name="scale" size={22} /></span>
+        <h2>{t("home.honesty.title")}</h2>
+        <p>{t("home.honesty.body")}</p>
       </div>
     </div>
   </section>
@@ -210,57 +207,6 @@ const audiences = [
     margin-top: var(--s-4);
   }
 
-  /* --- horizontal step row: the four-step flow, readable at a glance --- */
-  .steps-row {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: var(--s-8);
-    counter-reset: step;
-  }
-
-  @media (min-width: 40rem) {
-    .steps-row {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  @media (min-width: 64rem) {
-    .steps-row {
-      grid-template-columns: repeat(4, 1fr);
-      gap: var(--s-6);
-    }
-  }
-
-  .steps-row li {
-    margin: 0;
-    max-width: none;
-    padding-top: var(--s-4);
-    border-top: 2px solid var(--hairline);
-  }
-
-  .steps-row__num {
-    display: block;
-    font-size: 0.78rem;
-    font-weight: var(--weight-ui);
-    letter-spacing: var(--tracking-label);
-    /* --sage-dark is only 3.99:1 on --beige-alt, under AA at this size. */
-    color: var(--link);
-    margin-bottom: var(--s-3);
-  }
-
-  .steps-row h3 {
-    font-size: 1.02rem;
-    margin-bottom: var(--s-2);
-  }
-
-  .steps-row p {
-    font-size: var(--step-small);
-    color: var(--ink-muted);
-    margin-bottom: 0;
-  }
-
   .section__more {
     margin-top: var(--s-12);
     margin-bottom: 0;
@@ -281,9 +227,10 @@ const audiences = [
     border-bottom-color: var(--link-hover);
   }
 
-  .home__split {
+  .home__range {
     align-items: start;
-    gap: var(--s-12);
+    gap: var(--s-8);
+    margin-top: var(--s-4);
   }
 
   .home__product .btn {
@@ -295,9 +242,12 @@ const audiences = [
     font-size: 1.15rem;
   }
 
+  /* Full width now, but still measure-capped: this is the section on the page
+     most likely to be read word for word, and a 90-character line is not. */
   .home__honesty {
     border-left: 2px solid var(--clay);
     padding-left: var(--s-6);
+    max-width: var(--measure);
   }
 
   .home__honesty h2 {
