@@ -159,8 +159,9 @@ fun LoginScreen(
             loading = busy,
             enabled = valid,
             onClick = {
-                if (signUp) vm.register(name, email, password, consent) { nav.toHomeReplacing() }
-                else vm.login(email, password) { nav.toHomeReplacing() }
+                // All three sign-in paths land on the device chooser, not Home.
+                if (signUp) vm.register(name, email, password, consent) { nav.toDeviceChoiceReplacingLogin() }
+                else vm.login(email, password) { nav.toDeviceChoiceReplacingLogin() }
             },
         )
 
@@ -171,7 +172,9 @@ fun LoginScreen(
         )
         ThinTextButton(
             text = stringResource(R.string.guest_button),
-            onClick = { vm.continueAsGuest { nav.toHomeReplacing() } },
+            // Guests included: somebody trying the app without an account is
+            // exactly who might be holding the wrong device for it.
+            onClick = { vm.continueAsGuest { nav.toDeviceChoiceReplacingLogin() } },
         )
 
         Spacer(Modifier.height(AppTheme.dimens.xl))

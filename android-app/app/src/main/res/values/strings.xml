@@ -3,20 +3,56 @@
     <string name="app_name" translatable="false">PHYTOSPEX</string>
     <string name="app_tagline">Soil, understood.</string>
 
-    <!-- Branding (Dotasara Agrotech) -->
+    <!-- Branding (Dotasara Agrotech).
+         The same split the website makes: the short brand name in chrome, the
+         registered entity where the answer to "who is this, legally" has to be
+         exact — which in this app is the copyright line, shown on Settings and
+         on Contact. A separate brand_legal_name string was tried and removed:
+         nothing else here needs it, and an unused string is one more thing to
+         keep in step across two locales. -->
     <string name="brand_company" translatable="false">Dotasara Agrotech</string>
     <string name="brand_byline">A Dotasara Agrotech product</string>
-    <string name="brand_copyright">© Dotasara Agrotech</string>
+    <string name="brand_copyright">© Dotasara Agrotech Private Limited</string>
 
-    <!-- Contact us — REPLACE these placeholders with real Dotasara Agrotech details.
-         These are contact *data*, not prose: an email address or phone number must
-         read the same in every locale or it stops working. contact_hours is prose
-         and IS translated. -->
-    <string name="contact_email" translatable="false">support@dotasara-agrotech.com</string>
-    <string name="contact_phone" translatable="false">+91 00000 00000</string>
-    <string name="contact_website" translatable="false">https://dotasara-agrotech.com</string>
-    <string name="contact_address" translatable="false">Dotasara Agrotech, India</string>
+    <!-- Contact us. These are contact *data*, not prose: an email address or a
+         URL must read the same in every locale or it stops working.
+         contact_hours is prose and IS translated.
+
+         The email and website were placeholders on a domain we do not own
+         (dotasara-agrotech.com); the real one is dotasaraagrotech.in, and these
+         now match what the website publishes.
+
+         contact_phone is EMPTY on purpose and the row hides itself when it is.
+         It held "+91 00000 00000" — a dialable string that goes nowhere, shipped
+         in an app. The website publishes no phone either (company.ts has it
+         null). An absent phone row is honest; a fake one is not. Fill this in
+         and the row comes back with no code change.
+
+         contact_address is still coarse because there is no registered address
+         published yet — see company.ts in the website for the same gap. -->
+    <string name="contact_email" translatable="false">support@dotasaraagrotech.in</string>
+    <string name="contact_phone" translatable="false"></string>
+    <string name="contact_website" translatable="false">https://www.dotasaraagrotech.in</string>
+    <string name="contact_address" translatable="false">Dotasara Agrotech Private Limited, India</string>
     <string name="contact_hours">Mon–Sat, 9:00–18:00 IST</string>
+
+    <!-- Device chooser, shown once the user is signed in. The app is the
+         PHYTOSPEX companion today; ENTOVE is listed because it is a real
+         product on sale-less pilot, and listing it with an honest "coming soon"
+         is better than a farmer wondering whether they installed the wrong app. -->
+    <string name="device_choice_title">Choose your device</string>
+    <string name="device_choice_body">Which instrument are you using today?</string>
+    <string name="device_choice_phytospex_tagline">Soil spectrometer — read a sample at the plot</string>
+    <string name="device_choice_entove_tagline">Solar pest-surveillance trap — nightly counts from the field</string>
+    <string name="device_choice_soon_badge">Coming soon</string>
+    <string name="device_choice_cd_phytospex">A PHYTOSPEX unit beside its carry case.</string>
+    <string name="device_choice_cd_entove">An ENTOVE node mounted on a pole at the edge of a field.</string>
+
+    <string name="entove_soon_title">ENTOVE is coming soon</string>
+    <string name="entove_soon_body">ENTOVE watches a plot for night-flying crop pests: it draws them in, photographs what it catches and counts it, and sends a geo-tagged count every night. Over a season those counts build a pest-pressure trend with an alert when it crosses the published threshold for your crop.</string>
+    <string name="entove_soon_status">It is in field validation and completing certification, so this app cannot pair with one yet. We will add it here once the first units are on poles.</string>
+    <string name="entove_soon_pilot">Running a pilot, or want to? Get in touch.</string>
+    <string name="entove_soon_use_phytospex">Use PHYTOSPEX instead</string>
 
     <!-- Auth -->
     <string name="login_title">Welcome</string>

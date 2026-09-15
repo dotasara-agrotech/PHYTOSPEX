@@ -52,6 +52,55 @@ app/src/main/java/com/dotasara/phytospex/
   ui/screens/<feature>/    one package per screen
 ```
 
+## Sign-in lands on a device chooser
+
+`Login -> DeviceChoice -> Home`. Choosing PHYTOSPEX goes straight through, so
+this is a question with one real answer today — which is the kind of screen worth
+justifying rather than just adding.
+
+Dotasara Agrotech now sells two instruments and this app is the companion for
+one of them. A farmer holding an ENTOVE has no other way to find that out: they
+would look for a pairing flow that does not exist, find the WiFi picker offering
+nothing, and conclude the device is broken. `EntoveSoonScreen` turns that into a
+sentence, and its status wording is copied from the website on purpose — field
+validation, certification in progress, pilots open — so somebody who reads both
+does not get two different stories.
+
+**The choice is deliberately not remembered.** A returning user with a live
+session is routed `Splash -> Home` and never sees the chooser, so it costs a tap
+only on the sign-in that already cost several. Persisting a selection that
+changes no behaviour would be state to migrate later for nothing today. When
+ENTOVE becomes pairable that calculation changes, and the choice should then be
+stored in `SettingsRepository`.
+
+Both cards are tappable, ENTOVE included. Greying it out would leave a farmer
+tapping a dead rectangle with no explanation; the badge says it is not ready and
+the tap says why.
+
+## Brand assets
+
+`res/drawable-nodpi/` holds the real mark (`ic_dotasara_logo.png`, copied from
+`shared/ui/brand/mark.png`) and the two device photographs, which are the same
+files the website serves. The logo replaced a hand-drawn placeholder vector — a
+ring cradling a sprout — that predated the real identity (K01); the resource
+name was kept so the three call sites (splash, login, contact) needed no edit.
+
+**Two things here are still placeholders and one of them is visible:**
+
+- `ic_launcher_foreground.xml` is still the placeholder sprout, so the launcher
+  icon is not the real mark. Fixing it properly needs an adaptive-icon asset set
+  built to the 108dp/72dp safe zone, not a PNG dropped in — and it wants
+  checking on a launcher before it ships.
+- `contact_address` is coarse (`Dotasara Agrotech Private Limited, India`)
+  because no registered address is published yet — the same gap `company.ts` has
+  on the website.
+
+`contact_phone` is **empty on purpose** and the Contact screen hides the row when
+it is. It held `+91 00000 00000`, a tappable number that dials nothing. Put a
+real number in and the row returns with no code change. The email and website
+strings pointed at `dotasara-agrotech.com`, a domain we do not own; both now
+match what the website publishes.
+
 See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) for the full design and
 [`../docs/ROADMAP.md`](../docs/ROADMAP.md) for the phased plan. Phase 1 (this
 commit) delivers the themed, navigable shell; later phases fill in device

@@ -67,10 +67,16 @@ fun ContactScreen(nav: AppNavigator) {
                     context.launch(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$email")))
                 }
                 ThinDivider()
-                ContactRow(Icons.Rounded.Call, "Phone", phone) {
-                    context.launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.filter { it.isDigit() || it == '+' }}")))
+                // The phone row appears only if there IS a phone. It used to
+                // render "+91 00000 00000" — a tappable number that dials
+                // nothing, which is worse than no row at all. Put a real number
+                // in contact_phone and this comes back with no code change.
+                if (phone.isNotBlank()) {
+                    ContactRow(Icons.Rounded.Call, "Phone", phone) {
+                        context.launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.filter { it.isDigit() || it == '+' }}")))
+                    }
+                    ThinDivider()
                 }
-                ThinDivider()
                 ContactRow(Icons.Rounded.Language, "Website", website) {
                     context.launch(Intent(Intent.ACTION_VIEW, Uri.parse(website)))
                 }

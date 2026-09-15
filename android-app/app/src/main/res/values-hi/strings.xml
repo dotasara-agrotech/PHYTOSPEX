@@ -6,11 +6,26 @@
     <string name="app_tagline">मिट्टी को समझें।</string>
 
     <string name="brand_byline">डोटासरा एग्रोटेक का उत्पाद</string>
-    <string name="brand_copyright">© डोटासरा एग्रोटेक</string>
+    <string name="brand_copyright">© डोटासरा एग्रोटेक प्राइवेट लिमिटेड</string>
 
     <!-- Opening hours are prose, so they translate; the email/phone/website/address
          alongside them are data and stay in values/strings.xml as untranslatable. -->
     <string name="contact_hours">सोम–शनि, 9:00–18:00 IST</string>
+
+    <!-- उपकरण चुनने की स्क्रीन -->
+    <string name="device_choice_title">अपना उपकरण चुनिए</string>
+    <string name="device_choice_body">आज आप कौन-सा उपकरण इस्तेमाल कर रहे हैं?</string>
+    <string name="device_choice_phytospex_tagline">मिट्टी परीक्षण यंत्र — खेत में ही नमूना पढ़िए</string>
+    <string name="device_choice_entove_tagline">सौर कीट-निगरानी ट्रैप — हर रात खेत से गिनती</string>
+    <string name="device_choice_soon_badge">जल्द आ रहा है</string>
+    <string name="device_choice_cd_phytospex">अपने कैरी केस के बगल में रखी PHYTOSPEX इकाई।</string>
+    <string name="device_choice_cd_entove">खेत के किनारे खंभे पर लगा ENTOVE नोड।</string>
+
+    <string name="entove_soon_title">ENTOVE जल्द आ रहा है</string>
+    <string name="entove_soon_body">ENTOVE खेत में रात को उड़ने वाले कीटों पर नज़र रखता है: उन्हें अपनी ओर खींचता है, जो पकड़ में आते हैं उनकी तस्वीर लेकर गिनती करता है, और हर रात जगह के साथ गिनती भेज देता है। पूरे सीज़न में ये गिनतियाँ कीट-दबाव का रुझान बनाती हैं, और आपकी फ़सल की तय सीमा पार होते ही चेतावनी मिलती है।</string>
+    <string name="entove_soon_status">यह अभी खेत-परीक्षण में है और इसका प्रमाणन चल रहा है, इसलिए यह ऐप अभी इससे नहीं जुड़ सकता। पहली इकाइयाँ खेतों में लगते ही हम इसे यहाँ जोड़ देंगे।</string>
+    <string name="entove_soon_pilot">पायलट चला रहे हैं, या चलाना चाहते हैं? हमसे संपर्क कीजिए।</string>
+    <string name="entove_soon_use_phytospex">इसके बजाय PHYTOSPEX चुनें</string>
 
     <string name="login_title">स्वागत है</string>
     <string name="login_subtitle">अपने खेतों को सहेजने के लिए साइन इन करें, या अतिथि के रूप में जारी रखें।</string>
