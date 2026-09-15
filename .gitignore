@@ -63,3 +63,11 @@ Thumbs.db
 
 # R13 visual regression screenshots (evidence, regenerated every run)
 vr-out/
+
+# --- HR store backups ---
+# `git add hr-portal/` swept 20 of these into a commit once and they were caught
+# at the staging line rather than by anything structural. They are snapshots of
+# the live store: employees, applicants, résumé metadata, audit chain. They are
+# real personal data, they are what B09's nightly job already copies to a
+# separate bucket, and there is no version of "commit them" that is right.
+BACKUP/

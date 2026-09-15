@@ -2,17 +2,23 @@
  * Company constants — one place to change, so no address or email is hard-coded
  * into a template or a policy page.
  *
- * ⚠ STILL MISSING, AND STILL NULL ON PURPOSE. The entity is incorporated and
- * the registered name carries "Private Limited" — but its CIN, GSTIN and
- * registered address have not been supplied here yet, so they stay null rather
- * than being invented. The templates omit any field that is null, which is why
- * a missing CIN renders as nothing instead of a placeholder.
+ * REGISTRATION DETAILS ARE REAL NOW, taken from the certificate of
+ * incorporation (CRC, Manesar, 5 August 2026). The CIN and the registered
+ * office are public record on mca.gov.in, which is why they belong here and
+ * are safe to publish — a company trading as "Private Limited" is expected to
+ * show both, and the DPDP notice names a data fiduciary a person is entitled
+ * to be able to write to.
  *
- * This now matters more than it did. A company that trades as "Private Limited"
- * is expected to show its CIN and registered office, and the DPDP notice names
- * a data fiduciary that a person is entitled to be able to write to. Supply
- * `cin`, `gstin` and `registeredAddress` and every page and PDF picks them up
- * with no template change.
+ * ⚠ GSTIN IS STILL NULL because GST registration is a separate filing and has
+ * not happened. It stays null rather than invented; templates omit any null
+ * field, so it renders as nothing instead of a blank "GSTIN:" label.
+ *
+ * ⚠ PAN AND TAN ARE DELIBERATELY ABSENT FROM THIS FILE. The certificate
+ * carries both. They belong on tax documents — an invoice, a TDS certificate —
+ * issued by the sales portal, not on a marketing site or a privacy notice, and
+ * a regulated identifier committed to a public repo for no reason is a
+ * liability rather than a convenience. Put them in the sales portal's own
+ * config when I03 needs them.
  *
  * ── legalName vs displayName ────────────────────────────────────────────────
  * They are different jobs and were one field until the name grew.
@@ -37,12 +43,17 @@ export const company = {
   email: "support@dotasaraagrotech.in",
   privacyEmail: "support@dotasaraagrotech.in",
 
-  /** Not supplied here yet — see the header note. Rendered only when non-null. */
-  cin: null as string | null,
+  /** Corporate Identity Number, from the certificate of incorporation. */
+  cin: "U01619RJ2026PTC116805" as string | null,
+  /** Separate filing, not yet done — see the header. */
   gstin: null as string | null,
-  registeredAddress: null as string | null,
+  /** The registered office as recorded by the Registrar of Companies. */
+  registeredAddress: "Dotasara, Laxmangarh, Patoda (Sikar), Sikar, Rajasthan 332312, India" as string | null,
+  /** No published number yet; templates omit it. */
   phone: null as string | null,
 
+  /** Incorporated 5 August 2026 under the Companies Act, 2013. */
+  incorporatedOn: "2026-08-05",
   foundedYear: 2026,
   country: "India",
 

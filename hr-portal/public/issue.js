@@ -14,7 +14,12 @@
 (function (global) {
   "use strict";
 
-  const LONG_FIELD = /details|address|clearance|conduct|purpose|subject|correction/i;
+  const LONG_FIELD = /details|address|clearance|conduct|purpose|subject|correction|body/i;
+  // A notice body is the whole document, not a line of it. Three rows is right
+  // for "reason for clearance"; it is not right for something that may run to
+  // two printed pages, and a textarea you cannot see the start of is how
+  // paragraph breaks get lost.
+  const TALL_FIELD = /^body$/;
 
   async function renderLetters() {
     const [{ kinds, blocked, note }, { employees }, org] = await Promise.all([
@@ -83,7 +88,7 @@
             [["", "No"], ["true", "Yes"]].forEach(([v, t]) =>
               input.append(el("option", { value: v, textContent: t })));
           } else if (LONG_FIELD.test(name)) {
-            input = el("textarea", { rows: 3 });
+            input = el("textarea", { rows: TALL_FIELD.test(name) ? 12 : 3 });
           } else {
             input = el("input", dates.has(name) ? { type: "date" }
               : monies.has(name) || /Months$|Days$|Warnings$/.test(name) ? { type: "number", min: "0" }

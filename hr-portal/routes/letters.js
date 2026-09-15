@@ -42,10 +42,11 @@ const DATE_FIELDS = new Set([
   "joiningDate", "startDate", "endDate", "confirmationDate", "resignationDate",
   "incidentDate", "responseDueDate", "offerValidTill", "validTill",
   "travelFrom", "travelTo", "internshipFrom", "internshipTo",
+  "effectiveDate", "responseBy",
 ]);
 
 /** Yes/no parameters, so the UI offers a choice rather than a text box. */
-const BOOL_FIELDS = new Set(["includeCompensation", "noticeWaived"]);
+const BOOL_FIELDS = new Set(["includeCompensation", "noticeWaived", "acknowledge"]);
 
 /**
  * Human labels for the parameters whose camelCase does not survive being
@@ -53,6 +54,10 @@ const BOOL_FIELDS = new Set(["includeCompensation", "noticeWaived"]);
  * back to the generic transform in the UI.
  */
 const FIELD_LABELS = {
+  subject: "Subject",
+  body: "Body — not stored, printed only",
+  responseBy: "Response required by",
+  acknowledge: "Ask the recipient to sign",
   ctcAnnualInr: "Annual CTC (Rs.)",
   stipendMonthlyInr: "Monthly stipend (Rs.)",
   noticeDays: "Notice period (days)",
@@ -83,12 +88,38 @@ const FIELD_LABELS = {
  */
 const MONEY_FIELDS = new Set(["ctcAnnualInr", "stipendMonthlyInr", "monthlyInr", "annualInr"]);
 
-/** Strip every money field from an object. Used for the register and the audit. */
-function withoutMoney(params = {}) {
+/**
+ * Free text HR writes on the day, which is never stored either — and for a
+ * sharper reason than money.
+ *
+ * A money field is a known field with a known shape. These are a textarea.
+ * Nothing validates what goes in one, so a notice body can contain an Aadhaar
+ * number, a bank account, a CTC or somebody's medical detail, and lib/pii.js
+ * cannot help: it guards field DEFINITIONS and employee records, not the words
+ * inside a letter. Persisting the body would therefore be a route straight
+ * around the boundary the rest of this service maintains — the same shape of
+ * hole the careers form builder was designed to close.
+ *
+ * So the register keeps the reference, the hash, the issuer and the date, and
+ * not the words. A notice cannot be reproduced from the register; reissue it by
+ * supplying the text again, and verify an existing copy by its hash.
+ */
+const FREE_TEXT_FIELDS = new Set(["subject", "body"]);
+
+/**
+ * Strip everything that must not reach the store: money figures and free text.
+ * Used for the register entry and the audit detail.
+ *
+ * Was `withoutMoney`, when money was the only thing that could not be kept.
+ * MONEY_FIELDS is still exported under its own name because routes/careers.js
+ * uses it for money SEMANTICS — refusing compensation on a hire request — and
+ * that is a different question from what the register may hold.
+ */
+function withoutUnstored(params = {}) {
   const out = {};
   const redacted = [];
   for (const [k, v] of Object.entries(params)) {
-    if (MONEY_FIELDS.has(k)) { redacted.push(k); continue; }
+    if (MONEY_FIELDS.has(k) || FREE_TEXT_FIELDS.has(k)) { redacted.push(k); continue; }
     out[k] = v;
   }
   return { params: out, redacted };
@@ -112,6 +143,15 @@ function validate(kindKey, kind, emp, params) {
   const missing = kind.needs.filter((f) => params[f] == null || clean(params[f]) === "");
   if (missing.length)
     return { error: "invalid", status: 400, message: `${kind.label} needs: ${missing.join(", ")}.`, fields: missing };
+
+  // Free text is bounded. The body is the only unbounded string this service
+  // renders, and an unbounded string reaching a PDF layout is a way to make a
+  // request that never returns. These are generous — a notice is a page or two.
+  for (const [f, max] of [["subject", 200], ["body", 20000]]) {
+    if (params[f] == null) continue;
+    if (String(params[f]).length > max)
+      return { error: "invalid", status: 400, message: `${f} is longer than ${max} characters.`, fields: [f] };
+  }
 
   // Dates must be dates. A letter that reads "Invalid Date" is worse than a 400.
   for (const [k, v] of Object.entries(params)) {
@@ -289,10 +329,11 @@ function register(app, audit, requireAuth) {
 
     const sha256 = crypto.createHash("sha256").update(pdf).digest("hex");
 
-    // The register and the audit entry both go through withoutMoney(). If you
-    // are adding a field to a template, add it to MONEY_FIELDS above if it
-    // carries a figure — nothing else in this service will catch it for you.
-    const { params: safeParams, redacted } = withoutMoney(params);
+    // The register and the audit entry both go through withoutUnstored(). If
+    // you are adding a field to a template, add it to MONEY_FIELDS above if it
+    // carries a figure and to FREE_TEXT_FIELDS if HR types it freely — nothing
+    // else in this service will catch it for you.
+    const { params: safeParams, redacted } = withoutUnstored(params);
 
     if (!draft) {
       db.addDocument({
@@ -324,7 +365,7 @@ function register(app, audit, requireAuth) {
       subjectType: "employee",
       subjectId: emp.id,
       detail: `${kind.label} — ${numbering.docNo} for ${emp.empCode}`
-        + (redacted.length ? ` (compensation supplied, not stored: ${redacted.join(", ")})` : ""),
+        + (redacted.length ? ` (supplied, not stored: ${redacted.join(", ")})` : ""),
     });
 
     const filename = `${(draft ? "DRAFT-" : "") + numbering.docNo}`.replace(/[\/\s—]+/g, "-") + ".pdf";
@@ -391,4 +432,7 @@ function register(app, audit, requireAuth) {
 
 // docNumberFor is shared with the batch route (J22) so both allocate from the
 // same gapless sequence — two allocators would eventually collide on a number.
-module.exports = { register, MONEY_FIELDS, DATE_FIELDS, BOOL_FIELDS, FIELD_LABELS, withoutMoney, docNumberFor };
+module.exports = {
+  register, MONEY_FIELDS, FREE_TEXT_FIELDS, DATE_FIELDS, BOOL_FIELDS, FIELD_LABELS,
+  withoutUnstored, docNumberFor,
+};

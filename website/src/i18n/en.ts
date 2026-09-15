@@ -341,6 +341,7 @@ export const en = {
   "footer.legal": "Legal",
   "footer.tagline": "Field instruments and advisory software for Indian agriculture.",
   "footer.rights": "All rights reserved.",
+  "footer.registeredOffice": "Registered office",
   "footer.builtIn": "Built in India.",
   // K20 — the public warranty page. No lookup box: see the page's own header for
   // why one cannot exist on a static T0 site.

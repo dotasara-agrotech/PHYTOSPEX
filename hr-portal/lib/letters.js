@@ -146,6 +146,36 @@ const KINDS = {
     batch: true,
     summary: "Calls a group to an induction session, with the where and when.",
   },
+
+  /**
+   * The catch-all, and the only template whose words HR writes on the day.
+   *
+   * The seventeen kinds above each state a specific thing, and between them
+   * they do not cover "put this on letterhead" — a transfer, a shift change, a
+   * show-cause, a reminder, a thank-you. That gap was being filled by somebody
+   * typing into a word processor, which produces a document with no reference
+   * number, no register entry and no way to answer "did we issue this?".
+   *
+   * `subject` and `body` are FREE TEXT and are never stored. See
+   * FREE_TEXT_FIELDS in routes/letters.js: the register keeps the reference,
+   * the hash of the issued bytes, who issued it and when — the same bargain the
+   * offer letter strikes with salary. The reason is the same too. Nothing
+   * validates what HR types, so a notice body could contain an Aadhaar number,
+   * a bank account or a CTC, and lib/pii.js cannot see it: pii.js guards field
+   * DEFINITIONS and employee records, not the words inside a letter. Not
+   * storing it is what keeps that from becoming a plaintext leak in the store.
+   *
+   * The consequence is deliberate and worth knowing: a notice cannot be
+   * reproduced from the register. Reissue it by supplying the text again, and
+   * verify the copy you already have by its hash.
+   */
+  notice: {
+    series: "NTC", title: "Notice", label: "Notice",
+    needs: ["subject", "body"],
+    optional: ["effectiveDate", "responseBy", "acknowledge"],
+    summary: "A notice on company letterhead, with the subject and body written by HR. "
+      + "For anything the specific templates do not cover. The text is printed and never stored.",
+  },
 };
 
 /** Documents this portal refuses by name, and the phase that blocks each. */
@@ -748,6 +778,34 @@ const TEMPLATES = {
 
     L.para(doc, ctx.copy("induction", "outro", baseVars(ctx)));
     close(doc, org, ctx);
+  },
+
+  notice(doc, ctx) {
+    const { emp, org, params: p } = ctx;
+    addressee(doc, emp);
+    subject(doc, p.subject);
+
+    L.para(doc, ctx.copy("shared", "salutation", baseVars(ctx)));
+
+    // Blank lines separate paragraphs. Anything else — a single newline inside
+    // a paragraph — is left to the layout to wrap, because a notice typed in a
+    // textarea is full of incidental line breaks that are not paragraph breaks.
+    for (const para of String(p.body).split(/\n\s*\n/)) {
+      const t = para.replace(/\s*\n\s*/g, " ").trim();
+      if (t) L.para(doc, t);
+    }
+
+    const dates = [
+      ...(p.effectiveDate ? [["Effective from", longDate(p.effectiveDate)]] : []),
+      ...(p.responseBy ? [["Response required by", longDate(p.responseBy)]] : []),
+    ];
+    if (dates.length) L.fields(doc, dates);
+
+    // A signature panel for the recipient only when HR asked for one. A notice
+    // that needs acknowledging and a notice that is simply being given are
+    // different documents, and the difference is whether there is a line to
+    // sign.
+    close(doc, org, ctx, { accepted: p.acknowledge === true, acceptLabel: "Acknowledged" });
   },
 };
 
