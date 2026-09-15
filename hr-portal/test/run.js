@@ -2085,6 +2085,53 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       assert.strictEqual(notice.max, 180);
     });
 
+    await check("an UNBOUNDED number field still refuses a negative", async () => {
+      // The gap the shipped defaults did not close. `min: 0` in DEFAULT_FORM
+      // fixes the default form; a form authored before that — which is what
+      // production is running — carries no bounds and went on taking -1. So an
+      // unbounded number field now has a floor of zero of its own.
+      //
+      // READ AND EXTEND, as above. Replacing the form breaks later checks that
+      // rely on it still asking for a domain.
+      const before = (await call("GET", "/api/v1/careers/form", { token: hAdmin.token })).body.form;
+      const put = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: {
+          ...before,
+          fields: [...before.fields, { key: "side_projects", label: "Side projects shipped", type: "number" }],
+        },
+      });
+      assert.strictEqual(put.status, 200, JSON.stringify(put.body));
+      assert.strictEqual(
+        put.body.form.fields.find((x) => x.key === "side_projects").min,
+        null,
+        "declared with no floor, which is the case under test",
+      );
+
+      const neg = await apply({ email: "unbounded-neg@example.com", side_projects: "-1" });
+      assert.strictEqual(neg.status, 400, "a negative is refused even with no declared minimum");
+      assert.match(neg.body.message, /cannot be negative/);
+
+      const zero = await apply({ email: "unbounded-zero@example.com", side_projects: "0" });
+      assert.strictEqual(zero.status, 201, "zero is still an honest answer");
+    });
+
+    await check("a field that genuinely wants negatives can still declare one", async () => {
+      // The backstop must stand aside for an explicit floor, or it stops being
+      // a default and becomes a rule HR cannot override.
+      const before = (await call("GET", "/api/v1/careers/form", { token: hAdmin.token })).body.form;
+      const put = await call("PUT", "/api/v1/careers/form", {
+        token: hAdmin.token,
+        body: {
+          ...before,
+          fields: [...before.fields, { key: "relocation_km", label: "Relocation offset", type: "number", min: -500, max: 500 }],
+        },
+      });
+      assert.strictEqual(put.status, 200, JSON.stringify(put.body));
+      const ok = await apply({ email: "explicit-neg@example.com", relocation_km: "-20" });
+      assert.strictEqual(ok.status, 201, "an explicit minimum below zero is honoured");
+    });
+
     await check("deleting a question does NOT rewrite what earlier applicants answered", async () => {
       const r = await call("GET", `/api/v1/careers/applications/${firstId}`, { token: hAdmin.token });
       assert.ok(r.body.application.answers.why, "the answer survives the question being removed");
