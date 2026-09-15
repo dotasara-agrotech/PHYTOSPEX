@@ -25,14 +25,23 @@ a measurable claim, so the build is held to it:
 | | measured | CI gate |
 |---|---|---|
 | JS shipped to the browser | **1 file** (`careers.js`, `/careers` only) | 8 kB gzipped |
-| Home page | 6.8 kB gzipped | 12 kB |
-| Hindi home page | 7.7 kB gzipped | — |
-| Whole site (27 pages, both locales) | **683 kB** | 800 kB |
+| Home page | 7.3 kB gzipped (+ 2 photos, see below) | 12 kB |
+| Hindi home page | 8.2 kB gzipped | — |
+| Whole site (27 pages, both locales) | **702 kB** | 800 kB |
 
 Re-measure after anything that adds a page or an asset — these were written at
 19 pages and 284 kB and were two products and two photographs out of date before
-anybody looked. **117 kB of headroom**, 106 kB of it spent by the two product
-photographs. The next one needs a tool that can write WebP: this environment has
+anybody looked. **98 kB of headroom**, 106 kB of it spent by the two product
+photographs.
+
+The home page now carries those photographs too — one eager in the hero, one
+lazy in the instruments row — so its *document* is 7.3 kB but its full first
+load is closer to 115 kB. That is a deliberate trade, not an oversight: a
+hardware company whose home page shows no hardware was the thing being fixed.
+Both pages reference the **same two files** the product pages do, so the site
+total does not move and a visitor arriving via a product page has them cached.
+The gzipped-document budget above is what CI enforces; it does not see images,
+so watch this paragraph rather than the gate if the page starts feeling heavy. The next one needs a tool that can write WebP: this environment has
 only `sips`, which reads WebP but cannot write it, and no `cwebp`, ImageMagick
 or `sharp`.
 

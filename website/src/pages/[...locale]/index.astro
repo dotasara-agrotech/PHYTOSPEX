@@ -5,10 +5,11 @@ import ProofStrip from "../../components/ProofStrip.astro";
 import CtaBand from "../../components/CtaBand.astro";
 import Icon from "../../components/Icon.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
-import { getProducts } from "../../data/products";
+import { getProducts, getProduct } from "../../data/products";
 
 /**
- * Home page, structured as Hero → Proof → What → Range → Honesty → Who → CTA.
+ * Home page: Hero → Proof → What we make → Instruments → How we build →
+ * Honesty → Who → CTA.
  *
  * The one deliberate departure from a standard trust-and-authority landing page
  * is the "what we will not claim" section. Convention says never volunteer a
@@ -16,23 +17,19 @@ import { getProducts } from "../../data/products";
  * tell a farmer the truth about a reading, and burying that on page four would
  * contradict the thing being sold.
  *
- * WHAT CHANGED WHEN THERE WERE TWO PRODUCTS. This page used to give its third
- * section to PHYTOSPEX's four-step workflow — calibrate, scan, read, act — which
- * is a product tour, not a company's front page, and it was already published in
- * full at /how-it-works. That section is now the range: both instruments, side
- * by side, which is what a visitor who has just read "what we make" is actually
- * asking. The steps were not rewritten or deleted, only unlinked from here; the
- * link at the foot of the range still reaches them.
+ * WHY THE HERO IMAGE IS PHYTOSPEX. It is the only photograph on the site of
+ * hardware that has actually been built — ENTOVE's image is a generated
+ * visualisation (see its catalogue record). The most prominent slot on the site
+ * gets the real one. ENTOVE's appears lower down, scoped to its own card where
+ * it reads as what it is: an illustration of that product.
  *
- * The honesty note came out of the half-column it shared with the product list
- * and took the full width instead. It was competing with a card for attention
- * and losing, which for the one section that exists to be read is the wrong
- * outcome.
- *
- * The hero figure was SpectrumFigure — a soil reflectance curve — which
- * illustrated half the range and quietly re-made a company page into a
- * soil-testing page. RangeFigure shows what both instruments give back. See its
- * header for why it is not the two product photographs.
+ * WHAT THIS PAGE DELIBERATELY DOES NOT CLAIM. A manufacturing company's home
+ * page usually carries plant photographs, capacity figures, quality
+ * certifications and a customer logo wall. There is no plant, no certificate
+ * and no customer: the entity is not yet incorporated (A01) and both
+ * instruments are pre-certification. "How we build" is therefore about the
+ * conditions we design TO, every line of which is checkable against the rest of
+ * the site, rather than credentials we would have to invent.
  */
 export function getStaticPaths() {
   return localePaths();
@@ -42,10 +39,25 @@ const locale = localeFrom(Astro.params.locale);
 const t = useTranslations(locale);
 const products = getProducts();
 
+// The hero photograph, taken from the catalogue rather than named here, so a
+// record without a photo degrades to the figure instead of a broken image.
+const hero = getProduct("phytospex");
+const heroPhoto = hero?.photo ?? null;
+const heroAlt = heroPhoto ? t(heroPhoto.altKey as any) : "";
+
+const facts = [t("home.hero.fact1"), t("home.hero.fact2"), t("home.hero.fact3")];
+
 const pillars = [
   { icon: "scan", title: t("home.pillar1.title"), body: t("home.pillar1.body") },
   { icon: "sprout", title: t("home.pillar2.title"), body: t("home.pillar2.body") },
   { icon: "sun", title: t("home.pillar3.title"), body: t("home.pillar3.body") },
+];
+
+const principles = [
+  { icon: "sun", title: t("home.build.1.title"), body: t("home.build.1.body") },
+  { icon: "offline", title: t("home.build.2.title"), body: t("home.build.2.body") },
+  { icon: "language", title: t("home.build.3.title"), body: t("home.build.3.body") },
+  { icon: "shield", title: t("home.build.4.title"), body: t("home.build.4.body") },
 ];
 
 const audiences = [
@@ -63,17 +75,44 @@ const audiences = [
         <p class="eyebrow">{t("home.hero.eyebrow")}</p>
         <h1>{t("home.hero.title")}</h1>
         <p class="lede">{t("home.hero.lede")}</p>
+
+        <ul class="hero__facts">
+          {
+            facts.map((fact) => (
+              <li>
+                <Icon name="check" size={15} />
+                {fact}
+              </li>
+            ))
+          }
+        </ul>
+
         <div class="hero__actions">
           <a class="btn btn--primary" href={localePath(locale, "/contact")}>
             {t("cta.enquire")}
             <Icon name="arrowRight" size={17} />
           </a>
-          <a class="btn btn--ghost" href={localePath(locale, "/how-it-works")}>{t("nav.howItWorks")}</a>
+          <a class="btn btn--ghost" href={localePath(locale, "/products")}>{t("cta.allProducts")}</a>
         </div>
         <p class="notice hero__note">{t("home.hero.note")}</p>
       </div>
+
       <div class="hero__figure">
-        <RangeFigure />
+        {
+          heroPhoto && (
+            <figure class="hero__photo">
+              <img
+                src={heroPhoto.src}
+                width={heroPhoto.width}
+                height={heroPhoto.height}
+                alt={heroAlt}
+                loading="eager"
+                fetchpriority="high"
+                decoding="async"
+              />
+            </figure>
+          )
+        }
       </div>
     </div>
   </section>
@@ -90,21 +129,30 @@ const audiences = [
         <p class="lede">{t("home.what.body")}</p>
       </div>
 
-      <div class="grid grid--3 home__pillars">
-        {
-          pillars.map((p) => (
-            <article class="card card--icon">
-              <span class="card__icon" aria-hidden="true"><Icon name={p.icon} size={22} /></span>
-              <h3>{p.title}</h3>
-              <p class="small">{p.body}</p>
-            </article>
-          ))
-        }
+      <div class="home__what">
+        <div class="grid grid--3 home__pillars">
+          {
+            pillars.map((p) => (
+              <article class="card card--icon">
+                <span class="card__icon" aria-hidden="true">
+                  <Icon name={p.icon} size={22} />
+                </span>
+                <h3>{p.title}</h3>
+                <p class="small">{p.body}</p>
+              </article>
+            ))
+          }
+        </div>
+
+        {/* What each instrument hands back, which is the argument this section
+            is making. Inline SVG, so it costs no request on the page most
+            likely to be opened on a slow connection. */}
+        <RangeFigure />
       </div>
     </div>
   </section>
 
-  <!-- ── The range ────────────────────────────────────────── -->
+  <!-- ── The instruments ──────────────────────────────────── -->
   <section class="section section--alt">
     <div class="wrap">
       <div class="section__head">
@@ -112,40 +160,78 @@ const audiences = [
         <p class="lede">{t("home.range.body")}</p>
       </div>
 
-      <div class="grid grid--2 home__range">
+      <div class="home__range">
         {
           products.map((p) => (
             <article class="card home__product">
-              {/* Read the status off the record. It was hard-coded to "in
-                  development" while there was one product, which happened to be
-                  true and would have quietly stayed on the day it stopped. */}
-              <span class={p.status === "available" ? "tag" : "tag tag--pending"}>
-                {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
-              </span>
-              <h3>{p.name}</h3>
-              <p class="small muted">{t(p.taglineKey as any)}</p>
-              <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
-                {t("cta.viewProduct")}
-              </a>
+              {p.photo && (
+                <figure class="home__productPhoto">
+                  <img
+                    src={p.photo.src}
+                    width={p.photo.width}
+                    height={p.photo.height}
+                    alt={t(p.photo.altKey as any)}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </figure>
+              )}
+              <div class="home__productBody">
+                <span class={p.status === "available" ? "tag" : "tag tag--pending"}>
+                  {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
+                </span>
+                <h3>{p.name}</h3>
+                <p class="small muted">{t(p.taglineKey as any)}</p>
+                <ul class="home__productPoints">
+                  {p.benefitKeys.slice(0, 3).map((key) => (
+                    <li>{t(key as any)}</li>
+                  ))}
+                </ul>
+                <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
+                  {t("cta.viewProduct")}
+                  <Icon name="arrowRight" size={15} />
+                </a>
+              </div>
             </article>
           ))
         }
       </div>
+    </div>
+  </section>
 
-      <p class="section__more">
-        <a href={localePath(locale, "/how-it-works")}>
-          {t("cta.seeHow")}
-          <Icon name="arrowRight" size={15} />
-        </a>
-      </p>
+  <!-- ── How we build ─────────────────────────────────────── -->
+  <section class="section">
+    <div class="wrap">
+      <div class="section__head">
+        <h2>{t("home.build.title")}</h2>
+        <p class="lede">{t("home.build.body")}</p>
+      </div>
+
+      <div class="grid grid--2 home__build">
+        {
+          principles.map((p) => (
+            <article class="home__principle">
+              <span class="card__icon card__icon--plain" aria-hidden="true">
+                <Icon name={p.icon} size={22} />
+              </span>
+              <div>
+                <h3>{p.title}</h3>
+                <p class="small">{p.body}</p>
+              </div>
+            </article>
+          ))
+        }
+      </div>
     </div>
   </section>
 
   <!-- ── What we will not claim ───────────────────────────── -->
-  <section class="section">
+  <section class="section section--alt">
     <div class="wrap">
       <div class="home__honesty">
-        <span class="card__icon card__icon--plain" aria-hidden="true"><Icon name="scale" size={22} /></span>
+        <span class="card__icon card__icon--plain" aria-hidden="true">
+          <Icon name="scale" size={22} />
+        </span>
         <h2>{t("home.honesty.title")}</h2>
         <p>{t("home.honesty.body")}</p>
       </div>
@@ -153,14 +239,16 @@ const audiences = [
   </section>
 
   <!-- ── Who it's for ─────────────────────────────────────── -->
-  <section class="section section--alt">
+  <section class="section">
     <div class="wrap">
       <div class="section__head"><h2>{t("home.who.title")}</h2></div>
       <div class="grid grid--3">
         {
           audiences.map((a) => (
             <article class="card card--icon">
-              <span class="card__icon" aria-hidden="true"><Icon name={a.icon} size={22} /></span>
+              <span class="card__icon" aria-hidden="true">
+                <Icon name={a.icon} size={22} />
+              </span>
               <h3>{a.title}</h3>
               <p class="small">{a.body}</p>
             </article>
@@ -197,6 +285,32 @@ const audiences = [
     margin-bottom: var(--s-6);
   }
 
+  /* Three checkable facts rather than three adjectives. Deliberately a list:
+     a screen reader announces "list, 3 items" and the claims stay countable. */
+  .hero__facts {
+    list-style: none;
+    margin: var(--s-6) 0 0;
+    padding: 0;
+    display: grid;
+    gap: var(--s-2);
+    max-width: var(--measure);
+  }
+
+  .hero__facts li {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0;
+    max-width: none;
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+  }
+
+  .hero__facts :global(svg) {
+    color: var(--sage-dark);
+    flex: none;
+  }
+
   .hero__actions {
     display: flex;
     flex-wrap: wrap;
@@ -208,38 +322,74 @@ const audiences = [
     max-width: var(--measure);
   }
 
+  .hero__photo {
+    margin: 0;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: var(--s-4);
+    box-shadow: var(--shadow-card);
+  }
+
+  .hero__photo img {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: var(--radius-sm);
+  }
+
+  .home__what {
+    display: grid;
+    gap: var(--s-8);
+  }
+
   .home__pillars {
     margin-top: var(--s-4);
   }
 
-  .section__more {
-    margin-top: var(--s-12);
-    margin-bottom: 0;
-  }
-
-  .section__more a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
-    min-height: 34px;
-    font-size: var(--step-small);
-    text-decoration: none;
-    border-bottom: 1px solid var(--hairline);
-    padding-bottom: 2px;
-  }
-
-  .section__more a:hover {
-    border-bottom-color: var(--link-hover);
-  }
-
+  /* --- The instruments: photo above, detail below --- */
   .home__range {
-    align-items: start;
+    display: grid;
     gap: var(--s-8);
     margin-top: var(--s-4);
   }
 
-  .home__product .btn {
-    margin-top: var(--s-4);
+  @media (min-width: 46rem) {
+    .home__range {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .home__product {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .home__productPhoto {
+    margin: 0;
+    background: var(--beige-alt);
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .home__productPhoto img {
+    width: 100%;
+    height: auto;
+    display: block;
+    /* The two photographs have different aspect ratios — a studio shot at 4:3
+       and a field shot at 16:9 — and two cards of different heights in one row
+       reads as a mistake. Cropping to a common ratio costs a little of each
+       image and buys a row that looks deliberate. */
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+  }
+
+  .home__productBody {
+    padding: var(--s-6);
+    display: flex;
+    flex-direction: column;
+    flex: 1;
   }
 
   .home__product h3 {
@@ -247,8 +397,51 @@ const audiences = [
     font-size: 1.15rem;
   }
 
-  /* Full width now, but still measure-capped: this is the section on the page
-     most likely to be read word for word, and a 90-character line is not. */
+  .home__productPoints {
+    margin: var(--s-4) 0 var(--s-6);
+    padding-left: var(--s-4);
+    display: grid;
+    gap: var(--s-2);
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+  }
+
+  .home__productPoints li {
+    margin: 0;
+    max-width: none;
+  }
+
+  /* Pushes the button to the bottom so both cards' actions line up whatever
+     the bullet text does. */
+  .home__product .btn {
+    margin-top: auto;
+    align-self: start;
+  }
+
+  /* --- How we build --- */
+  .home__build {
+    margin-top: var(--s-4);
+    gap: var(--s-8) var(--s-12);
+  }
+
+  .home__principle {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--s-4);
+    align-items: start;
+  }
+
+  .home__principle h3 {
+    font-size: 1.02rem;
+    margin-bottom: var(--s-2);
+  }
+
+  .home__principle p {
+    margin-bottom: 0;
+  }
+
+  /* Full width, but still measure-capped: this is the section on the page most
+     likely to be read word for word, and a 90-character line is not. */
   .home__honesty {
     border-left: 2px solid var(--clay);
     padding-left: var(--s-6);

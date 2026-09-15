@@ -50,7 +50,16 @@ export const en = {
   // and is now false as a company claim: ENTOVE reports over cellular.
   "home.hero.title": "Know your field before you spend on it.",
   "home.hero.lede":
-    "A farmer in India decides what to put into a plot, and when to spray it — usually on guesswork, or on a report that arrives weeks after the window it was meant to guide. We build field instruments and plain-language advisory software that put those two decisions back where they are actually made: standing in the plot.",
+    "A farmer in India decides what to put into a plot, and when to spray it — usually on guesswork, or on a report that arrives weeks after the window it was meant to guide. We design and build the instruments that answer those two questions in the field, and the plain-language software that turns an answer into a costed decision.",
+
+  // Three facts, not three adjectives. Each one is checkable against the rest
+  // of the site: the products page, the honesty section, the certification
+  // notice. Nothing here is a credential we do not hold — there is no factory
+  // tour, no ISO number and no customer count, because there is no factory,
+  // no certificate and no customer yet.
+  "home.hero.fact1": "Designed and built in India",
+  "home.hero.fact2": "No mains, no signal required",
+  "home.hero.fact3": "English and हिन्दी throughout",
   "home.hero.note":
     "Both instruments are in field validation ahead of certification. We are running pilots with farmers, FPOs and KVKs now.",
 
@@ -374,6 +383,29 @@ export const en = {
      Replaces home.how.*, which summarised PHYTOSPEX's four-step workflow on the
      company's front page. The steps themselves were not touched and are still
      published in full at /how-it-works, which cta.seeHow still links to. */
+  /* --- How we build ---
+     The engineering section a hardware company is expected to have, written
+     with the constraint that every line must be true today. It is about the
+     conditions we design TO — heat, dust, no mains, no signal, a season
+     unattended — and not about plant, capacity, certifications or customers,
+     none of which exist yet. When A01 closes and there is a real line, this is
+     where it goes, with numbers. */
+  "home.build.title": "How we build",
+  "home.build.body":
+    "A field instrument for Indian agriculture is a different problem from a laboratory instrument. These are the constraints we design to, and they are settled before anything else is.",
+  "home.build.1.title": "Built for the field, not the bench",
+  "home.build.1.body":
+    "Heat, dust, monsoon, pole vibration, and a season of being left alone. Parts are specified with margin rather than to the edge of their rating, because an instrument that fails in a field produces no data and spends trust it cannot earn back.",
+  "home.build.2.title": "No infrastructure assumed",
+  "home.build.2.body":
+    "No mains, no Wi-Fi, no assumption of a mobile signal. PHYTOSPEX works entirely offline against a phone; ENTOVE runs on solar and holds its counts until it has a link to send them over.",
+  "home.build.3.title": "Indian crops, Indian sources, Indian languages",
+  "home.build.3.body":
+    "The pests, the crops, the thresholds and the agronomic sources are the ones in use here, and both languages were built in from the first screen. This is not a Western instrument with a translation layer added at the end.",
+  "home.build.4.title": "Nothing is sold before it is certified",
+  "home.build.4.body":
+    "Both instruments are in field validation and completing the certification each needs. Until that is finished we place pilots, publish no price, and take no orders — including from people who would like to give us one.",
+
   "home.range.title": "The instruments",
   "home.range.body":
     "Two devices, each answering one question a farmer is already spending money on: what this plot needs, and what is eating it.",
