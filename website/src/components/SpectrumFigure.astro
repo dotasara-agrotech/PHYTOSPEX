@@ -1,13 +1,23 @@
 ---
 /**
- * The eight wavelengths PHYTOSPEX actually measures, drawn as a reflectance
- * curve rising from the visible into the near-infrared — the shape real soil
- * gives back.
+ * A soil reflectance curve rising from the visible into the near-infrared — the
+ * shape real soil gives back.
  *
- * Deliberately a diagram and not a product photograph: there is no photography
- * of a finished unit yet, and a rendered mock-up of hardware that is still in
- * field validation would misrepresent it. This shows what the instrument does
- * instead of what it looks like.
+ * THE BAND CENTRES ARE NO LONGER LABELLED. They were, until PHYTOSPEX's
+ * specification table was removed from its product page (2026-09-15) in favour
+ * of describing the product by what it does. Leaving "405 … 940 nm" plotted
+ * across the company home page would have published exactly the list the
+ * product page had just stopped publishing, which is worse than either choice
+ * made consistently. The curve still carries the argument — we measure
+ * reflectance from violet into the near-infrared and read the shape — and the
+ * shape is the part a visitor can actually use.
+ *
+ * Deliberately a diagram and not a product photograph. That began as a
+ * constraint — no finished unit had been photographed — but it outlived the
+ * constraint: this shows what the instrument DOES, which is what the home page
+ * is arguing, and a photograph of a white box does not. The PHYTOSPEX product
+ * page now leads with a real photograph instead, because a visitor who has just
+ * clicked a product name is asking a different question.
  */
 const bands = [
   { nm: 405, r: 0.12, color: "#6b5b8a" },
@@ -37,8 +47,7 @@ const area = `${line} L${x(bands.length - 1).toFixed(1)},${padY + plotH} L${padX
 <figure class="spectrum">
   <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="spectrum-title" class="spectrum__svg">
     <title id="spectrum-title">
-      A soil reflectance curve across eight wavelengths from 405 to 940 nanometres, low in the
-      visible range and rising into the near-infrared.
+      A soil reflectance curve, low across the visible range and rising into the near-infrared.
     </title>
 
     <defs>
@@ -71,23 +80,14 @@ const area = `${line} L${x(bands.length - 1).toFixed(1)},${padY + plotH} L${padX
       bands.map((b, i) => (
         <>
           <circle cx={x(i)} cy={y(b.r)} r="4.5" fill="var(--cream)" stroke={b.color} stroke-width="2" />
-          <text
-            x={x(i)}
-            y={H - 8}
-            text-anchor="middle"
-            font-size="10"
-            fill="var(--ink-muted)"
-            letter-spacing="0.04em"
-          >
-            {b.nm}
-          </text>
         </>
       ))
     }
 
     <text x={padX} y={18} font-size="10" fill="var(--ink-muted)" letter-spacing="0.06em">REFLECTANCE</text>
-    <text x={W - padX} y={18} text-anchor="end" font-size="10" fill="var(--ink-muted)" letter-spacing="0.06em">
-      nm
+    <text x={padX} y={H - 8} font-size="10" fill="var(--ink-muted)" letter-spacing="0.06em">VISIBLE</text>
+    <text x={W - padX} y={H - 8} text-anchor="end" font-size="10" fill="var(--ink-muted)" letter-spacing="0.06em">
+      NEAR-INFRARED
     </text>
   </svg>
 </figure>

@@ -15,9 +15,16 @@ interface Props {
   /** Optional extra JSON-LD — one block or several (product pages add both a
    *  Product and a BreadcrumbList). */
   schema?: Record<string, unknown> | Array<Record<string, unknown>>;
+  /**
+   * Optional social-preview override: a real photograph for the pages that have
+   * one. Left unset, a page previews as the company mark (see below), which is
+   * the right default for a two-product company — a shared preview would put
+   * one product's photograph on the careers page and the other product's page.
+   */
+  image?: { src: string; alt: string };
 }
 
-const { locale, path, title, description, schema } = Astro.props;
+const { locale, path, title, description, schema, image } = Astro.props;
 const extraSchemas = schema ? (Array.isArray(schema) ? schema : [schema]) : [];
 const t = useTranslations(locale);
 
@@ -60,9 +67,13 @@ const orgSchema = {
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:locale" content={HTML_LANG[locale].replace("-", "_")} />
-    <meta name="twitter:card" content="summary" />
-    <meta property="og:image" content={new URL("/mark-512.png", company.siteUrl).href} />
-    <meta property="og:image:alt" content={`${company.legalName} logo`} />
+    {/* A page with its own photograph gets a large card; everything else keeps
+        the square mark and the small one. The photo is the SAME file the page
+        renders, at 900x675 — big enough for a large card and one download
+        rather than a second 1200x630 crop charged to the payload budget. */}
+    <meta name="twitter:card" content={image ? "summary_large_image" : "summary"} />
+    <meta property="og:image" content={new URL(image?.src ?? "/mark-512.png", company.siteUrl).href} />
+    <meta property="og:image:alt" content={image?.alt ?? `${company.legalName} logo`} />
 
     <meta name="theme-color" content="#f3ece0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#211e19" media="(prefers-color-scheme: dark)" />
