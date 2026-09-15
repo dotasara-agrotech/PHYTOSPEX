@@ -1,0 +1,155 @@
+---
+/**
+ * The home page hero figure: what each instrument gives you back, side by side.
+ *
+ * It replaces SpectrumFigure here. That diagram is a soil reflectance curve —
+ * correct, and still the right art at the head of PHYTOSPEX's own material, but
+ * on a company home page whose headline is now "Know your field before you
+ * spend on it" it illustrated half the range and quietly re-made the page into
+ * a soil-testing page.
+ *
+ * WHY NOT THE TWO PRODUCT PHOTOGRAPHS. They exist, and they would look better.
+ * They are also 106 kB, and the home page currently ships zero images at 6.4 kB
+ * gzipped — the one page most likely to be opened on a 3G phone by somebody who
+ * has not yet decided we are worth the wait. Two inline SVGs cost about 2 kB and
+ * no extra request. The photographs are one click away on the product pages,
+ * which is where somebody who wants to see hardware is going anyway.
+ *
+ * Both panels are deliberately unlabelled on their value axes, for the same
+ * reason the full-size figures are: one shows a curve shape, the other a trend
+ * crossing a threshold, and neither is a number we would stand behind at this
+ * size.
+ */
+const soil = [0.12, 0.18, 0.26, 0.31, 0.34, 0.52, 0.61, 0.58];
+const nights = [3, 5, 4, 7, 6, 9, 8, 13, 16, 15, 22, 29, 34, 31];
+const threshold = 18;
+const peak = 38;
+
+const W = 220;
+const H = 116;
+const padX = 12;
+const padY = 16;
+const plotW = W - padX * 2;
+const plotH = H - padY * 2;
+
+const sx = (i: number) => padX + (plotW / (soil.length - 1)) * i;
+const sy = (r: number) => padY + plotH - r * plotH * 1.35;
+const soilLine = soil.map((r, i) => `${i === 0 ? "M" : "L"}${sx(i).toFixed(1)},${sy(r).toFixed(1)}`).join(" ");
+const soilArea = `${soilLine} L${sx(soil.length - 1).toFixed(1)},${padY + plotH} L${padX},${padY + plotH} Z`;
+
+const barGap = 3;
+const barW = plotW / nights.length - barGap;
+const bx = (i: number) => padX + (plotW / nights.length) * i + barGap / 2;
+const by = (v: number) => padY + plotH - (v / peak) * plotH;
+---
+
+<figure class="range">
+  <div class="range__panel">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="range-soil-title" class="range__svg">
+      <title id="range-soil-title">
+        A soil reflectance curve, low across the visible range and rising into the near-infrared.
+      </title>
+      <defs>
+        <linearGradient id="range-soil-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--sage)" stop-opacity="0.22"></stop>
+          <stop offset="100%" stop-color="var(--sage)" stop-opacity="0.02"></stop>
+        </linearGradient>
+      </defs>
+      <line x1={padX} x2={W - padX} y1={padY + plotH} y2={padY + plotH} stroke="var(--hairline)" stroke-width="1"
+      ></line>
+      <path d={soilArea} fill="url(#range-soil-fill)"></path>
+      <path
+        d={soilLine}
+        fill="none"
+        stroke="var(--sage)"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+        stroke-linecap="round"></path>
+    </svg>
+    <p class="range__caption"><strong>PHYTOSPEX</strong><span>what the soil reflects</span></p>
+  </div>
+
+  <div class="range__panel">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="range-pest-title" class="range__svg">
+      <title id="range-pest-title">
+        Nightly pest catch counts, flat for a week then climbing across a dashed threshold line.
+      </title>
+      <line x1={padX} x2={W - padX} y1={padY + plotH} y2={padY + plotH} stroke="var(--hairline)" stroke-width="1"
+      ></line>
+      {
+        nights.map((v, i) => (
+          <rect
+            x={bx(i)}
+            y={by(v)}
+            width={barW}
+            height={padY + plotH - by(v)}
+            rx="1"
+            fill={v >= threshold ? "var(--clay)" : "var(--sage)"}
+            opacity={v >= threshold ? 0.9 : 0.55}
+          />
+        ))
+      }
+      <line
+        x1={padX}
+        x2={W - padX}
+        y1={by(threshold)}
+        y2={by(threshold)}
+        stroke="var(--clay-dark)"
+        stroke-width="1.2"
+        stroke-dasharray="4 3"></line>
+    </svg>
+    <p class="range__caption"><strong>ENTOVE</strong><span>what flew into the trap</span></p>
+  </div>
+</figure>
+
+<style>
+  .range {
+    margin: 0;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: var(--s-4);
+    box-shadow: var(--shadow-card);
+    display: grid;
+    gap: var(--s-4);
+  }
+
+  /* Two panels side by side once there is room for both to stay readable; one
+     above the other before that, rather than two charts too small to read. */
+  @media (min-width: 26rem) {
+    .range {
+      grid-template-columns: 1fr 1fr;
+      gap: var(--s-6);
+    }
+  }
+
+  .range__panel {
+    min-width: 0;
+  }
+
+  .range__svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .range__caption {
+    margin: var(--s-2) 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: var(--step-tiny);
+    letter-spacing: var(--tracking-label);
+  }
+
+  .range__caption strong {
+    font-weight: var(--weight-ui);
+    color: var(--ink);
+  }
+
+  .range__caption span {
+    color: var(--ink-muted);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+</style>

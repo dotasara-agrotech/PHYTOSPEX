@@ -13,9 +13,9 @@
 export const en = {
   /* --- Chrome --- */
   "site.name": "Dotasara Agrotech",
-  "site.tagline": "Soil intelligence for Indian farms",
+  "site.tagline": "Field instruments for Indian farms",
   "site.description":
-    "Dotasara Agrotech builds field instruments and advisory software for Indian agriculture — starting with PHYTOSPEX, a field-portable soil spectrometer.",
+    "Dotasara Agrotech builds field instruments and advisory software for Indian agriculture: PHYTOSPEX reads the soil, ENTOVE watches a plot for crop pests.",
 
   "nav.home": "Home",
   "nav.products": "Products",
@@ -50,7 +50,16 @@ export const en = {
   // and is now false as a company claim: ENTOVE reports over cellular.
   "home.hero.title": "Know your field before you spend on it.",
   "home.hero.lede":
-    "A farmer in India decides what to put into a plot, and when to spray it — usually on guesswork, or on a report that arrives weeks after the window it was meant to guide. We build field instruments and plain-language advisory software that put those two decisions back where they are actually made: standing in the plot.",
+    "A farmer in India decides what to put into a plot, and when to spray it — usually on guesswork, or on a report that arrives weeks after the window it was meant to guide. We design and build the instruments that answer those two questions in the field, and the plain-language software that turns an answer into a costed decision.",
+
+  // Three facts, not three adjectives. Each one is checkable against the rest
+  // of the site: the products page, the honesty section, the certification
+  // notice. Nothing here is a credential we do not hold — there is no factory
+  // tour, no ISO number and no customer count, because there is no factory,
+  // no certificate and no customer yet.
+  "home.hero.fact1": "Designed and built in India",
+  "home.hero.fact2": "No mains, no signal required",
+  "home.hero.fact3": "English and हिन्दी throughout",
   "home.hero.note":
     "Both instruments are in field validation ahead of certification. We are running pilots with farmers, FPOs and KVKs now.",
 
@@ -91,7 +100,7 @@ export const en = {
   /* --- Products --- */
   "products.title": "Products",
   "products.lede":
-    "We build one device at a time, properly. Everything here is designed for Indian field conditions and priced for Indian buyers.",
+    "We build few instruments, properly, and finish one before starting the next. Everything here is designed for Indian field conditions and priced for Indian buyers.",
   "products.specs": "Specifications",
   // K17 — the spec sheet is generated from this same catalogue record at build
   // time, so it can never contradict the page above it.
@@ -120,6 +129,14 @@ export const en = {
   // Describes what is in the frame and nothing more. No dimension is quoted:
   // the ruler in the shot gives the scale, and a number read off a photograph
   // is exactly the kind of figure this site does not publish.
+  "product.phytospex.limit1":
+    "It is an optical instrument, not a chemistry laboratory. It measures reflected light and infers soil properties from the shape of it; a laboratory measures the chemistry directly.",
+  "product.phytospex.limit2":
+    "Validation against accredited laboratory results is not complete. Until it is, every value carries a confidence range and the app says plainly where it is uncertain.",
+  "product.phytospex.limit3":
+    "It does not replace a laboratory soil test or your Soil Health Card. It is built to give you a fast reading in the field between them, not instead of them.",
+  "product.phytospex.limit4":
+    "It reads the sample you give it, not the whole plot. Where you take the sample from and how you prepare it decide what the reading actually represents.",
   "product.phytospex.photoAlt":
     "A white PHYTOSPEX unit with a green side panel and an indicator panel on top, standing beside its open foam-lined carry case, which holds the sensor board and a quick-start card. A 15 cm ruler laid in front gives the scale.",
 
@@ -173,7 +190,26 @@ export const en = {
 
   /* --- How it works --- */
   "how.title": "How it works",
-  "how.lede": "Four steps, start to finish, standing in the field.",
+  "how.lede":
+    "Two instruments, two jobs. Here is what each actually does, step by step — and, at the end, what our advice will and will not tell you to do.",
+
+  "how.phytospex.title": "PHYTOSPEX — reading the soil",
+  "how.phytospex.body": "Four steps, start to finish, standing in the field.",
+  "how.entove.title": "ENTOVE — watching for pests",
+  "how.entove.body":
+    "Set up once, then it repeats itself every night for the season without anybody going out to it.",
+  "how.entove.step1.title": "Mount it at the plot",
+  "how.entove.step1.body":
+    "The node goes on a pole at the edge of the field, and you fit the lure for the pest you want to watch. That choice is what makes the catch comparable to a published threshold rather than just a pile of insects.",
+  "how.entove.step2.title": "It works through the night",
+  "how.entove.step2.body":
+    "Ultraviolet light and the lure draw night-flying pests in. A small sample is taken onto a plain tray so it can be photographed clearly — enough to identify and count, not enough to affect the field.",
+  "how.entove.step3.title": "It counts, and sends",
+  "how.entove.step3.body":
+    "The catch is counted on the spot and the result goes out over the cellular link before morning, tagged with the location and the time. Nobody walks the field to read a trap.",
+  "how.entove.step4.title": "You get a trend, not a headcount",
+  "how.entove.step4.body":
+    "Night after night the counts build a pest-pressure trend for that plot, and you are alerted when it crosses the published threshold for your crop and pest. The catch is a sample of what flew in — never a count of what is out there.",
   "how.step1.title": "Calibrate",
   "how.step1.body":
     "Take a white and dark reference reading. This corrects for the light source and the day's conditions, and takes a few seconds.",
@@ -194,11 +230,11 @@ export const en = {
   "about.title": "About Dotasara Agrotech",
   "about.lede": "An Indian agritech company building field instruments that farmers can actually use.",
   "about.body1":
-    "Most soil testing in India is slow, distant and disconnected from the decision it is supposed to inform. A sample goes to a lab, a report comes back weeks later — often after the sowing window it was meant to guide — and the numbers on it rarely translate into what to buy on Saturday.",
+    "The decisions that cost an Indian farmer money are made on incomplete information. A soil sample goes to a lab and the report comes back weeks later, often after the sowing window it was meant to guide. A spray goes out on a guess about what is in the field, or on a neighbour's word. In both cases the numbers, when they arrive, rarely translate into what to buy on Saturday.",
   "about.body2":
     "We started Dotasara Agrotech to close that gap at the point where the decision is actually made: standing in the plot. That means the instrument has to travel to the plot, and be affordable and rugged; the software has to work with no signal and in the language the farmer thinks in; and the advice has to end in a specific, costed action.",
   "about.body3":
-    "We are early. PHYTOSPEX is our first instrument and it is in field validation. We publish what works and what does not, and we would rather move slower than overstate what our instruments can measure.",
+    "We are early. PHYTOSPEX reads the soil and ENTOVE watches a plot for pests; both are in field validation and neither is certified for sale yet. We publish what works and what does not, and we would rather move slower than overstate what our instruments can measure.",
   "about.principles.title": "How we work",
   "about.principle1.title": "Say what we can measure",
   "about.principle1.body":
@@ -329,8 +365,8 @@ export const en = {
   "proof.title": "Built on published agronomy, not guesswork",
   "proof.lede":
     "We are a young company with no track record to point at yet. So instead of testimonials, here is exactly what the advice rests on — and where it stops.",
-  "proof.1.title": "Grounded in ICAR & Soil Health Card guidance",
-  "proof.1.body": "Every recommendation is drawn from published Indian agronomic sources, and the app shows you which one.",
+  "proof.1.title": "Grounded in published Indian agronomy",
+  "proof.1.body": "Soil advice follows ICAR and Soil Health Card guidance; pest advice follows CIB&RC-registered labels and the SAU, KVK and NPSS chain. Either way the app shows you the source.",
   "proof.2.title": "Every dose capped at a safe maximum",
   "proof.2.body": "Before any quantity reaches your screen it is checked against a source-backed limit. Over-application is refused, not rounded.",
   // Was "Works with no signal at all / The instrument talks to your phone over
@@ -347,6 +383,29 @@ export const en = {
      Replaces home.how.*, which summarised PHYTOSPEX's four-step workflow on the
      company's front page. The steps themselves were not touched and are still
      published in full at /how-it-works, which cta.seeHow still links to. */
+  /* --- How we build ---
+     The engineering section a hardware company is expected to have, written
+     with the constraint that every line must be true today. It is about the
+     conditions we design TO — heat, dust, no mains, no signal, a season
+     unattended — and not about plant, capacity, certifications or customers,
+     none of which exist yet. When A01 closes and there is a real line, this is
+     where it goes, with numbers. */
+  "home.build.title": "How we build",
+  "home.build.body":
+    "A field instrument for Indian agriculture is a different problem from a laboratory instrument. These are the constraints we design to, and they are settled before anything else is.",
+  "home.build.1.title": "Built for the field, not the bench",
+  "home.build.1.body":
+    "Heat, dust, monsoon, pole vibration, and a season of being left alone. Parts are specified with margin rather than to the edge of their rating, because an instrument that fails in a field produces no data and spends trust it cannot earn back.",
+  "home.build.2.title": "No infrastructure assumed",
+  "home.build.2.body":
+    "No mains, no Wi-Fi, no assumption of a mobile signal. PHYTOSPEX works entirely offline against a phone; ENTOVE runs on solar and holds its counts until it has a link to send them over.",
+  "home.build.3.title": "Indian crops, Indian sources, Indian languages",
+  "home.build.3.body":
+    "The pests, the crops, the thresholds and the agronomic sources are the ones in use here, and both languages were built in from the first screen. This is not a Western instrument with a translation layer added at the end.",
+  "home.build.4.title": "Nothing is sold before it is certified",
+  "home.build.4.body":
+    "Both instruments are in field validation and completing the certification each needs. Until that is finished we place pilots, publish no price, and take no orders — including from people who would like to give us one.",
+
   "home.range.title": "The instruments",
   "home.range.body":
     "Two devices, each answering one question a farmer is already spending money on: what this plot needs, and what is eating it.",

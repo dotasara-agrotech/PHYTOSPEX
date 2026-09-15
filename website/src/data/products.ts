@@ -149,7 +149,19 @@ export const products: Product[] = [
       "product.phytospex.benefit3",
       "product.phytospex.benefit4",
     ],
-    limitKeys: [],
+    /**
+     * PHYTOSPEX's limits were carried only by its notice, the home page and the
+     * FAQ — three places a buyer reading the product page may never reach. They
+     * are now stated where ENTOVE's are, and on the printed sheet with them, so
+     * the two products are honest in the same way rather than one of them being
+     * honest somewhere else.
+     */
+    limitKeys: [
+      "product.phytospex.limit1",
+      "product.phytospex.limit2",
+      "product.phytospex.limit3",
+      "product.phytospex.limit4",
+    ],
     /**
      * Emptied 2026-09-15, deliberately, bringing PHYTOSPEX into line with
      * ENTOVE: the site describes both products by what they do rather than by

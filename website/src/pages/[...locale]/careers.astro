@@ -145,6 +145,15 @@ const strings = {
     .careers__grid {
       grid-template-columns: minmax(0, 1fr) 20rem;
       gap: var(--s-12);
+      /* Without this the aside stretches to the form's height and `sticky` has
+         nothing to travel inside. */
+      align-items: start;
+    }
+
+    .careers__aside {
+      position: sticky;
+      /* Clears the sticky site header rather than sliding under it. */
+      top: var(--s-16);
     }
   }
 
@@ -209,6 +218,30 @@ const strings = {
   :global(.cf-field textarea) {
     min-height: 8rem;
     resize: vertical;
+  }
+
+  /* ::file-selector-button is the native "Choose file" control. Left alone it
+     is the one element on the page rendered in the browser's own style, which
+     on a form asking for a resume is exactly where it looks least finished. */
+  :global(.cf-field input[type="file"]) {
+    padding: var(--s-2);
+  }
+
+  :global(.cf-field input[type="file"]::file-selector-button) {
+    font: inherit;
+    font-size: var(--step-small);
+    margin-right: var(--s-3);
+    padding: 0.4rem var(--s-3);
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    background: var(--beige);
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  :global(.cf-field input[type="file"]::file-selector-button:hover) {
+    border-color: var(--sage);
+    color: var(--link);
   }
 
   :global(.cf-field--check) {

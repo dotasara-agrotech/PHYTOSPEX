@@ -26,6 +26,15 @@ const products = getProducts();
  * ones that do not have it, rather than the row being dropped and the
  * difference hidden.
  */
+/**
+ * Gated on ROWS, not on product count.
+ *
+ * This used to be `products.length > 1`, which was right while every product
+ * published a spec table. Once both records went to `specs: []` the union below
+ * came out empty and the page rendered a "Compare products" heading over a
+ * header row with no body — a table of nothing, shipped. The condition now
+ * matches what the section actually needs, which is something to compare.
+ */
 const comparable = products.length > 1 ? products : [];
 const compareRows = comparable.length
   ? [...new Set(comparable.flatMap((p) => p.specs.flatMap((g) => g.rows.map((r) => r.labelKey))))].map(
@@ -50,7 +59,19 @@ const compareRows = comparable.length
       <div class="grid grid--2 products__grid">
         {
           products.map((p) => (
-            <article class="card">
+            <article class="card products__card">
+              {p.photo && (
+                <figure class="products__photo">
+                  <img
+                    src={p.photo.src}
+                    width={p.photo.width}
+                    height={p.photo.height}
+                    alt={t(p.photo.altKey as any)}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </figure>
+              )}
               <p class="eyebrow">
                 {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
               </p>
@@ -67,7 +88,7 @@ const compareRows = comparable.length
       </div>
 
       {
-        comparable.length > 1 && (
+        compareRows.length > 0 && (
           <>
             <h2>{t("products.compare")}</h2>
             <div class="compare__scroll">
@@ -139,6 +160,41 @@ const compareRows = comparable.length
 <style>
   .products__grid {
     margin-top: var(--s-8);
+  }
+
+  .products__card {
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .products__card > :not(.products__photo) {
+    margin-inline: var(--s-6);
+  }
+
+  .products__card > .eyebrow {
+    margin-top: var(--s-6);
+  }
+
+  .products__card > :last-child {
+    margin-bottom: var(--s-6);
+  }
+
+  .products__photo {
+    margin: 0;
+    background: var(--beige-alt);
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .products__photo img {
+    width: 100%;
+    height: auto;
+    display: block;
+    /* Same 16:10 crop the home page uses, so the two pages show the same two
+       images rather than two different framings of them. */
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
   }
 
   .products__grid h2 {

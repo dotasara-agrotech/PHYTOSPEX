@@ -2,6 +2,7 @@
 import CtaBand from "../../components/CtaBand.astro";
 import Base from "../../layouts/Base.astro";
 import SpectrumFigure from "../../components/SpectrumFigure.astro";
+import PressureFigure from "../../components/PressureFigure.astro";
 import { localeFrom, localePaths, useTranslations } from "../../i18n";
 
 export function getStaticPaths() {
@@ -11,28 +12,59 @@ export function getStaticPaths() {
 const locale = localeFrom(Astro.params.locale);
 const t = useTranslations(locale);
 
-const steps = [
-  { title: t("how.step1.title"), body: t("how.step1.body") },
-  { title: t("how.step2.title"), body: t("how.step2.body") },
-  { title: t("how.step3.title"), body: t("how.step3.body") },
-  { title: t("how.step4.title"), body: t("how.step4.body") },
+/**
+ * This page used to be PHYTOSPEX's four steps and nothing else, while sitting
+ * in the top nav as a company-level page. With a second product that was simply
+ * wrong: a visitor clicking "How it works" got told how one of the two works.
+ * It now runs both procedures, in the same shape, with the advisory boundary
+ * stated once at the end because it governs both.
+ */
+const procedures = [
+  {
+    id: "phytospex",
+    title: t("how.phytospex.title"),
+    body: t("how.phytospex.body"),
+    Figure: SpectrumFigure,
+    note: t("product.phytospex.body1"),
+    steps: [
+      { title: t("how.step1.title"), body: t("how.step1.body") },
+      { title: t("how.step2.title"), body: t("how.step2.body") },
+      { title: t("how.step3.title"), body: t("how.step3.body") },
+      { title: t("how.step4.title"), body: t("how.step4.body") },
+    ],
+  },
+  {
+    id: "entove",
+    title: t("how.entove.title"),
+    body: t("how.entove.body"),
+    Figure: PressureFigure,
+    note: t("product.entove.body2"),
+    steps: [
+      { title: t("how.entove.step1.title"), body: t("how.entove.step1.body") },
+      { title: t("how.entove.step2.title"), body: t("how.entove.step2.body") },
+      { title: t("how.entove.step3.title"), body: t("how.entove.step3.body") },
+      { title: t("how.entove.step4.title"), body: t("how.entove.step4.body") },
+    ],
+  },
 ];
 
-// HowTo matches what this page genuinely is — an ordered procedure — so the
-// steps can surface in search without us inventing FAQ markup we don't have.
-const schema = {
+// One HowTo per procedure. A single HowTo spanning both would describe a
+// sequence nobody performs — you do not calibrate a spectrometer and then mount
+// a pest trap — and would be the kind of structured data that technically
+// validates while describing something untrue.
+const schema = procedures.map((proc) => ({
   "@context": "https://schema.org",
   "@type": "HowTo",
-  name: t("how.title"),
-  description: t("how.lede"),
+  name: proc.title,
+  description: proc.body,
   inLanguage: locale === "hi" ? "hi-IN" : "en-IN",
-  step: steps.map((s, i) => ({
+  step: proc.steps.map((s, i) => ({
     "@type": "HowToStep",
     position: i + 1,
     name: s.title,
     text: s.body,
   })),
-};
+}));
 ---
 
 <Base
@@ -56,28 +88,40 @@ const schema = {
         prose that refers to it — the visual column being on the right at wide
         sizes is a grid placement, not a source order.
       */}
-      <div class="how__narrative">
-        <div class="how__figure">
-          <SpectrumFigure />
-          <p class="how__figureNote">{t("product.phytospex.body1")}</p>
-        </div>
+      {
+        procedures.map((proc) => (
+          <section class="how__product">
+            <h2 class="how__productTitle" id={proc.id}>
+              {proc.title}
+            </h2>
+            <p class="lede how__productBody">{proc.body}</p>
 
-        <ol class="steps">
-          {
-            steps.map((step, i) => (
-              <li class="steps__item">
-                <span class="steps__num" aria-hidden="true">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <div>
-                  <h2>{step.title}</h2>
-                  <p>{step.body}</p>
-                </div>
-              </li>
-            ))
-          }
-        </ol>
-      </div>
+            <div class="how__narrative">
+              <div class="how__figure">
+                <proc.Figure />
+                <p class="how__figureNote">{proc.note}</p>
+              </div>
+
+              <ol class="steps">
+                {proc.steps.map((step, i) => (
+                  <li class="steps__item">
+                    <span class="steps__num" aria-hidden="true">
+                      {String(i + 1).padStart(2, "0")}
+                    </span>
+                    <div>
+                      {/* h3, not h2: each step now sits under a product heading
+                          rather than directly under the page title, and the
+                          a11y gate fails a level that skips. */}
+                      <h3>{step.title}</h3>
+                      <p>{step.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        ))
+      }
 
       {/* Standing principle 10 — safety-first advisory, stated publicly. */}
       <div class="notice notice--info how__safety">
@@ -116,10 +160,27 @@ const schema = {
     margin: var(--s-12) 0;
   }
 
+  /* `--step-sm` is not a token — the scale is --step-small / --step-tiny — so
+     this rule was inert and the note rendered at body size. */
   .how__figureNote {
     margin: var(--s-4) 0 0;
-    font-size: var(--step-sm);
+    font-size: var(--step-small);
     color: var(--ink-muted);
+  }
+
+  .how__product + .how__product {
+    margin-top: var(--s-24);
+    padding-top: var(--s-16);
+    border-top: 1px solid var(--hairline);
+  }
+
+  .how__productTitle {
+    font-size: var(--step-h2);
+    margin-bottom: var(--s-2);
+  }
+
+  .how__productBody {
+    margin-bottom: 0;
   }
 
   @media (min-width: 60rem) {
@@ -194,7 +255,7 @@ const schema = {
     letter-spacing: var(--tracking-display);
   }
 
-  .steps__item h2 {
+  .steps__item h3 {
     font-size: var(--step-h3);
     margin-bottom: var(--s-2);
   }

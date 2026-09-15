@@ -26,8 +26,13 @@ const isCurrent = (href: string) => path === href || path.startsWith(href + "/")
 const others = alternates(path).filter((a) => a.locale !== locale);
 ---
 
-{/* No hamburger, no JS: five links wrap onto a second row on a small screen,
-    which is cheaper and more reliable than a scripted drawer on a 3G phone. */}
+{/* No hamburger, no JS: the links wrap onto a second row on a small screen,
+    which is cheaper and more reliable than a scripted drawer on a 3G phone.
+    That was written for five links. Careers made it six, and six no longer fit
+    on one row at 375px — so the nav is two rows there, and a sticky header
+    holding two rows was taking about a sixth of the viewport permanently. The
+    header is therefore sticky only from 52rem up, where the nav is one row and
+    it costs ~70px. Below that it scrolls away like any other content. */}
 <header class="site-header">
   <div class="wrap site-header__inner">
     <a class="site-header__brand" href={localePath(locale, "/")} aria-label={company.legalName}>
@@ -65,8 +70,6 @@ const others = alternates(path).filter((a) => a.locale !== locale);
     border-bottom: 1px solid var(--hairline);
     background: color-mix(in srgb, var(--beige) 88%, transparent);
     backdrop-filter: blur(8px);
-    position: sticky;
-    top: 0;
     z-index: 20;
   }
 
@@ -90,7 +93,11 @@ const others = alternates(path).filter((a) => a.locale !== locale);
   .site-nav {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--s-2) var(--s-6);
+    /* Tighter than the desktop rule below. Six links still wrap to a second row
+       at 375px, but they pack rather than sprawl — and how they split is left
+       to the browser on purpose, because it differs between English and
+       हिन्दी and pinning it for one would strand a word in the other. */
+    gap: var(--s-1) var(--s-4);
     order: 3;
     width: 100%;
   }
@@ -137,9 +144,15 @@ const others = alternates(path).filter((a) => a.locale !== locale);
   }
 
   @media (min-width: 52rem) {
+    .site-header {
+      position: sticky;
+      top: 0;
+    }
+
     .site-nav {
       order: 0;
       width: auto;
+      gap: var(--s-2) var(--s-6);
     }
   }
 </style>
