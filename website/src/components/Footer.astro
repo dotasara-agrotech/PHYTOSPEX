@@ -70,6 +70,11 @@ const year = new Date().getFullYear();
 
     <div class="site-footer__base small muted">
       <p>© {year} {company.legalName}. {t("footer.rights")}</p>
+      {/* Both render only when set, so the line was simply absent before the
+          certificate of incorporation arrived — and would be again for a
+          property that has no registration to show. */}
+      {company.cin && <p>CIN: {company.cin}</p>}
+      {company.registeredAddress && <p>{t("footer.registeredOffice")}: {company.registeredAddress}</p>}
       <p>{t("footer.builtIn")}</p>
     </div>
   </div>

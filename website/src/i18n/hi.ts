@@ -311,6 +311,7 @@ export const hi: Record<keyof typeof en, string> = {
   "footer.legal": "क़ानूनी",
   "footer.tagline": "भारतीय खेती के लिए यंत्र और सलाह-सॉफ़्टवेयर।",
   "footer.rights": "सर्वाधिकार सुरक्षित।",
+  "footer.registeredOffice": "पंजीकृत कार्यालय",
   "footer.builtIn": "भारत में निर्मित।",
   // K20 — सार्वजनिक वारंटी पृष्ठ।
   "warranty.title": "अपनी वारंटी जाँचें",

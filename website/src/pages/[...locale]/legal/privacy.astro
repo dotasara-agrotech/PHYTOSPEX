@@ -12,11 +12,12 @@ import { company } from "../../../data/company";
  * publish while that work completes — but it must be reissued, and reviewed by
  * counsel, before orders are taken.
  *
- * ⚠ ONE GAP WORTH NAMING. A DPDP notice identifies a data fiduciary that a
- * person can actually reach, and `company.registeredAddress` is still null, so
- * this notice currently offers an email and nothing else. The entity is
- * incorporated; supplying the registered address in company.ts closes this
- * without touching the template.
+ * ⚠ THE FIDUCIARY IS NOW NAMED AND LOCATABLE. A DPDP notice identifies a
+ * data fiduciary a person can actually reach; this offered an email and nothing
+ * else until the certificate of incorporation supplied a registered office. The
+ * block below renders the legal name, CIN and registered address, and still
+ * omits each of them if company.ts has them null — a property with nothing to
+ * show gets no empty labels.
  */
 export function getStaticPaths() {
   return localePaths();
@@ -64,6 +65,16 @@ const updated = new Date(company.policyLastUpdated).toLocaleDateString(
       <h2>{t("privacy.s7.title")}</h2>
       <p>{t("privacy.s7.body")}</p>
       <p><a href={`mailto:${company.privacyEmail}`}>{company.privacyEmail}</a></p>
+      {
+        company.registeredAddress && (
+          <p class="small muted">
+            {company.legalName}
+            {company.cin ? ` · CIN ${company.cin}` : ""}
+            <br />
+            {company.registeredAddress}
+          </p>
+        )
+      }
     </div>
   </section>
 </Base>
