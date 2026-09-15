@@ -95,6 +95,11 @@
       // between being told now and being told after a round trip, and it stops
       // the number spinner offering -1 at all.
       if (spec.min !== null && spec.min !== undefined) control.min = resolveBound(spec.min);
+      // An unbounded NUMBER field still gets a floor of zero, because that is
+      // what the server now enforces for one. Without this the spinner would
+      // cheerfully offer -1 and the refusal would arrive after the round trip,
+      // which is the thing this block exists to avoid.
+      else if (spec.type === "number") control.min = "0";
       if (spec.max !== null && spec.max !== undefined) control.max = resolveBound(spec.max);
     }
 

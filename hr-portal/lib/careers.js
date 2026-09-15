@@ -358,12 +358,27 @@ function checkAnswer(field, raw) {
     case "number": {
       const n = Number(clean(raw));
       if (!Number.isFinite(n)) return { error: `${field.label} must be a number.` };
-      // The bounds the field declares come first; the absolute cap is only a
-      // backstop for a field nobody bounded.
-      if (field.min !== null && field.min !== undefined && n < field.min)
+      // The bounds the field declares come first; the caps below are only
+      // backstops for a field nobody bounded.
+      const hasMin = field.min !== null && field.min !== undefined;
+      if (hasMin && n < field.min)
         return { error: `${field.label} cannot be less than ${field.min}.` };
       if (field.max !== null && field.max !== undefined && n > field.max)
         return { error: `${field.label} cannot be more than ${field.max}.` };
+      // A number field with NO declared floor still does not take a negative.
+      // Same argument as the date field's century guard below: on a job
+      // application there is no question whose honest answer is less than zero,
+      // and "-1 years of experience" reached a stored record precisely because
+      // an unbounded field had nothing to say about sign. Shipping `min: 0` in
+      // DEFAULT_FORM fixed the default form and nothing else — a form authored
+      // before that, which is what production is running, carries no bounds at
+      // all and was still taking negatives. This closes it without editing the
+      // stored document, and closes every unbounded number field HR adds later
+      // by the same stroke.
+      //
+      // A field that genuinely wants negatives declares `min` and this stands
+      // aside, which is the same escape hatch the century guard does not need.
+      if (!hasMin && n < 0) return { error: `${field.label} cannot be negative.` };
       if (Math.abs(n) > 1e9) return { error: `${field.label} is out of range.` };
       return { value: n };
     }
