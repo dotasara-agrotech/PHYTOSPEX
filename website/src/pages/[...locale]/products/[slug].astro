@@ -51,7 +51,7 @@ const schema = [
     "@type": "Product",
     name: product.name,
     description: tagline,
-    brand: { "@type": "Brand", name: company.legalName },
+    brand: { "@type": "Brand", name: company.displayName },
     category: product.category,
     ...(product.sku ? { sku: product.sku } : {}),
   },

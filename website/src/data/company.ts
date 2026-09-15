@@ -2,14 +2,32 @@
  * Company constants — one place to change, so no address or email is hard-coded
  * into a template or a policy page.
  *
- * ⚠ PLACEHOLDERS. Several fields below are not yet real and are marked null on
- * purpose rather than invented: the entity is not incorporated (phase A01), so
- * there is no CIN, GSTIN or registered address to publish, and publishing a
- * fabricated one on a privacy policy would be worse than publishing none. The
- * templates omit any field that is null. Fill these in as A01/A02 complete.
+ * ⚠ STILL MISSING, AND STILL NULL ON PURPOSE. The entity is incorporated and
+ * the registered name carries "Private Limited" — but its CIN, GSTIN and
+ * registered address have not been supplied here yet, so they stay null rather
+ * than being invented. The templates omit any field that is null, which is why
+ * a missing CIN renders as nothing instead of a placeholder.
+ *
+ * This now matters more than it did. A company that trades as "Private Limited"
+ * is expected to show its CIN and registered office, and the DPDP notice names
+ * a data fiduciary that a person is entitled to be able to write to. Supply
+ * `cin`, `gstin` and `registeredAddress` and every page and PDF picks them up
+ * with no template change.
+ *
+ * ── legalName vs displayName ────────────────────────────────────────────────
+ * They are different jobs and were one field until the name grew.
+ *
+ *   legalName    the registered entity. Copyright line, the issuing entity on a
+ *                printed sheet, schema.org `legalName`. Anywhere the answer to
+ *                "who is this, legally" has to be exact.
+ *   displayName  the brand, for chrome. Page <title>, og:site_name, the logo's
+ *                alt text. "PHYTOSPEX · Dotasara Agrotech Private Limited" is a
+ *                worse browser tab and a worse search result than the short
+ *                form, and neither is a legal statement.
  */
 export const company = {
-  legalName: "Dotasara Agrotech",
+  legalName: "Dotasara Agrotech Private Limited",
+  displayName: "Dotasara Agrotech",
   shortName: "Dotasara",
   domain: "dotasaraagrotech.in",
   siteUrl: "https://www.dotasaraagrotech.in",
@@ -19,7 +37,7 @@ export const company = {
   email: "support@dotasaraagrotech.in",
   privacyEmail: "support@dotasaraagrotech.in",
 
-  /** Not yet incorporated — see A01. Rendered only when non-null. */
+  /** Not supplied here yet — see the header note. Rendered only when non-null. */
   cin: null as string | null,
   gstin: null as string | null,
   registeredAddress: null as string | null,

@@ -131,8 +131,9 @@ node -e 'const fs=require("fs"),p=require("path"),f=[];(function w(d){for(const 
 ## Legal pages (K14)
 
 `/legal` indexes the two policies that exist: a DPDP privacy notice and website
-terms of use. Both carry a visible **draft** notice — the entity is not yet
-incorporated (`A01`) and neither has been through legal review (`P05`/`P13`).
+terms of use. Both carry a visible **draft** notice — statutory registrations
+are still in progress and neither policy has been through legal review
+(`P05`/`P13`).
 They describe what we actually do today, which is the honest thing to publish
 while the statutory work completes, and must be reissued before orders.
 
@@ -202,6 +203,19 @@ underlying phases close; the last two are standing:
    labelled as one on the page or must not be published.
 
 `src/data/company.ts` holds CIN, GSTIN, registered address and phone as `null`
-because the entity is not yet incorporated (`A01`). Templates omit null fields
-rather than rendering a placeholder — a fabricated registration number on a
-privacy policy is worse than an absent one.
+because they have not been supplied here yet. Templates omit null fields rather
+than rendering a placeholder — a fabricated registration number on a privacy
+policy is worse than an absent one.
+
+**This is now an open item rather than a deferred one.** The entity is
+incorporated and the registered name carries *Private Limited*; a company
+trading under that name is expected to show its CIN and registered office, and
+the DPDP notice names a data fiduciary a person is entitled to be able to write
+to. Fill the three fields in and every page and PDF picks them up.
+
+`legalName` and `displayName` are separate for a reason: the first is the
+registered entity and belongs in the copyright line, the printed sheet's issuing
+block and schema.org `legalName`; the second is the brand and belongs in page
+titles, `og:site_name` and the logo's alt text. `PHYTOSPEX · Dotasara Agrotech
+Private Limited` is a worse browser tab and a worse search result, and a
+`<title>` is not a legal statement.

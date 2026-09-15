@@ -6,11 +6,17 @@ import { company } from "../../../data/company";
 /**
  * K14 — legal pages. This is the DPDP privacy notice.
  *
- * It carries a visible draft notice because the entity is not yet incorporated
- * (A01) and the policy has not been through legal review (P05/P13). The text
- * below describes what we actually do today, which is the honest thing to
- * publish while the statutory work completes — but it must be reissued, and
- * reviewed by counsel, before orders are taken.
+ * It carries a visible draft notice because the policy has not been through
+ * legal review (P05/P13) and statutory registrations are still in progress. The
+ * text below describes what we actually do today, which is the honest thing to
+ * publish while that work completes — but it must be reissued, and reviewed by
+ * counsel, before orders are taken.
+ *
+ * ⚠ ONE GAP WORTH NAMING. A DPDP notice identifies a data fiduciary that a
+ * person can actually reach, and `company.registeredAddress` is still null, so
+ * this notice currently offers an email and nothing else. The entity is
+ * incorporated; supplying the registered address in company.ts closes this
+ * without touching the template.
  */
 export function getStaticPaths() {
   return localePaths();

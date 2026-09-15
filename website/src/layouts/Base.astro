@@ -29,13 +29,18 @@ const extraSchemas = schema ? (Array.isArray(schema) ? schema : [schema]) : [];
 const t = useTranslations(locale);
 
 const canonical = new URL(localePath(locale, path), company.siteUrl).href;
-const fullTitle = path === "/" ? `${company.legalName} — ${t("site.tagline")}` : `${title} · ${company.legalName}`;
+// Chrome, not attribution: "PHYTOSPEX · Dotasara Agrotech Private Limited" is
+// a worse tab and a worse search result, and a <title> is not a legal statement.
+const fullTitle =
+  path === "/" ? `${company.displayName} — ${t("site.tagline")}` : `${title} · ${company.displayName}`;
 
 // K09: schema.org so the company resolves as a real organisation in search.
 const orgSchema = {
   "@context": "https://schema.org",
   "@type": "Organization",
-  name: company.legalName,
+  // schema.org distinguishes these, so give it both rather than picking one.
+  name: company.displayName,
+  legalName: company.legalName,
   url: company.siteUrl,
   email: company.email,
   foundingDate: String(company.foundedYear),
@@ -62,7 +67,7 @@ const orgSchema = {
     <link rel="alternate" hreflang="x-default" href={new URL(localePath("en", path), company.siteUrl).href} />
 
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content={company.legalName} />
+    <meta property="og:site_name" content={company.displayName} />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
@@ -73,7 +78,7 @@ const orgSchema = {
         rather than a second 1200x630 crop charged to the payload budget. */}
     <meta name="twitter:card" content={image ? "summary_large_image" : "summary"} />
     <meta property="og:image" content={new URL(image?.src ?? "/mark-512.png", company.siteUrl).href} />
-    <meta property="og:image:alt" content={image?.alt ?? `${company.legalName} logo`} />
+    <meta property="og:image:alt" content={image?.alt ?? `${company.displayName} logo`} />
 
     <meta name="theme-color" content="#f3ece0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#211e19" media="(prefers-color-scheme: dark)" />
