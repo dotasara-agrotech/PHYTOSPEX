@@ -35,8 +35,12 @@ android {
         // already satisfied: MainActivity calls enableEdgeToEdge() and
         // ScreenScaffold pads status/navigation bar insets explicitly.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // MUST increase for every build you hand to someone. Android compares
+        // versionCode, not the file: installing an equal or lower code over an
+        // existing install is treated as "no update", so the old app stays put
+        // and it looks as though the APK did nothing.
+        versionCode = 2
+        versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -53,12 +57,42 @@ android {
         // portal, which holds the key, rate-limits per grower and logs the spend.
     }
 
+    // A release build with no signing config produces app-release-unsigned.apk,
+    // which cannot be installed on any device - the installer rejects it before
+    // it starts. Sign with a real release key when local.properties provides
+    // one; otherwise fall back to the debug key so the APK is at least
+    // installable for sharing. The fallback is fine for prototypes and field
+    // testing, but Play Store uploads need the real key.
+    val releaseStore = secret("RELEASE_STORE_FILE")
+    val hasReleaseKey = releaseStore.isNotBlank() && rootProject.file(releaseStore).exists()
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = rootProject.file(releaseStore)
+                storePassword = secret("RELEASE_STORE_PASSWORD")
+                keyAlias = secret("RELEASE_KEY_ALIAS")
+                keyPassword = secret("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // Point at a local mock device during development if desired.
             // buildConfigField("String", "DEVICE_BASE_URL", "\"http://10.0.2.2:8080\"")
         }
         release {
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "PHYTOSPEX: no RELEASE_STORE_FILE in local.properties - " +
+                    "signing the release build with the DEBUG key so it installs. " +
+                    "Not suitable for Play Store."
+                )
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
