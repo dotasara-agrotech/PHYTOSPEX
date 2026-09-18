@@ -139,11 +139,16 @@ Report runSelfTest(TestMode mode) {
     // --- 1. Power + environment sensors ---
     Telemetry t = Sensors::read();
     r.gaugeOk = t.batteryValid;
-    r.tempOk = t.temperatureValid;
+    // Must be the TMP117 specifically: temperatureValid also goes true on the
+    // die-sensor fallback, which would let an un-populated optical board pass.
+    r.tempOk = t.temperatureAtLedRing;
     r.batteryVolts = t.batteryVoltage;
     r.temperatureC = t.temperatureC;
-    if (!r.gaugeOk) addFailure(r, "battery fuel gauge (MAX17048) not responding");
-    if (!r.tempOk) addFailure(r, "temperature sensor (TMP117) not responding");
+    if (!r.gaugeOk)
+        addFailure(r, "battery sense divider reading nothing — check R18/R19");
+    if (!r.tempOk)
+        addFailure(r, "TMP117 at the LED ring not responding — check the part and the "
+                      "SDA/SCL jumpers on the inter-board link");
     if (r.gaugeOk && t.batteryVoltage < FACTORY_MIN_BATTERY_V)
         addFailure(r, "battery below " + String(FACTORY_MIN_BATTERY_V, 2) + " V — charge before test");
 
@@ -231,8 +236,8 @@ String reportJson(const Report& r) {
 
     JsonObject sub = d["subsystems"].to<JsonObject>();
     sub["adc"] = r.adcOk;
-    sub["fuelGauge"] = r.gaugeOk;
-    sub["temperature"] = r.tempOk;
+    sub["batterySense"] = r.gaugeOk;
+    sub["ledRingTemperature"] = r.tempOk;
     sub["wifiAp"] = r.wifiOk;
     sub["ble"] = r.bleOk;
     sub["batteryVolts"] = r.batteryVolts;

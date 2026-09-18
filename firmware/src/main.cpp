@@ -30,6 +30,47 @@ namespace {
 
     void setStatus(UiState s) { gUi = s; }
 
+    // ---- Buzzer (off-board, wired to J7; FET low side on IO38) ----
+    // The operator works with the head pressed into soil and often cannot see
+    // the status LED, so state changes are also audible.
+    //
+    // The fitted buzzer is active - it makes its own tone - so the pin is a
+    // plain on/off switch and pitch is not ours to choose. The three signals
+    // are therefore told apart by rhythm alone: one short, two short, one long.
+    // The passive-piezo path is kept compiled (not #ifdef'd out) so it cannot
+    // rot; it drives a tone on a second LEDC channel, channel 0 belonging to
+    // the LED current sink.
+    void buzzerBegin() {
+        if (BUZZER_ACTIVE) {
+            pinMode(PIN_BUZZER, OUTPUT);
+            digitalWrite(PIN_BUZZER, LOW);
+        } else {
+            ledcSetup(BUZZER_PWM_CH, BUZZER_TONE_HZ, BUZZER_PWM_BITS);
+            ledcAttachPin(PIN_BUZZER, BUZZER_PWM_CH);
+            ledcWrite(BUZZER_PWM_CH, 0);
+        }
+    }
+
+    // Blocking, and deliberately so: every call site is already between
+    // conversions, never during one, so the buzzer can never sit on the rail
+    // while the ADC is integrating.
+    void beep(int ms) {
+        if (BUZZER_ACTIVE) {
+            digitalWrite(PIN_BUZZER, HIGH);
+            delay(ms);
+            digitalWrite(PIN_BUZZER, LOW);
+        } else {
+            ledcWriteTone(BUZZER_PWM_CH, BUZZER_TONE_HZ);
+            delay(ms);
+            ledcWriteTone(BUZZER_PWM_CH, 0);
+            ledcWrite(BUZZER_PWM_CH, 0);
+        }
+    }
+
+    void beepOk()    { beep(60); }
+    void beepDone()  { beep(60); delay(70); beep(60); }
+    void beepFault() { beep(250); }
+
     void tickStatusLed() {
         static uint32_t last = 0;
         static uint8_t phase = 0;
@@ -66,6 +107,7 @@ namespace {
         Optic::setCalTemp(gLastTempC);
         ApiServer::wsCalDone(op, type, ok);
         setStatus(ok ? UiState::Ready : UiState::Fault);
+        if (ok) beepOk(); else beepFault();
     }
 
     void runFactoryTest(const ApiServer::Command& c) {
@@ -77,6 +119,7 @@ namespace {
         Serial.printf("EOL %s (%d/%d channels)\n", r.pass ? "PASS" : "FAIL", r.passedChannels, CHANNEL_COUNT);
         if (!r.pass) Serial.println(r.failures);
         setStatus(r.pass ? UiState::Ready : UiState::Fault);
+        if (r.pass) beepOk(); else beepFault();
     }
 
     void runScan(const ApiServer::Command& c) {
@@ -88,10 +131,14 @@ namespace {
         long  raws[CHANNEL_COUNT];
         float refls[CHANNEL_COUNT];
         for (int i = 0; i < CHANNEL_COUNT; i++) {
+            // Convert first, transmit second, then hold off long enough for the
+            // queued frame to actually leave the radio before the next channel
+            // starts integrating. Sending mid-conversion puts a Wi-Fi burst on
+            // the shared rail during a sub-microvolt measurement.
             raws[i] = Optic::readChannelRaw(i, integ, avg);
             refls[i] = Optic::reflectance(i, raws[i]);
             ApiServer::wsScanSample(op, i, CHANNEL_COUNT, CHANNEL_NM[i], raws[i], refls[i]);
-            delay(10);
+            delay(RADIO_QUIET_MS);
         }
 
         // Integrity guard: if the optics produced no real per-channel signal
@@ -100,6 +147,7 @@ namespace {
         if (!Optic::scanSignalValid(raws, CHANNEL_COUNT)) {
             ApiServer::wsError(op, "sensor", "No optical signal during scan — sensor may be blocked or faulty");
             setStatus(UiState::Fault);
+            beepFault();
             return;
         }
 
@@ -111,7 +159,13 @@ namespace {
         doc["integrationMs"] = integ;
         doc["averages"] = avg;
         doc["temperatureC"] = gLastTempC;
+        doc["temperatureAtLedRing"] = gTel.temperatureAtLedRing;
         doc["calibrationApplied"] = true;
+        // How far the calibration has drifted, so the tablet can weight or
+        // reject the scan instead of trusting it blindly.
+        doc["calAgeSec"] = Optic::calAgeSec();
+        float calT = Optic::calTempC();
+        if (calT != 0.0f) doc["calTempDeltaC"] = gLastTempC - calT;
         JsonArray chans = doc["channels"].to<JsonArray>();
         for (int i = 0; i < CHANNEL_COUNT; i++) {
             JsonObject o = chans.add<JsonObject>();
@@ -125,12 +179,18 @@ namespace {
         ApiServer::storeLastScan(out);
         ApiServer::wsScanResult(op, out);
         setStatus(UiState::Ready);
+        beepDone();
     }
 }
 
 void setup() {
     Serial.begin(115200);
     delay(50);
+
+    // First, before anything slow: IO38 comes out of reset as a high-Z input,
+    // which leaves Q11's gate floating through R24 and can chirp the buzzer.
+    // Driving it low here costs nothing and keeps boot silent.
+    buzzerBegin();
 
     // Diagnostics ring (survives resets) — record the boot + why we reset.
     EventLog::begin();

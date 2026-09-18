@@ -2,15 +2,12 @@
 #include "config.h"
 #include <Wire.h>
 #include <string.h>
-#include <Adafruit_MAX1704X.h>
 #include <Adafruit_TMP117.h>
 #include "mbedtls/md.h" // SHA-256 via the version-stable generic MD API
 
 namespace {
-    Adafruit_MAX17048 gauge;
-    Adafruit_TMP117    tmp;
-    bool gaugeOk = false;
-    bool tmpOk   = false;
+    Adafruit_TMP117 tmp;
+    bool tmpOk = false;
 
     String gSerial;
     String gSsid;
@@ -61,6 +58,14 @@ namespace {
         gSsid = ssid;
         derivePassphrase(mac);
     }
+
+    // Average a few conversions - the ESP32 SAR ADC is noisy - and undo the
+    // on-board resistor divider.
+    float railVolts(int pin) {
+        uint32_t mv = 0;
+        for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(pin);
+        return (mv / 8.0f) / 1000.0f * SENSE_DIVIDER;
+    }
 }
 
 namespace Sensors {
@@ -70,11 +75,14 @@ void begin() {
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
     Wire.setClock(400000);
 
-    gaugeOk = gauge.begin(&Wire);
-    if (gaugeOk) {
-        gauge.setActivityThreshold(0.01f);
-    }
-    tmpOk = tmp.begin(0x48, &Wire);
+    // TMP117 lives on the optical board, so this also proves the I2C pair of
+    // the inter-board link is actually connected.
+    tmpOk = tmp.begin(TMP117_ADDR, &Wire);
+
+    analogSetPinAttenuation(PIN_VBAT_SENSE, ADC_11db); // full 0..~3.1 V span
+    analogSetPinAttenuation(PIN_VBUS_SENSE, ADC_11db);
+    analogReadResolution(12);
+    pinMode(PIN_CHG_STAT, INPUT_PULLUP);               // STAT is open drain
 }
 
 const String& serialNumber() { return gSerial; }
@@ -83,20 +91,37 @@ const String& apPassphrase() { return gPass; }
 
 Telemetry read() {
     Telemetry t;
-    if (gaugeOk) {
-        t.batteryPercent = (int)roundf(gauge.cellPercent());
-        if (t.batteryPercent < 0)   t.batteryPercent = 0;
-        if (t.batteryPercent > 100) t.batteryPercent = 100;
-        t.batteryVoltage = gauge.cellVoltage();
-        t.charging       = gauge.chargeRate() > 0.5f; // %/hr rising => charging
-        t.batteryValid   = true;
+
+    t.batteryVoltage = railVolts(PIN_VBAT_SENSE);
+    // A divider that reads near zero means no cell (or an open joint on the
+    // jumper), which is a real condition worth reporting rather than "0%".
+    t.batteryValid   = t.batteryVoltage > 2.5f;
+    if (t.batteryValid) {
+        float frac = (t.batteryVoltage - BATT_EMPTY_V) / (BATT_FULL_V - BATT_EMPTY_V);
+        if (frac < 0.0f) frac = 0.0f;
+        if (frac > 1.0f) frac = 1.0f;
+        t.batteryPercent = (int)roundf(frac * 100.0f);
     }
+
+    t.usbPresent = railVolts(PIN_VBUS_SENSE) > VBUS_PRESENT_V;
+    // MCP73831 STAT pulls low while charging and floats (high) when done or
+    // idle, so USB has to be present for a low to mean anything.
+    t.charging   = t.usbPresent && digitalRead(PIN_CHG_STAT) == LOW;
+
     if (tmpOk) {
         sensors_event_t e;
         if (tmp.getEvent(&e)) {
-            t.temperatureC     = e.temperature;
-            t.temperatureValid = true;
+            t.temperatureC        = e.temperature;
+            t.temperatureValid    = true;
+            t.temperatureAtLedRing = true;
         }
+    }
+    if (!t.temperatureValid) {
+        // Fall back to the die sensor so telemetry still reports something, but
+        // flag it: it is inside the MCU, self-heated, and must never be used to
+        // temperature-correct a scan.
+        t.temperatureC     = temperatureRead();
+        t.temperatureValid = t.temperatureC > -40.0f && t.temperatureC < 125.0f;
     }
     return t;
 }

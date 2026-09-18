@@ -1,15 +1,22 @@
 #pragma once
 // PHYTOSPEX firmware configuration.
 //
-// ⚠️ PIN MAP: the GPIO numbers below are sensible ESP32-S3 defaults but MUST be
-// checked against the board2_core_digital schematic before flashing hardware.
-// They are collected here so there is exactly one place to reconcile.
+// PIN MAP: these now match the hand-solder respin (kicad/handsolder_v3), board
+// b2_core_digital, pin for pin.  Four of them were wrong against the old v2
+// schematic as well: DRDY was 14 (board says IO9), SCL was 9 (IO18), the status
+// LED was 21 (IO2 then, IO48 now) and the button was 0 (IO1 then, IO21 now).
+//
+// ESP32-S3-WROOM-1-N16R8 constraints that shaped the map:
+//   * IO33..IO37 are taken by the octal PSRAM - never use them.
+//   * ADC2 (IO11..IO20) cannot be read while WiFi is up, and this device runs a
+//     permanent SoftAP, so both sense inputs have to live on ADC1 (IO1..IO10).
+//     VBUS sense used to sit on IO14, which meant it never actually worked.
 
 #include <stdint.h>
 
 // ---- Identity / API ----
 #define FW_VERSION      "0.1.0"
-#define HW_REV          "combined_v2"
+#define HW_REV          "handsolder_v3"
 #define DEVICE_MODEL    "PHYTOSPEX-1"
 #define API_VERSION     1
 #define AP_SSID_PREFIX  "PHYTOSPEX-"
@@ -28,29 +35,100 @@
 #define AP_KEY_SALT "PHYTOSPEX-FACTORY-SALT-REPLACE-ME"
 #endif
 
-// ---- I2C (MAX17048 fuel gauge + TMP117 temperature) ----
+// ---- I2C ----
+// Two devices: the TMP117 at the LED ring on the optical board (reached over the
+// inter-board link) and the 0.91" 128x32 OLED on header J6. Pull-ups (R25/R26,
+// 4k7) live on the main board, so the bus works whether or not the OLED is
+// plugged in.
 static const int PIN_I2C_SDA = 8;
-static const int PIN_I2C_SCL = 9;
+static const int PIN_I2C_SCL = 18;
+static const uint8_t TMP117_ADDR = 0x48;   // ADD0 tied to GND
+static const uint8_t OLED_ADDR   = 0x3C;   // 0.91" 128x32 default
 
 // ---- SPI (ADS1220 24-bit ADC reading the TIA output) ----
 static const int PIN_ADC_SCLK = 12;
 static const int PIN_ADC_MOSI = 11;
 static const int PIN_ADC_MISO = 13;
 static const int PIN_ADC_CS   = 10;
-static const int PIN_ADC_DRDY = 14;   // active-low data-ready
+static const int PIN_ADC_DRDY = 9;    // active-low data-ready
 
-// ---- 74HC595 shift register driving the 8 LED channels ----
-static const int PIN_SR_DATA  = 4;    // SER
-static const int PIN_SR_CLOCK = 5;    // SRCLK
-static const int PIN_SR_LATCH = 6;    // RCLK
+// ---- 74HC595 driving the 8 LED channels ----
+// The 595 shares the ADC's SPI bus: its SER is on MOSI and its shift clock on
+// SCLK, so it costs one dedicated wire (the latch) instead of three. ADC traffic
+// shifts nonsense through the register harmlessly - the outputs only change when
+// RCLK is pulsed, so the selected LED stays lit right through a conversion.
+//
+// It must be clocked in SPI MODE 0. The ADS1220 runs mode 1, where MOSI changes
+// on the rising edge - exactly when the 595 samples it. Shifting the 595 in
+// mode 1 is a race that yields intermittently wrong LED patterns.
+static const int PIN_SR_LATCH = 6;    // RCLK, the only dedicated 595 pin
+static const uint32_t SR_SPI_HZ = 4000000;
+
+// ---- LED current-sink setpoint (PWM -> RC -> OPA333 servo on board 3) ----
+// IO7 drives R21/C21 (10k/100n, tau = 1 ms) to make a DC reference; U4 servos
+// Q1 so the LED string current is SINK_REF / R22. Nothing drove this pin before,
+// which meant the sink was commanded to zero and no LED could ever light.
+static const int   PIN_LED_IPWM     = 7;
+static const int   LED_PWM_CHANNEL  = 0;      // arduino-esp32 2.x LEDC channel
+static const int   LED_PWM_HZ       = 20000;  // >> 1/tau, so the RC sees DC
+static const int   LED_PWM_BITS     = 10;
+static const float LED_SENSE_OHMS   = 10.0f;  // R22
+static const float LED_PWM_VREF     = 3.3f;
+// Keep the setpoint modest. The switch FETs (Q2..Q9) sit between the LED
+// cathode and the sink, so their gate drive is 3V3 minus the sink voltage: the
+// low-Vf infrared channels (850/940 nm) leave the least headroom, and pushing
+// the current up starves their Vgs before it starves anything else.
+static const float LED_CURRENT_MA   = 30.0f;
+static const int   LED_SETTLE_MS    = 6;      // ~5 tau after a setpoint change
+
+// ---- Buzzer (off-board, on the device body; J7 drives its low side) ----
+// The part fitted is a 3 V ACTIVE electromagnetic buzzer: it carries its own
+// oscillator, so the pin only gates it on and off and any drive frequency is
+// meaningless - a PWM tone would just chop the supply and make it quieter and
+// rougher. Set BUZZER_ACTIVE false if a passive piezo is fitted instead, and
+// BUZZER_TONE_HZ then sets its pitch.
+static const int  PIN_BUZZER      = 38;
+static const bool BUZZER_ACTIVE   = true;
+static const int  BUZZER_PWM_CH   = 1;     // LEDC channel 0 is the LED sink
+static const int  BUZZER_PWM_BITS = 10;    // passive only
+static const int  BUZZER_TONE_HZ  = 2700;  // passive piezo resonance; ignored when active
 
 // ---- UI ----
-static const int PIN_STATUS_LED = 21; // WS2812B (single pixel)
-static const int PIN_BUTTON     = 0;  // SW1 (active-low)
+static const int PIN_STATUS_LED = 48; // WS2812B (single pixel), via J2
+static const int PIN_BUTTON     = 21; // SW1 on board 1 (active-low), via J2
+
+// ---- Power sensing (both on ADC1 so they survive WiFi being up) ----
+// The MAX17048 fuel gauge was leadless (TDFN-8) and is replaced by a plain
+// 100k/100k divider on board 1, so a reading is half the true rail voltage.
+static const int   PIN_VBAT_SENSE = 1;   // ADC1_CH0 <- VBAT/2
+static const int   PIN_VBUS_SENSE = 2;   // ADC1_CH1 <- VBUS/2
+static const int   PIN_CHG_STAT   = 47;  // MCP73831 STAT, open drain, low = charging
+static const float SENSE_DIVIDER  = 2.0f;
+static const float VBUS_PRESENT_V = 4.0f;
+
+// ---- Battery curve (single 18650 Li-ion, open-circuit approximation) ----
+// Without a coulomb counter this is a voltage lookup, which is honest but
+// coarse - it sags under load. Reported as an estimate, never as a fuel gauge.
+static const float BATT_EMPTY_V = 3.30f;
+static const float BATT_FULL_V  = 4.15f;
 
 // ---- Optical channels: LED illumination wavelengths (nm), scan order ----
 static const int CHANNEL_COUNT = 8;
 static const int CHANNEL_NM[CHANNEL_COUNT] = {405, 470, 530, 590, 660, 740, 850, 940};
+
+// ---- Radio quiet window around a conversion ----
+// The dossier (7.3) warns that sharing the analog rail with the digital and RF
+// supply is a classic fatal error. On this revision the analog rail is filtered
+// (R23 + the 10 uF bulk) rather than regulated, so Wi-Fi bursts matter more than
+// they would with the intended LDO.
+//
+// Be honest about the limit: a SoftAP beacons roughly every 100 ms and that
+// cannot be suppressed while serving a client, so a scan can never be fully
+// radio-silent. Two things make it tolerable - the ADS1220 runs at 20 SPS, so
+// each conversion integrates over several beacon intervals and a burst becomes a
+// small common-mode term rather than a per-reading error; and we keep our own
+// streaming off the air while a conversion is running.
+static const int RADIO_QUIET_MS = 25;   // let a queued WS frame drain before converting
 
 // ---- Scan defaults ----
 static const int   DEFAULT_INTEGRATION_MS = 40;
@@ -59,7 +137,10 @@ static const bool  REQUIRE_CALIBRATION    = true;
 
 // ---- Calibration staleness ----
 static const long  CAL_STALE_AFTER_SEC = 30 * 60; // 30 min
-static const float CAL_STALE_TEMP_DELTA_C = 5.0f; // or a 5°C swing
+// The TMP117 sits at the LED ring, so this is the temperature that actually
+// matters: LED flux and peak wavelength drift with it, which is what shifts a
+// calibration between a cold morning scan and a hot afternoon one.
+static const float CAL_STALE_TEMP_DELTA_C = 5.0f;
 
 // ---- Optical integrity (fault detection: never fabricate readings) ----
 // The ADS1220 is 24-bit; single-ended AIN0/AVSS, 2.048 V ref, gain 1 ⇒ counts

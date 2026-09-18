@@ -5,6 +5,11 @@
 // ---- Minimal ADS1220 driver (single-shot, single-ended AIN0 vs AVSS) ----
 namespace {
     SPISettings adcSpi(2000000, MSBFIRST, SPI_MODE1);
+    // The 74HC595 shares this bus but samples SER on the RISING edge, which is
+    // when mode 1 changes MOSI. Shifting it needs mode 0, so each 595 update
+    // opens its own transaction at a different mode. The ADC must be deselected
+    // throughout (CS idles high), or it would read the LED pattern as commands.
+    SPISettings srSpi(SR_SPI_HZ, MSBFIRST, SPI_MODE0);
 
     // ADS1220 command set
     constexpr uint8_t CMD_RESET   = 0x06;
@@ -76,9 +81,14 @@ namespace {
 
     // ---- 74HC595 LED channel select ----
     void shiftLeds(uint8_t pattern) {
-        digitalWrite(PIN_SR_LATCH, LOW);
-        shiftOut(PIN_SR_DATA, PIN_SR_CLOCK, MSBFIRST, pattern);
+        SPI.beginTransaction(srSpi);
+        SPI.transfer(pattern);
+        SPI.endTransaction();
+        // Latch on the rising edge of RCLK. Only now do the outputs change, so
+        // whatever the ADC shifted through the register earlier is discarded.
         digitalWrite(PIN_SR_LATCH, HIGH);
+        delayMicroseconds(1);
+        digitalWrite(PIN_SR_LATCH, LOW);
     }
     void ledsOff() { shiftLeds(0x00); }
     void ledOn(int index) { shiftLeds((uint8_t)(1u << index)); }
@@ -95,6 +105,16 @@ namespace {
 
     // ---- Optical health (live-updated by probe()) ----
     OpticHealth gHealth;
+    float gLedCurrentMa = LED_CURRENT_MA;
+
+    // Drive the LED current-sink reference: duty = (mA * R22) / VREF.
+    void applyLedCurrent(float milliAmps) {
+        float volts = (milliAmps / 1000.0f) * LED_SENSE_OHMS;
+        if (volts < 0.0f) volts = 0.0f;
+        if (volts > LED_PWM_VREF) volts = LED_PWM_VREF;
+        uint32_t full = (1u << LED_PWM_BITS) - 1u;
+        ledcWrite(LED_PWM_CHANNEL, (uint32_t)((volts / LED_PWM_VREF) * full + 0.5f));
+    }
 
     long readRawInternal(int index, int integrationMs, int averages) {
         ledOn(index);
@@ -110,15 +130,24 @@ namespace {
 namespace Optic {
 
 void begin() {
-    pinMode(PIN_SR_DATA, OUTPUT);
-    pinMode(PIN_SR_CLOCK, OUTPUT);
-    pinMode(PIN_SR_LATCH, OUTPUT);
-    ledsOff();
-
+    // SPI first: the 595 hangs off the same bus, so nothing can be shifted
+    // until the peripheral is up.
     pinMode(PIN_ADC_CS, OUTPUT);
     digitalWrite(PIN_ADC_CS, HIGH);
-    pinMode(PIN_ADC_DRDY, INPUT_PULLUP);
     SPI.begin(PIN_ADC_SCLK, PIN_ADC_MISO, PIN_ADC_MOSI, PIN_ADC_CS);
+    pinMode(PIN_SR_LATCH, OUTPUT);
+    digitalWrite(PIN_SR_LATCH, LOW);
+    ledsOff();
+
+    // Bring up the current-sink reference before any LED is switched on, and
+    // give the 1 ms RC time to settle, or the first read fires into a sink that
+    // is still commanding zero.
+    ledcSetup(LED_PWM_CHANNEL, LED_PWM_HZ, LED_PWM_BITS);
+    ledcAttachPin(PIN_LED_IPWM, LED_PWM_CHANNEL);
+    applyLedCurrent(LED_CURRENT_MA);
+    delay(LED_SETTLE_MS);
+
+    pinMode(PIN_ADC_DRDY, INPUT_PULLUP);
 
     adcCmd(CMD_RESET);
     delay(1);
@@ -203,6 +232,14 @@ long calAgeSec() {
 float calTempC() { return gCalTemp; }
 
 void setCalTemp(float t) { gCalTemp = t; }
+
+void setLedCurrentMa(float milliAmps) {
+    gLedCurrentMa = milliAmps;
+    applyLedCurrent(milliAmps);
+    delay(LED_SETTLE_MS);
+}
+
+float ledCurrentMa() { return gLedCurrentMa; }
 
 float reflectance(int index, long raw) {
     if (index < 0 || index >= CHANNEL_COUNT) return 0.0f;

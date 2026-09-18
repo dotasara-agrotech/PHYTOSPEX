@@ -2,9 +2,13 @@
 #include <Arduino.h>
 #include <functional>
 
-// The optical front end: 8 LED channels via a 74HC595, read through the OPA381
+// The optical front end: 8 LED channels via a 74HC595, read through the OPA333
 // TIA by an ADS1220 24-bit ADC. Owns calibration (white/dark) and single-channel
 // reads. All calls are synchronous and run from the main loop (see main.cpp).
+//
+// LED brightness is not set per channel: a single analog current sink (U4 + Q1 +
+// R22 on board 3) fixes the current for whichever channel the 74HC595 has
+// selected. Its reference comes from a PWM on PIN_LED_IPWM, filtered by R21/C21.
 
 enum class CalState { None, Valid, Stale };
 
@@ -52,6 +56,13 @@ namespace Optic {
     long calAgeSec();
     float calTempC();
     void setCalTemp(float t);   // record the temperature at calibration time
+
+    // --- LED drive ---
+    // Set the current-sink reference in milliamps. begin() applies
+    // LED_CURRENT_MA; call this only to trade signal against Vgs headroom on the
+    // infrared channels. Allow LED_SETTLE_MS before the next read.
+    void setLedCurrentMa(float milliAmps);
+    float ledCurrentMa();
 
     // --- Reads ---
     // Fire channel i's LED, integrate, average, return raw ADC count.

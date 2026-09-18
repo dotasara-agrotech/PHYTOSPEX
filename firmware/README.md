@@ -21,13 +21,20 @@ pio device monitor      # serial log @115200
 On boot the serial log prints the AP SSID (`PHYTOSPEX-XXXX`) and serial number.
 The app joins that hotspot (passphrase `phytospex`) and talks to `192.168.4.1`.
 
-## ⚠️ Pin map
+## Pin map
 
-The GPIO assignments in [`include/config.h`](include/config.h) are sensible
-ESP32-S3 defaults **but must be reconciled with the `board2_core_digital`
-schematic before flashing real hardware** — I2C (MAX17048 + TMP117), SPI
-(ADS1220), the 74HC595 LED driver, the WS2812B, and the button. There is one
-block at the top of `config.h` to edit.
+The GPIO assignments in [`include/config.h`](include/config.h) now match the
+hand-solder respin (`~/pcb phytospex/kicad/handsolder_v3`, board
+`b2_core_digital`) pin for pin. Four of them were wrong against the older
+`combined_v2` schematic too — DRDY, SCL, the status LED and the button — so a
+board built to v2 will not work with this firmware unchanged.
+
+Two constraints shape the map on the fitted **ESP32-S3-WROOM-1-N16R8**:
+
+- **IO33–IO37 are unusable** — the octal PSRAM has them.
+- **ADC2 (IO11–IO20) cannot be read while WiFi is up**, and this device runs a
+  permanent SoftAP. Both sense inputs therefore live on ADC1. VBUS sense used to
+  sit on IO14, which meant it never actually read anything.
 
 ## Architecture
 
@@ -37,7 +44,7 @@ traffic, so there are no bus or socket races.
 
 ```
 main.cpp        setup + 1 Hz telemetry, command execution, status LED
-Sensors.*       identity (eFuse MAC), MAX17048 battery, TMP117 temperature
+Sensors.*       identity (eFuse MAC), battery divider on ADC1, die temperature
 Optic.*         74HC595 LED select, ADS1220 read, white/dark calibration, scan
 ApiServer.*     SoftAP + HTTP + WebSocket (implements API_CONTRACT)
 config.h        pin map + constants (edit here)
@@ -55,8 +62,15 @@ config.h        pin map + constants (edit here)
 Reflectance = (raw − dark) ⁄ (white − dark), clamped to 0…1, per channel.
 
 ## Dependencies (auto-installed by PlatformIO)
-ESPAsyncWebServer + AsyncTCP, ArduinoJson, Adafruit MAX1704X, Adafruit TMP117,
-Adafruit NeoPixel, Adafruit BusIO.
+ESPAsyncWebServer + AsyncTCP, ArduinoJson, Adafruit NeoPixel, Adafruit BusIO.
+(The MAX1704X and TMP117 drivers are gone — neither part is fitted any more.)
+
+## Battery and temperature are estimates on this revision
+
+The MAX17048 fuel gauge and the TMP117 were both leadless and were removed for
+hand assembly. Battery percent now comes from a 100k/100k divider through a
+voltage curve, and temperature from the ESP32-S3 die sensor (±2 °C, self-heated,
+not ambient). The telemetry payload flags both — see `docs/API_CONTRACT.md`.
 
 ## Testing without hardware
 `mock/` has a Node server that speaks the same API + WebSocket with realistic
