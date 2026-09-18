@@ -56,9 +56,11 @@ pass/fail result (optional; omitted on units without a stored record).
 ```json
 {
   "apiVersion": 1,
-  "battery": { "percent": 78, "voltage": 3.92, "charging": false, "source": "MAX17048" },
+  "battery": { "percent": 78, "voltage": 3.92, "charging": false,
+               "source": "divider", "estimate": true, "usbPresent": false },
   "temperatureC": 27.4,
-  "temperatureSource": "TMP117",
+  "temperatureSource": "tmp117-led-ring",
+  "temperatureAtLedRing": true,
   "signalRssi": -47,
   "calibration": { "state": "valid", "ageSec": 640, "tempAtCalC": 27.1 },
   "busy": false,
@@ -67,6 +69,26 @@ pass/fail result (optional; omitted on units without a stored record).
 ```
 `calibration.state` ∈ `none | valid | stale`. `busy` = a scan/calibration is
 running (reject new commands with 409).
+
+**Battery and temperature are estimates on hardware rev `handsolder_v3`, and the
+payload says so.** The MAX17048 fuel gauge (leadless TDFN-8) and the TMP117
+(leadless WSON-6) were both removed in the hand-solder respin:
+
+| field | rev `combined_v2` | rev `handsolder_v3` |
+|---|---|---|
+| `battery.source` | `MAX17048` — coulomb-counted | `divider` — a 100k/100k divider on ADC1 |
+| `battery.estimate` | absent | `true`; percent comes from a voltage curve and sags under load |
+| `battery.usbPresent` | absent | VBUS sense, also on ADC1 |
+| `battery.charging` | inferred from charge rate | read from the MCP73831 STAT pin |
+| `temperatureSource` | `TMP117` | `tmp117-led-ring` — same part, now explicitly at the LED ring |
+| `temperatureAtLedRing` | absent | `true` normally; `false` means the TMP117 did not answer and the value is a die-sensor fallback that must **not** be used to correct a scan |
+
+The **battery** figure must not be presented as an instrument reading. Temperature
+is trustworthy again — the TMP117 is fitted at the LED ring, which is the
+temperature that actually governs LED flux and peak-wavelength drift — but only
+when `temperatureAtLedRing` is `true`. If it is `false` the part or the SDA/SCL
+pair of the inter-board link has failed, the reading is the MCU's own die sensor,
+and thermal correction of a scan must be skipped rather than applied to it.
 
 ### `GET /api/calibration` — current calibration detail
 ```json
@@ -136,6 +158,12 @@ device emits a WS `error` frame with `"error":"sensor"` **instead of** a
 `reflectance` is 0–1, calibration-applied (raw/white after dark subtraction).
 `raw` is the 24-bit ADS1220 count for diagnostics.
 
+`temperatureC` here is the LED-ring temperature from the TMP117, captured with
+the scan — this is the value thermal correction should use. Check
+`temperatureAtLedRing` in telemetry first: when it is `false` the figure is a
+die-sensor fallback and correction must be skipped. It is the instrument's
+internal temperature either way, never the soil or air temperature.
+
 ### `POST /api/selftest` — device self-test (synchronous)
 Checks each subsystem and returns the result directly (`409` if busy). The
 firmware reads a cached snapshot the main loop keeps fresh — including a **live
@@ -150,8 +178,8 @@ full set; run it with `NO_OPTICS=1` to emulate a device with no optical front en
   "op": "selftest-970",
   "overall": "warn",
   "checks": [
-    { "name": "Battery gauge", "status": "pass", "detail": "82%  ·  4.01 V" },
-    { "name": "Temperature sensor", "status": "pass", "detail": "27.3 °C" },
+    { "name": "Battery sense", "status": "pass", "detail": "82%  ·  4.01 V (divider estimate)" },
+    { "name": "LED-ring temperature", "status": "pass", "detail": "27.4 °C (TMP117 at LED ring)" },
     { "name": "Optical ADC", "status": "pass", "detail": "initialised" },
     { "name": "LED channels", "status": "pass", "detail": "8 channels" },
     { "name": "Calibration", "status": "warn", "detail": "not calibrated" }
@@ -190,8 +218,10 @@ Server→client frames, each an object with a `type`. Client may send
 
 - Telemetry tick (~1 Hz):
   ```json
-  { "type":"telemetry", "battery":{"percent":78,"voltage":3.92,"charging":false},
-    "temperatureC":27.4, "busy":false }
+  { "type":"telemetry",
+    "battery":{"percent":78,"voltage":3.92,"charging":false,
+               "estimate":true,"usbPresent":false},
+    "temperatureC":27.4, "temperatureSource":"esp32s3-die", "busy":false }
   ```
 - Calibration progress:
   ```json

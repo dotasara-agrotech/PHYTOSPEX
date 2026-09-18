@@ -27,15 +27,25 @@ spectrometer. App first, then firmware. Lives in
   mock device unblocks app dev without hardware.
 
 ## Device facts (from the PCB netlists — ground truth)
-- MCU/radio: **ESP32-S3-WROOM-1** (WiFi+BLE → hosts SoftAP hotspot).
-- Power: **18650** cell, **MAX17048** fuel gauge (battery %/V), **MCP73831**
-  charger, **DW01A/FS8205** protection, USB-C, **TPS63020** buck-boost.
-- Optical: 8 LEDs **405/470/530/590/660/740/850/940 nm**, **BPW34S** photodiode,
-  **OPA381** TIA, **ADS1220** 24-bit ADC, **74HC595** LED channel driver.
-- Thermal: **TMP117** precision temp sensor.
-- UI: **WS2812B** RGB status LED, one button (SW1).
-- Mechanics: 3 stacked 50×50 mm boards; board1 UI/charging, board2 core/digital,
-  board3 optical/analog. Fab-ready (DRC clean).
+Current revision is **`handsolder_v3`** — `~/pcb phytospex/kicad/handsolder_v3`,
+generated from `design.py`. See `RESPIN_NOTES.md` there for the full rationale.
+The older `combined_v2` is kept untouched for reference.
+
+- MCU/radio: **ESP32-S3-WROOM-1-N16R8** (16 MB flash, 8 MB octal PSRAM; WiFi+BLE
+  → hosts SoftAP hotspot). IO33–IO37 are reserved by the PSRAM.
+- Power: **18650** cell, **MCP73831** charger, **DW01A/FS8205** protection,
+  USB-C, and a **buck-boost module on header J4** (the TPS63001 was leadless).
+  Battery level is a **100k/100k divider on ADC1**, not a fuel gauge.
+- Optical: 8 LEDs **405/470/530/590/660/740/850/940 nm** on a 10.5 mm ring around
+  a **BPW34S** photodiode (both on the board's back face, geometry unchanged from
+  v2), **OPA333** TIA, **ADS1220** 24-bit ADC, **74HC595** LED channel driver.
+- Analog rail: **MCP1700-3002E/TO** in TO-92 (replaced the 1×1 mm TPS7A2030).
+- Thermal: **no dedicated sensor** — the TMP117 was removed. Temperature is the
+  ESP32-S3 die sensor: ±2 °C, self-heated, trend only.
+- UI: **WS2812B** RGB status LED, user button (SW1), plus **BOOT (SW2)** and
+  **RESET (SW3)** — v2 had no way into download mode.
+- Mechanics: 3 stacked **70×70 mm** boards joined by **2.54 mm headers and dupont
+  jumpers**; board1 UI/charging, board2 core/digital, board3 optical/analog.
 
 ## Flow (canonical)
 Splash → Login(+Guest) → Home → Connect(WiFi scan) → Device detail

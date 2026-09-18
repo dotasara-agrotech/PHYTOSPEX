@@ -60,6 +60,7 @@ if (NO_OPTICS) logEvent("error", "optic", "ADC not responding at boot");
 
 let battery = 82;
 let charging = false;
+// TMP117 at the LED ring: close to ambient, drifting slightly as the LEDs warm.
 let temperatureC = 27.3;
 let calibration = { state: "none", ageSec: 0, tempAtCalC: 0, white: false, dark: false, calMs: 0 };
 let busy = false;
@@ -122,7 +123,7 @@ function runFactoryTest(mode) {
     apiVersion: 1, pass: failures.length === 0, mode, serial: effectiveSerial(),
     provisioned: !!factory.serial, batch: factory.batch, fw: fwVersion, hwRev: HW_REV,
     atMs: uptime(), mac: MOCK_MAC,
-    subsystems: { adc: !NO_OPTICS, fuelGauge: true, temperature: true, wifiAp: true, ble: true,
+    subsystems: { adc: !NO_OPTICS, batterySense: true, ledRingTemperature: true, wifiAp: true, ble: true,
                   batteryVolts: 3.4 + battery / 100 * 0.75, temperatureC },
     channels, passedChannels: passed, ofChannels: CHANNELS.length,
   };
@@ -149,8 +150,9 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET" && url === "/api/telemetry") {
     return send(200, {
       apiVersion: 1,
-      battery: { percent: Math.round(battery), voltage: 3.4 + battery / 100 * 0.75, charging, source: "MAX17048" },
-      temperatureC, temperatureSource: "TMP117",
+      battery: { percent: Math.round(battery), voltage: 3.4 + battery / 100 * 0.75, charging,
+                 source: "divider", estimate: true, usbPresent: charging },
+      temperatureC, temperatureSource: "tmp117-led-ring", temperatureAtLedRing: true,
       calibration: { state: calStr(), ageSec: ageSec(), tempAtCalC: calibration.tempAtCalC },
       busy, uptimeMs: uptime(),
     });
@@ -195,8 +197,8 @@ const server = http.createServer((req, res) => {
       if (busy) return send(409, { apiVersion: 1, error: "busy", message: "Busy" });
       const cal = calStr();
       const checks = [
-        { name: "Battery gauge", status: "pass", detail: `${Math.round(battery)}%  ·  ${(3.4 + battery / 100 * 0.75).toFixed(2)} V` },
-        { name: "Temperature sensor", status: "pass", detail: `${temperatureC.toFixed(1)} °C` },
+        { name: "Battery sense", status: "pass", detail: `${Math.round(battery)}%  ·  ${(3.4 + battery / 100 * 0.75).toFixed(2)} V (divider estimate)` },
+        { name: "LED-ring temperature", status: "pass", detail: `${temperatureC.toFixed(1)} °C (TMP117 at LED ring)` },
         { name: "Optical ADC", status: NO_OPTICS ? "fail" : "pass", detail: NO_OPTICS ? "not responding — check the ADC/wiring" : "ADS1220 responding" },
         { name: "LED channels", status: NO_OPTICS ? "fail" : "pass", detail: NO_OPTICS ? "no photodiode response — LEDs or sensor not working" : "8 / 8 responding" },
         { name: "Calibration", status: cal === "none" ? "warn" : "pass", detail: cal === "none" ? "not calibrated" : cal },
@@ -298,7 +300,10 @@ wss.on("connection", (c) => c.on("message", (m) => { if (String(m).includes("pin
 setInterval(() => {
   if (!charging) battery = Math.max(3, battery - 0.02);
   temperatureC = 27.3 + Math.sin(Date.now() / 20000) * 0.4;
-  broadcast({ type: "telemetry", battery: { percent: Math.round(battery), voltage: 3.4 + battery / 100 * 0.75, charging }, temperatureC, busy });
+  broadcast({ type: "telemetry",
+              battery: { percent: Math.round(battery), voltage: 3.4 + battery / 100 * 0.75, charging,
+                         estimate: true, usbPresent: charging },
+              temperatureC, temperatureSource: "tmp117-led-ring", busy });
 }, 1000);
 
 function runCalibration(type, op) {

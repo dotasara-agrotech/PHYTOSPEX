@@ -101,10 +101,15 @@ namespace {
             if (warn) anyWarn = true;
         };
 
-        addCheck("Battery gauge", t.batteryValid, false,
-                 t.batteryValid ? (String(t.batteryPercent) + "%  ·  " + String(t.batteryVoltage, 2) + " V") : "no reading");
-        addCheck("Temperature sensor", t.temperatureValid, false,
-                 t.temperatureValid ? (String(t.temperatureC, 1) + " C") : "no reading");
+        addCheck("Battery sense", t.batteryValid, false,
+                 t.batteryValid ? (String(t.batteryPercent) + "%  ·  " + String(t.batteryVoltage, 2) + " V (divider estimate)")
+                                : "no reading — check the cell and the J12 VBATS jumper");
+        // A real fault: no TMP117 means no thermal correction, and it also
+        // implicates the SDA/SCL pair of the inter-board jumper link.
+        addCheck("LED-ring temperature", t.temperatureAtLedRing, false,
+                 t.temperatureAtLedRing
+                     ? (String(t.temperatureC, 1) + " C (TMP117 at LED ring)")
+                     : "TMP117 not responding - check it and the J3/J1 SDA+SCL jumpers");
         // Real checks from the live optical probe — a board with no photodiode/
         // LEDs/ADC now FAILS here instead of falsely passing.
         addCheck("Optical ADC", optic.adcResponding, false,
@@ -131,9 +136,12 @@ namespace {
         b["percent"] = t.batteryPercent;
         b["voltage"] = t.batteryVoltage;
         b["charging"] = t.charging;
-        b["source"] = "MAX17048";
+        b["source"] = "divider";       // 100k/100k on ADC1, not a fuel gauge
+        b["estimate"] = t.batteryIsEstimate;
+        b["usbPresent"] = t.usbPresent;
         doc["temperatureC"] = t.temperatureC;
-        doc["temperatureSource"] = "TMP117";
+        doc["temperatureSource"] = t.temperatureAtLedRing ? "tmp117-led-ring" : "esp32s3-die";
+        doc["temperatureAtLedRing"] = t.temperatureAtLedRing;
         JsonObject c = doc["calibration"].to<JsonObject>();
         c["state"] = calStr(cal);
         c["ageSec"] = age;
@@ -491,7 +499,10 @@ void wsTelemetry(const Telemetry& t, CalState cal, bool busy) {
     b["percent"] = t.batteryPercent;
     b["voltage"] = t.batteryVoltage;
     b["charging"] = t.charging;
+    b["estimate"] = t.batteryIsEstimate;
+    b["usbPresent"] = t.usbPresent;
     doc["temperatureC"] = t.temperatureC;
+    doc["temperatureSource"] = t.temperatureAtLedRing ? "tmp117-led-ring" : "esp32s3-die";
     doc["busy"] = busy;
     String out; serializeJson(doc, out);
     ws.textAll(out);
