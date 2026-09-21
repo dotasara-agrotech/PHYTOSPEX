@@ -52,7 +52,15 @@ const SHARED_UI = path.join(ROOT, "shared", "ui");
 // ---------------------------------------------------------------------------
 const BUDGETS = {
   // Per-portal first load: everything index.html pulls in, plus index.html.
-  wire: 36 * 1024,       // 36,864 B — worst portal today 31,902 (13% headroom)
+  // 37,888 B. Raised from 36 kB: the grower portal crossed it fixing a login
+  // that could not be completed at all. Hidden steps now disable their inputs
+  // as well as hiding them, because `hidden` does not bar a field from
+  // constraint validation — the required password input, cleared on purpose
+  // after step one, left the form permanently invalid, so the browser refused
+  // to fire submit and the Continue button did nothing on every step after the
+  // password. No request, no error, no console line. These bytes buy staff
+  // being able to sign in, and hidden fields leaving the tab order with them.
+  wire: 37 * 1024,
   // 92,160 B — worst portal today 82,226 (hr-portal).
   //
   // This went to 94 kB in J20 and is back. The raise was honest — hr-portal was
