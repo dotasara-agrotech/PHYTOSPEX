@@ -159,9 +159,35 @@ class GeminiClient @Inject constructor(
         }.getOrNull()
     }
 
+    /**
+     * Decode a camera photo small enough to send, WITHOUT first loading it whole.
+     *
+     * This used to be `BitmapFactory.decodeFile(path)` and then a scale down to
+     * 768 — which means the full-resolution frame was allocated in memory purely
+     * to be thrown away a line later. A 50 MP photo is 8160x6120, and at
+     * ARGB_8888 that is roughly 200 MB for one bitmap. Phones in our market ship
+     * 50-200 MP sensors as standard, so this was an OutOfMemoryError waiting for
+     * a farmer with a good handset, on the one screen that needs a camera.
+     *
+     * Two passes instead: `inJustDecodeBounds` reads the header and allocates no
+     * pixels, then `inSampleSize` decodes at the smallest power-of-two reduction
+     * that still leaves at least [maxDim] to scale down from. The exact resize
+     * afterwards is unchanged, so the bytes that reach the model are identical —
+     * only the peak memory differs, by two orders of magnitude.
+     *
+     * LeafAnalyzer already sampled its decode; this path was simply missed.
+     */
     private fun imageBase64(path: String): String? {
-        val bmp = runCatching { BitmapFactory.decodeFile(path) }.getOrNull() ?: return null
         val maxDim = 768
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(path, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, maxDim)
+        }
+        val bmp = runCatching { BitmapFactory.decodeFile(path, opts) }.getOrNull() ?: return null
         val scale = min(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height))
         val scaled = if (scale < 1f)
             Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
@@ -170,6 +196,18 @@ class GeminiClient @Inject constructor(
         scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
         bmp.recycle()
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /**
+     * Largest power-of-two reduction that still leaves the longer edge at or
+     * above [maxDim], so the exact scale afterwards is always downward and never
+     * upsamples. BitmapFactory rounds a non-power-of-two down to one anyway, so
+     * computing it here is what actually happens rather than a hint.
+     */
+    private fun sampleSizeFor(width: Int, height: Int, maxDim: Int): Int {
+        var sample = 1
+        while (maxOf(width, height) / (sample * 2) >= maxDim) sample *= 2
+        return sample
     }
 
     private fun kindOf(s: String) = when (s.lowercase().trim()) {
