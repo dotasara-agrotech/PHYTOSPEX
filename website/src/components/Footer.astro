@@ -63,6 +63,10 @@ const year = new Date().getFullYear();
         <ul class="site-footer__list">
           <li><a href={localePath(locale, "/legal/privacy")}>{t("legal.privacy")}</a></li>
           <li><a href={localePath(locale, "/legal/terms")}>{t("legal.terms")}</a></li>
+          {/* Google Play requires the account-deletion route to be reachable
+              without signing in, and a footer link on every page is the most
+              reachable it gets. */}
+          <li><a href={localePath(locale, "/legal/account-deletion")}>{t("legal.deletion")}</a></li>
           <li><a href={`mailto:${company.email}`}>{company.email}</a></li>
         </ul>
       </nav>
