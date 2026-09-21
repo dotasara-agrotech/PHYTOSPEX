@@ -42,13 +42,26 @@
 #    rejects a bundle whose versionCode it has already seen, and there is no way
 #    to reuse one. See the note on it in build.gradle.kts.
 #
-# Uploading to Play is deliberately manual for now: it needs a Play Console
-# service account that cannot exist until the console account itself does. Once
-# it does, add an upload step here and the release becomes one dispatch.
+# 4. Uploading to Play is opt-in per run — tick "Upload" on the dispatch. It
+#    authenticates with Workload Identity Federation, so there is no service
+#    account key to store or rotate; see the upload steps at the bottom. The
+#    service account must be linked once in Play Console -> Setup -> API access
+#    and granted "Release apps to testing tracks". Until that is done the upload
+#    fails on opening an edit, and says so.
 name: Android release
 
 on:
   workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Upload the bundle to Google Play'
+        type: boolean
+        default: false
+      track:
+        description: 'Play track to upload to'
+        type: choice
+        default: internal
+        options: [internal, alpha, beta, production]
   push:
     tags: ['android-v*']
 
@@ -58,6 +71,10 @@ concurrency:
 
 permissions:
   contents: read
+  # Required for Workload Identity Federation: the job exchanges a GitHub OIDC
+  # token for a short-lived Google credential. There is no service account key
+  # anywhere in this repo, and the org policy forbids creating one.
+  id-token: write
 
 jobs:
   bundle:
@@ -174,6 +191,72 @@ jobs:
           path: android-app/app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
           retention-days: 90
+
+      # ── Upload to Google Play ────────────────────────────────────────────────
+      #
+      # Opt-in per run: building a bundle and publishing one are different
+      # decisions, and a workflow that always uploads makes "let me just check it
+      # compiles" into a release.
+      #
+      # Auth is Workload Identity Federation, not a service account key. The org
+      # policy forbids key creation (CUSTOM_ORG_POLICY_VIOLATION), which is the
+      # right policy: a long-lived credential with Play release rights sitting in
+      # CI secrets is exactly the thing worth not having. GitHub mints an OIDC
+      # token, Google exchanges it for a credential that expires in an hour, and
+      # the trust is scoped to this one repository — see the principalSet on
+      # play-publisher's IAM policy. Nothing to rotate, nothing to leak.
+      #
+      # Both values below are repo VARIABLES, not secrets. A provider path and a
+      # service account email are not credentials; filing them as secrets would
+      # only make them harder to audit.
+      - name: Authenticate to Google
+        if: inputs.upload
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PUBLISHER_SA }}
+
+      # Four REST calls rather than a third-party action: every action that
+      # publishes to Play wants a JSON key, which is the thing we deliberately do
+      # not have. curl and jq are on the runner already, so this adds no
+      # dependency and nothing new to trust with release rights.
+      - name: Upload the bundle to Play
+        if: inputs.upload
+        working-directory: android-app
+        env:
+          PKG: com.dotasara.phytospex
+          TRACK: ${{ inputs.track }}
+        run: |
+          set -euo pipefail
+          AAB=$(find app/build/outputs/bundle/release -name '*.aab' | head -1)
+          TOKEN=$(gcloud auth print-access-token)
+          API="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG"
+          auth=(-H "Authorization: Bearer $TOKEN")
+
+          echo "::group::Open edit"
+          EDIT=$(curl -sS -X POST "${auth[@]}" -H "Content-Length: 0" "$API/edits" | jq -r .id)
+          test "$EDIT" != "null" -a -n "$EDIT" || { echo "::error::could not open an edit — is play-publisher linked in Play Console?"; exit 1; }
+          echo "edit $EDIT"; echo "::endgroup::"
+
+          echo "::group::Upload bundle"
+          VC=$(curl -sS -X POST "${auth[@]}" \
+                 -H "Content-Type: application/octet-stream" \
+                 --data-binary @"$AAB" \
+                 "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$PKG/edits/$EDIT/bundles?uploadType=media" \
+               | jq -r .versionCode)
+          test "$VC" != "null" -a -n "$VC" || { echo "::error::bundle upload failed"; exit 1; }
+          echo "uploaded versionCode $VC"; echo "::endgroup::"
+
+          echo "::group::Assign to $TRACK"
+          curl -sS -X PUT "${auth[@]}" -H "Content-Type: application/json" \
+            -d "{\"track\":\"$TRACK\",\"releases\":[{\"versionCodes\":[\"$VC\"],\"status\":\"completed\"}]}" \
+            "$API/edits/$EDIT/tracks/$TRACK" | jq -c .
+          echo "::endgroup::"
+
+          # Until this commits, nothing above is visible in the console and
+          # nothing has shipped. An edit left uncommitted simply expires.
+          curl -sS -X POST "${auth[@]}" -H "Content-Length: 0" "$API/edits/$EDIT:commit" | jq -c .
+          echo "versionCode $VC is live on the $TRACK track"
 
       # The keystore is on a throwaway runner, but leaving a decrypted signing
       # key and four plaintext passwords in the workspace for the remaining
