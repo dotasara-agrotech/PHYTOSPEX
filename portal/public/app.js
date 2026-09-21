@@ -153,7 +153,15 @@ let loginStage = "password";
 const LOGIN_STAGES = ["password", "enrol", "recovery", "verify", "changepw"];
 const setStage = (s) => {
   loginStage = s;
-  LOGIN_STAGES.forEach((x) => { $(`login-step-${x}`).hidden = x !== s; });
+  // Disable, don't just hide. `hidden` does not bar an input from validation, so
+  // the required password field — cleared on purpose after sign-in — kept the
+  // form invalid from the verify step on and the browser silently refused to
+  // submit. Every login step holds inputs only.
+  LOGIN_STAGES.forEach((x) => {
+    const live = x === s, step = $(`login-step-${x}`);
+    step.hidden = !live;
+    step.querySelectorAll("input").forEach((el) => { el.disabled = !live; });
+  });
   $("login-submit").textContent =
     s === "password" ? "Sign in"
       : s === "recovery" ? "I have saved them"
