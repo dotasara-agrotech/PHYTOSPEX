@@ -171,27 +171,11 @@ async function afterMfa() {
   const r = await fetch("/api/v1/staff/me", { headers: { Authorization: `Bearer ${token}` } });
   const j = await r.json().catch(() => ({}));
 
-  // A FAILING /staff/me USED TO BE IGNORED HERE, and that produced the worst
-  // possible symptom: the correct TOTP code was accepted, this call 401'd, and
-  // the code below ran anyway — storing a dead token, resetting the form to the
-  // password step and starting the panel with no staff record. To the person
-  // signing in, Continue did nothing at all. No error, no progress, nothing in
-  // the console. A button that silently does nothing is the hardest kind of
-  // failure to report and the hardest to diagnose from a bug report.
-  //
-  // The cause is usually not the code the user typed. totp/verify marks the
-  // session mfaOk, so for that flag to be missing one request later the write
-  // has to be invisible to the next read — which is what happens when staff
-  // sessions live in a per-instance JSON store (db.js) and the portal runs more
-  // than one instance, or on a filesystem that does not persist. The message
-  // says so, because the person who sees it is the operator.
-  //
-  // The server's own message is kept but NOT used on its own: /staff/me answers
-  // a rejected session with "Staff sign-in required.", which is the one sentence
-  // guaranteed to mislead here — the reader has just signed in and just cleared
-  // MFA, so being told to sign in sends them back to re-check a password that
-  // was never the problem. Name the contradiction instead, and keep the server's
-  // words as detail rather than as the headline.
+  // Ignoring a failed /staff/me here made Continue do nothing at all: dead token
+  // stored, form reset, panel started with no staff. Not the user's code — the
+  // session is written by totp/verify and lost before this read, which is what a
+  // per-instance session store does across instances. Don't lead with the
+  // server's "Staff sign-in required": they just signed in.
   if (!r.ok || !j.staff) {
     const detail = j.message ? ` — ${j.message}` : "";
     return `Your code was accepted, but the session was then rejected (HTTP ${r.status}${detail}). This is not your password or your code. Check the portal logs: if it runs more than one instance, staff sessions are stored per-instance and do not survive the hop.`;
