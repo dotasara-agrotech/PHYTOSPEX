@@ -1,0 +1,186 @@
+# Android release — builds the signed Play Store bundle (.aab).
+#
+# Why this is a separate workflow from android.yml:
+#
+#   android.yml is the PR gate. It compiles, tests, lints and runs a release
+#   build through R8 so a broken keep-rule surfaces on the pull request — but it
+#   signs nothing, because the signing key must not be in reach of a workflow
+#   that any branch can trigger. This workflow is the only place the upload key
+#   is decrypted, and it only runs when a human dispatches it or tags a release.
+#
+# Why .aab and not .apk: Play has not accepted APKs for new apps since August
+# 2021. `bundleRelease` is the task that matters; `assembleRelease` output is for
+# sideloading and field testing only.
+#
+# ── One-time setup before this can run ─────────────────────────────────────────
+#
+# 1. Create the UPLOAD key. This is NOT the key Play distributes with — Play App
+#    Signing holds that one and it never leaves Google. Losing the upload key is
+#    recoverable (support resets it); losing an app signing key without Play App
+#    Signing would end the app. Enrol in Play App Signing.
+#
+#      keytool -genkeypair -v \
+#        -keystore phytospex-upload.jks \
+#        -alias phytospex-upload \
+#        -keyalg RSA -keysize 4096 -validity 10000 \
+#        -dname "CN=Dotasara Agrotech Private Limited, O=Dotasara Agrotech Private Limited, L=Sikar, ST=Rajasthan, C=IN"
+#
+#    Keep phytospex-upload.jks and its passwords in a password manager. It is
+#    NOT in this repo and must never be — .gitignore already covers *.jks.
+#
+# 2. Put it in GitHub as repository secrets (Settings → Secrets → Actions):
+#
+#      base64 -i phytospex-upload.jks | pbcopy     # → RELEASE_KEYSTORE_BASE64
+#
+#      RELEASE_KEYSTORE_BASE64   the line above
+#      RELEASE_STORE_PASSWORD    the keystore password
+#      RELEASE_KEY_ALIAS         phytospex-upload
+#      RELEASE_KEY_PASSWORD      the key password (same as the store password
+#                                unless you chose otherwise)
+#
+# 3. Bump `versionCode` in app/build.gradle.kts before every release. Play
+#    rejects a bundle whose versionCode it has already seen, and there is no way
+#    to reuse one. See the note on it in build.gradle.kts.
+#
+# Uploading to Play is deliberately manual for now: it needs a Play Console
+# service account that cannot exist until the console account itself does. Once
+# it does, add an upload step here and the release becomes one dispatch.
+name: Android release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['android-v*']
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    # The signing secrets live in this environment, so a reviewer can require
+    # approval on it and the key cannot be used by a push nobody looked at.
+    environment: play-release
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Fail here rather than 40 minutes later with a debug-signed bundle Play
+      # will reject. build.gradle.kts falls back to the debug key when
+      # RELEASE_STORE_FILE is missing, which is right for a clean checkout and
+      # completely wrong for this workflow.
+      - name: The signing key must be present
+        env:
+          KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KEYSTORE" ]       || missing="$missing RELEASE_KEYSTORE_BASE64"
+          [ -n "$STORE_PASSWORD" ] || missing="$missing RELEASE_STORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ]      || missing="$missing RELEASE_KEY_ALIAS"
+          [ -n "$KEY_PASSWORD" ]   || missing="$missing RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing signing secrets:$missing"
+            echo "Without these the build would silently fall back to the debug"
+            echo "key and produce a bundle the Play Console refuses. See the"
+            echo "setup notes at the top of this workflow."
+            exit 1
+          fi
+
+      - name: Decode the upload keystore
+        working-directory: android-app
+        run: |
+          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 --decode > upload.jks
+          # Never print the key or its fingerprint; size alone proves it decoded.
+          test -s upload.jks || { echo "::error::keystore decoded to nothing"; exit 1; }
+
+      - name: Write local.properties
+        working-directory: android-app
+        env:
+          PORTAL_BASE_URL: ${{ secrets.PORTAL_BASE_URL }}
+          DEVICE_BASE_URL: ${{ secrets.DEVICE_BASE_URL }}
+        run: |
+          {
+            echo "PORTAL_BASE_URL=${PORTAL_BASE_URL:-https://admin.dotasaraagrotech.in}"
+            echo "DEVICE_BASE_URL=${DEVICE_BASE_URL:-http://192.168.4.1}"
+            echo "RELEASE_STORE_FILE=upload.jks"
+            echo "RELEASE_STORE_PASSWORD=${{ secrets.RELEASE_STORE_PASSWORD }}"
+            echo "RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}"
+            echo "RELEASE_KEY_PASSWORD=${{ secrets.RELEASE_KEY_PASSWORD }}"
+          } > local.properties
+
+      # The PR gate already ran these on the commit, but a release is worth the
+      # four minutes: a dispatch can target any ref, including one that never
+      # went through a pull request.
+      - name: Unit tests
+        working-directory: android-app
+        run: ./gradlew testReleaseUnitTest --stacktrace
+
+      - name: Lint
+        working-directory: android-app
+        run: ./gradlew lint --stacktrace
+
+      # Both outputs from one invocation: the .aab is what Play takes, and the
+      # .apk is what a pilot grower installs from WhatsApp. They are signed with
+      # the same key and built from the same commit, which is the point — a
+      # sideloaded build that diverges from the store build is a support call
+      # nobody can reproduce.
+      - name: Bundle release (.aab) and sideload APK
+        working-directory: android-app
+        run: ./gradlew bundleRelease assembleRelease --stacktrace
+
+      # An unsigned or debug-signed bundle looks identical until Play rejects it.
+      # jarsigner reports the signer chain, and the run log should show the
+      # company CN — not "Android Debug".
+      - name: Verify the bundle is signed with the upload key
+        working-directory: android-app
+        run: |
+          aab=$(find app/build/outputs/bundle/release -name '*.aab' | head -1)
+          test -n "$aab" || { echo "::error::no .aab was produced"; exit 1; }
+          echo "bundle: $aab"
+          jarsigner -verify -verbose:summary "$aab" | tail -20
+          if jarsigner -verify -certs "$aab" | grep -qi "Android Debug"; then
+            echo "::error::bundle is DEBUG-signed — Play will reject it"
+            exit 1
+          fi
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: phytospex-release-aab
+          path: android-app/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 90
+
+      # A release APK alongside it, for the growers who sideload from WhatsApp
+      # during pilots and are not going through Play.
+      - name: Upload the sideload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: phytospex-release-apk
+          path: android-app/app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
+          retention-days: 90
+
+      # The keystore is on a throwaway runner, but leaving a decrypted signing
+      # key and four plaintext passwords in the workspace for the remaining
+      # steps to trip over is not a habit worth having.
+      - name: Shred the key material
+        if: always()
+        working-directory: android-app
+        run: |
+          rm -f upload.jks local.properties
+          echo "removed keystore and local.properties"
