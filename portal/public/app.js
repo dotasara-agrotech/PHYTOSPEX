@@ -170,15 +170,43 @@ const setStage = (s) => {
 async function afterMfa() {
   const r = await fetch("/api/v1/staff/me", { headers: { Authorization: `Bearer ${token}` } });
   const j = await r.json().catch(() => ({}));
-  if (r.ok && j.staff && j.staff.mustChangePassword) {
+
+  // A FAILING /staff/me USED TO BE IGNORED HERE, and that produced the worst
+  // possible symptom: the correct TOTP code was accepted, this call 401'd, and
+  // the code below ran anyway — storing a dead token, resetting the form to the
+  // password step and starting the panel with no staff record. To the person
+  // signing in, Continue did nothing at all. No error, no progress, nothing in
+  // the console. A button that silently does nothing is the hardest kind of
+  // failure to report and the hardest to diagnose from a bug report.
+  //
+  // The cause is usually not the code the user typed. totp/verify marks the
+  // session mfaOk, so for that flag to be missing one request later the write
+  // has to be invisible to the next read — which is what happens when staff
+  // sessions live in a per-instance JSON store (db.js) and the portal runs more
+  // than one instance, or on a filesystem that does not persist. The message
+  // says so, because the person who sees it is the operator.
+  //
+  // The server's own message is kept but NOT used on its own: /staff/me answers
+  // a rejected session with "Staff sign-in required.", which is the one sentence
+  // guaranteed to mislead here — the reader has just signed in and just cleared
+  // MFA, so being told to sign in sends them back to re-check a password that
+  // was never the problem. Name the contradiction instead, and keep the server's
+  // words as detail rather than as the headline.
+  if (!r.ok || !j.staff) {
+    const detail = j.message ? ` — ${j.message}` : "";
+    return `Your code was accepted, but the session was then rejected (HTTP ${r.status}${detail}). This is not your password or your code. Check the portal logs: if it runs more than one instance, staff sessions are stored per-instance and do not survive the hop.`;
+  }
+
+  if (j.staff.mustChangePassword) {
     setStage("changepw");
     $("login-pw-current").focus();
-    return;
+    return null;
   }
   localStorage.setItem(TOKEN_KEY, token);
-  staffMe = j.staff || staffMe;
+  staffMe = j.staff;
   setStage("password");
   startApp();
+  return null;
 }
 
 const postJson = async (url, body, tok) => {
@@ -229,7 +257,8 @@ $("login-form").addEventListener("submit", async (e) => {
     }
 
     if (loginStage === "recovery") {           // codes acknowledged; session is live
-      await afterMfa();
+      const err = await afterMfa();
+      if (err) fail(err);
       return;
     }
 
@@ -240,7 +269,8 @@ $("login-form").addEventListener("submit", async (e) => {
       const r = await postJson(url, { code }, token);
       if (!r.ok) return fail(r.body.message);
       $("login-verify-code").value = "";
-      await afterMfa();
+      const err = await afterMfa();
+      if (err) fail(err);
       return;
     }
 
@@ -253,7 +283,8 @@ $("login-form").addEventListener("submit", async (e) => {
       // we hold is dead unless we take the new one.
       if (r.body.token) token = r.body.token;
       $("login-pw-current").value = ""; $("login-pw-next").value = "";
-      await afterMfa();
+      const err = await afterMfa();
+      if (err) fail(err);
     }
   } catch { fail("Network error — is the portal running?"); }
 });
