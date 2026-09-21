@@ -170,15 +170,27 @@ const setStage = (s) => {
 async function afterMfa() {
   const r = await fetch("/api/v1/staff/me", { headers: { Authorization: `Bearer ${token}` } });
   const j = await r.json().catch(() => ({}));
-  if (r.ok && j.staff && j.staff.mustChangePassword) {
+
+  // Ignoring a failed /staff/me here made Continue do nothing at all: dead token
+  // stored, form reset, panel started with no staff. Not the user's code — the
+  // session is written by totp/verify and lost before this read, which is what a
+  // per-instance session store does across instances. Don't lead with the
+  // server's "Staff sign-in required": they just signed in.
+  if (!r.ok || !j.staff) {
+    const detail = j.message ? ` — ${j.message}` : "";
+    return `Your code was accepted, but the session was then rejected (HTTP ${r.status}${detail}). This is not your password or your code. Check the portal logs: if it runs more than one instance, staff sessions are stored per-instance and do not survive the hop.`;
+  }
+
+  if (j.staff.mustChangePassword) {
     setStage("changepw");
     $("login-pw-current").focus();
-    return;
+    return null;
   }
   localStorage.setItem(TOKEN_KEY, token);
-  staffMe = j.staff || staffMe;
+  staffMe = j.staff;
   setStage("password");
   startApp();
+  return null;
 }
 
 const postJson = async (url, body, tok) => {
@@ -229,7 +241,8 @@ $("login-form").addEventListener("submit", async (e) => {
     }
 
     if (loginStage === "recovery") {           // codes acknowledged; session is live
-      await afterMfa();
+      const err = await afterMfa();
+      if (err) fail(err);
       return;
     }
 
@@ -240,7 +253,8 @@ $("login-form").addEventListener("submit", async (e) => {
       const r = await postJson(url, { code }, token);
       if (!r.ok) return fail(r.body.message);
       $("login-verify-code").value = "";
-      await afterMfa();
+      const err = await afterMfa();
+      if (err) fail(err);
       return;
     }
 
@@ -253,7 +267,8 @@ $("login-form").addEventListener("submit", async (e) => {
       // we hold is dead unless we take the new one.
       if (r.body.token) token = r.body.token;
       $("login-pw-current").value = ""; $("login-pw-next").value = "";
-      await afterMfa();
+      const err = await afterMfa();
+      if (err) fail(err);
     }
   } catch { fail("Network error — is the portal running?"); }
 });
