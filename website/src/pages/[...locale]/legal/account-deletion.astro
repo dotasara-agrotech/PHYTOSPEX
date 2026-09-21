@@ -1,0 +1,157 @@
+---
+import Base from "../../../layouts/Base.astro";
+import { localeFrom, localePath, localePaths, useTranslations } from "../../../i18n";
+import { company } from "../../../data/company";
+
+/**
+ * Google Play requires this page, and requires it to be reachable WITHOUT
+ * signing in.
+ *
+ * The rule: any app that lets a person create an account must publish a URL
+ * where that person can request the account and its data be deleted — and the
+ * URL goes in the Play Console's Data safety form, where it is checked. An
+ * in-app button is not sufficient on its own, because somebody who has
+ * uninstalled the app has no way to press it. That is the whole point of the
+ * requirement and the reason this is a public page rather than a portal screen.
+ *
+ * The app already deletes accounts from Settings → Privacy & data (see
+ * SettingsScreen and PrivacyViewModel.erase). That is the fast path and this
+ * page names it first, because a request by email takes days and a button takes
+ * a second. This exists for the uninstalled case and for the audit trail.
+ *
+ * ⚠ THE RETENTION TABLE BELOW IS A PROMISE. It has to match what
+ * PrivacyViewModel.erase actually does on the server and what the privacy
+ * notice says under "How long we keep it". If any of the three changes, all
+ * three change together — a deletion page that overstates what is erased is a
+ * DPDP problem, not a copy problem.
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+const t = useTranslations(locale);
+
+const updated = new Date(company.policyLastUpdated).toLocaleDateString(
+  locale === "hi" ? "hi-IN" : "en-IN",
+  { year: "numeric", month: "long", day: "numeric" },
+);
+
+/** What goes, and what survives — and for each survivor, why. */
+const retention = [
+  { what: t("deletion.table.account"), when: t("deletion.table.accountWhen") },
+  { what: t("deletion.table.scans"), when: t("deletion.table.scansWhen") },
+  { what: t("deletion.table.photos"), when: t("deletion.table.photosWhen") },
+  { what: t("deletion.table.aggregate"), when: t("deletion.table.aggregateWhen") },
+  { what: t("deletion.table.invoices"), when: t("deletion.table.invoicesWhen") },
+];
+
+const subject = encodeURIComponent(t("deletion.mailSubject"));
+---
+
+<Base
+  locale={locale}
+  path="/legal/account-deletion"
+  title={t("deletion.title")}
+  description={t("deletion.intro")}
+>
+  <section class="section">
+    <div class="wrap prose">
+      <h1>{t("deletion.title")}</h1>
+      <p class="small muted">{t("legal.lastUpdated")}: {updated}</p>
+
+      <p class="lede">{t("deletion.intro")}</p>
+
+      <h2>{t("deletion.inApp.title")}</h2>
+      <p>{t("deletion.inApp.body")}</p>
+
+      <h2>{t("deletion.byEmail.title")}</h2>
+      <p>{t("deletion.byEmail.body")}</p>
+      <p>
+        <a class="btn btn--primary" href={`mailto:${company.privacyEmail}?subject=${subject}`}>
+          {t("deletion.byEmail.cta")}
+        </a>
+      </p>
+      <p class="small muted">{t("deletion.byEmail.verify")}</p>
+
+      <h2>{t("deletion.what.title")}</h2>
+      <p>{t("deletion.what.body")}</p>
+
+      <table class="deletion__table">
+        <thead>
+          <tr>
+            <th scope="col">{t("deletion.table.colWhat")}</th>
+            <th scope="col">{t("deletion.table.colWhen")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            retention.map((r) => (
+              <tr>
+                <th scope="row">{r.what}</th>
+                <td>{r.when}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+
+      <h2>{t("deletion.device.title")}</h2>
+      <p>{t("deletion.device.body")}</p>
+
+      <h2>{t("privacy.s7.title")}</h2>
+      <p>{t("deletion.contact.body")}</p>
+      <p><a href={`mailto:${company.privacyEmail}`}>{company.privacyEmail}</a></p>
+      {
+        company.registeredAddress && (
+          <p class="small muted">
+            {company.legalName}
+            {company.cin ? ` · CIN ${company.cin}` : ""}
+            <br />
+            {company.registeredAddress}
+          </p>
+        )
+      }
+
+      <p class="small">
+        <a href={localePath(locale, "/legal/privacy")}>{t("legal.privacy")}</a>
+      </p>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .prose {
+    max-width: 72ch;
+  }
+
+  .prose h2 {
+    font-size: var(--step-h3);
+    margin-top: var(--s-8);
+  }
+
+  .deletion__table {
+    width: 100%;
+    margin-block: var(--s-6);
+    border-collapse: collapse;
+    font-size: var(--step-small);
+  }
+
+  .deletion__table th,
+  .deletion__table td {
+    padding: var(--s-3) var(--s-2);
+    text-align: start;
+    vertical-align: top;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .deletion__table thead th {
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+
+  .deletion__table tbody th {
+    font-weight: 400;
+    width: 40%;
+  }
+</style>

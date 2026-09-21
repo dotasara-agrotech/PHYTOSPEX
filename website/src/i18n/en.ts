@@ -286,11 +286,16 @@ export const en = {
   "privacy.intro":
     "This policy explains what personal data Dotasara Agrotech collects, why we collect it, and what you can do about it. It is written to meet the Digital Personal Data Protection Act, 2023.",
   "privacy.s1.title": "What we collect",
+  /* ⚠ THIS LIST IS LOAD-BEARING. Google Play's Data safety declaration must
+     match it item for item, and Play checks. If the app starts collecting
+     something new — or stops — this sentence changes in the same commit. The
+     camera, precise location and third-party model disclosures below are here
+     because the app genuinely does all three and the notice did not say so. */
   "privacy.s1.body":
-    "From this website: only what you type into an enquiry form — your name, phone number, optional email, the type of organisation you represent, your district and your message. From the PHYTOSPEX app, if you use it: your account identifier, the soil readings you take, and the plot labels and locations you choose to attach to them.",
+    "From this website: only what you type into an enquiry form — your name, phone number, optional email, the type of organisation you represent, your district and your message. From the PHYTOSPEX app, if you use it: your account identifier, the soil readings you take, and the plot labels you choose to attach to them. The app also asks for two permissions when a feature needs them, and only then — your camera, to photograph a leaf for the AI plant check, and your precise location, to tag a reading to the plot it came from and to find the PHYTOSPEX instrument over Wi-Fi.",
   "privacy.s2.title": "Why we collect it",
   "privacy.s2.body":
-    "Enquiry details are used to reply to you and to arrange a pilot or demonstration. App data is used to give you your results, keep your history, and — in aggregate and without identifying you — to improve the accuracy of our advisory.",
+    "Enquiry details are used to reply to you and to arrange a pilot or demonstration. App data is used to give you your results, keep your history, and — in aggregate and without identifying you — to improve the accuracy of our advisory. A leaf photograph is sent to Google's Gemini model to be read, because we do not run a vision model of our own. It is sent for that one request and we do not store it: what comes back, and all we keep, is a line of text describing what the model saw.",
   "privacy.s3.title": "What we do not do",
   "privacy.s3.body":
     "We do not sell your personal data. We do not share it with advertisers. We do not use your enquiry to add you to a marketing list you did not ask for.",
@@ -299,7 +304,7 @@ export const en = {
     "Personal data is stored on servers in India. Soil readings stay on your phone and are only sent to us if you are signed in and syncing.",
   "privacy.s5.title": "How long we keep it",
   "privacy.s5.body":
-    "Enquiries are kept for as long as we are in contact with you and for two years afterwards. App data is kept while your account is active. When you delete your account, your personal data is removed and any contribution to our aggregate models is anonymised.",
+    "Enquiries are kept for as long as we are in contact with you and for two years afterwards. App data is kept while your account is active. When you delete your account, your personal data is removed, your readings are stripped of their account link and their GPS coordinates, and what remains contributes to our aggregate models anonymously. You can delete your account from Settings inside the app, or by writing to us — the account deletion page sets out exactly what goes and what stays.",
   "privacy.s6.title": "Your rights",
   "privacy.s6.body":
     "You can ask us what data we hold about you, ask us to correct it, ask us to delete it, and withdraw consent you previously gave. Write to us and we will act within the timelines the DPDP Act sets.",
@@ -331,6 +336,51 @@ export const en = {
   "terms.s7.title": "Changes and contact",
   "terms.s7.body":
     "We may update these terms; the date above shows when they last changed. For any question about them, write to us at the address below.",
+
+  /* Account deletion. Google Play requires a public page for this — see the
+     header of legal/account-deletion.astro for why an in-app button is not
+     enough. Every claim below is checked against what the portal's
+     DELETE /api/v1/me actually does; do not soften or strengthen it here
+     without changing the code first. */
+  "deletion.title": "Delete your account and data",
+  "deletion.intro":
+    "You can delete your PHYTOSPEX account at any time, from inside the app or by writing to us. This page explains both routes, and exactly what is erased and what survives.",
+  "deletion.inApp.title": "From the app (fastest)",
+  "deletion.inApp.body":
+    "Open the PHYTOSPEX app and go to Settings → Privacy & data → Delete account. It asks you to confirm, then erases the account immediately and signs you out. Nothing else is needed and nobody has to approve it.",
+  "deletion.byEmail.title": "By email (if you have uninstalled the app)",
+  "deletion.byEmail.body":
+    "If the app is no longer on your phone, email us from the address your account uses and ask for it to be deleted. We act within thirty days, and usually within two working days.",
+  "deletion.byEmail.cta": "Email a deletion request",
+  "deletion.byEmail.verify":
+    "We will confirm it is your account before deleting anything — an unverified request is how somebody else erases your records.",
+  "deletion.mailSubject": "Delete my PHYTOSPEX account",
+  "deletion.what.title": "What is deleted, and what is not",
+  "deletion.what.body":
+    "Your account is removed outright. Your soil readings are not deleted — they are detached from you: your account link and the GPS coordinates are stripped, and what remains is an unattributed soil measurement that continues to inform the regional baselines other farmers see. This is deliberate, and it is the one thing on this page worth reading twice.",
+  "deletion.table.colWhat": "Data",
+  "deletion.table.colWhen": "What happens on deletion",
+  "deletion.table.account": "Account — your name, email address and password",
+  "deletion.table.accountWhen": "Deleted immediately. It cannot be recovered and signing in again creates a new, empty account.",
+  "deletion.table.scans": "Soil readings, plot labels and their GPS coordinates",
+  "deletion.table.scansWhen":
+    "The account link and the GPS coordinates are deleted. The measurement itself is kept, anonymously, for regional baselines. Note that a plot label you typed yourself stays attached to the reading, so avoid putting a person's name in one.",
+  "deletion.table.photos": "Leaf photographs",
+  "deletion.table.photosWhen":
+    "Nothing to delete — we never store them. A photo is sent for analysis, the written finding comes back, and the image is not retained by us.",
+  "deletion.table.aggregate": "Regional averages your readings contributed to",
+  "deletion.table.aggregateWhen":
+    "Kept. They are statistics across many farms with no way back to any individual, so there is nothing personal left in them to erase.",
+  "deletion.table.invoices": "Purchase and warranty records, if you bought a device",
+  "deletion.table.invoicesWhen":
+    "Kept for as long as Indian tax and company law requires us to keep them. Deleting your app account does not and cannot delete a tax invoice.",
+  "deletion.device.title": "Data on your own phone",
+  "deletion.device.body":
+    "Readings are stored on your phone as well as on our servers. Uninstalling the app removes everything it holds locally. Deleting your account does not by itself wipe the copy on a phone you are still signed in to — uninstall to do that.",
+  "deletion.contact.body":
+    "For anything on this page, or to raise a grievance about how we handled a request, write to us. You are entitled to an answer within the timelines the DPDP Act sets.",
+  "legal.deletion": "Delete your account",
+  "legal.deletionDesc": "How to erase your PHYTOSPEX account and what happens to the readings attached to it.",
 
   "legal.commerceNote":
     "Refund, shipping and warranty policies will be published alongside the online store. We are not selling through this site yet, so there is nothing for them to govern.",

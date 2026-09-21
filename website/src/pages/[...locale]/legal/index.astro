@@ -14,6 +14,10 @@ const t = useTranslations(locale);
 const policies = [
   { href: "/legal/privacy", title: t("legal.privacy"), desc: t("legal.privacyDesc") },
   { href: "/legal/terms", title: t("legal.terms"), desc: t("legal.termsDesc") },
+  // Not a policy, but it belongs on the hub: Google Play requires the deletion
+  // route to be findable from the site, and somebody looking for it will look
+  // under "Legal & privacy" before they think to search.
+  { href: "/legal/account-deletion", title: t("legal.deletion"), desc: t("legal.deletionDesc") },
 ];
 ---
 

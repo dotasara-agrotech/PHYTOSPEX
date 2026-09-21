@@ -39,7 +39,17 @@ android {
         // versionCode, not the file: installing an equal or lower code over an
         // existing install is treated as "no update", so the old app stays put
         // and it looks as though the APK did nothing.
-        versionCode = 2
+        //
+        // Starts at 1000, not 3, because Play burns a versionCode PERMANENTLY
+        // the moment it accepts a bundle — including into internal testing, and
+        // including a release you then discard. There is no way to reclaim one.
+        // 1 and 2 were the sideloaded WhatsApp builds; jumping to a round block
+        // leaves the low numbers unspent and room to renumber if the versioning
+        // scheme changes, which costs nothing now and cannot be undone later.
+        //
+        // versionName is what a person sees and is unrelated to this — it stays
+        // on its own track.
+        versionCode = 1000
         versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
