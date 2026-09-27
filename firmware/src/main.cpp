@@ -15,7 +15,10 @@
 #include "BleProvisioning.h"
 #include "EventLog.h"
 #include "Factory.h"
+#include "Display.h"
 #include "esp_system.h"
+#include "esp_sleep.h"
+#include "driver/rtc_io.h"
 
 namespace {
     Adafruit_NeoPixel status(1, PIN_STATUS_LED, NEO_GRB + NEO_KHZ800);
@@ -29,6 +32,33 @@ namespace {
     UiState gUi = UiState::Ready;
 
     void setStatus(UiState s) { gUi = s; }
+
+    // Why the chip last restarted. The event log records this, but the log is
+    // only readable over WiFi — and an unexplained reboot is exactly the case
+    // where WiFi is the thing that just went away. So say it on the cable too.
+    const char* resetWord(esp_reset_reason_t r) {
+        switch (r) {
+            case ESP_RST_POWERON:  return "power-on";
+            case ESP_RST_EXT:      return "external reset (SW3)";
+            case ESP_RST_SW:       return "software restart";
+            case ESP_RST_PANIC:    return "PANIC — firmware crashed";
+            case ESP_RST_INT_WDT:  return "interrupt watchdog";
+            case ESP_RST_TASK_WDT: return "task watchdog";
+            case ESP_RST_WDT:      return "watchdog";
+            case ESP_RST_DEEPSLEEP:return "deep-sleep wake";
+            case ESP_RST_BROWNOUT: return "BROWNOUT — supply sagged";
+            case ESP_RST_SDIO:     return "sdio";
+            default:               return "unknown";
+        }
+    }
+
+    const char* uiWord() {
+        switch (gUi) {
+            case UiState::Working: return "WORKING";
+            case UiState::Fault:   return "FAULT";
+            default:               return "READY";
+        }
+    }
 
     // ---- Buzzer (off-board, wired to J7; FET low side on IO38) ----
     // The operator works with the head pressed into soil and often cannot see
@@ -67,22 +97,77 @@ namespace {
         }
     }
 
-    void beepOk()    { beep(60); }
-    void beepDone()  { beep(60); delay(70); beep(60); }
-    void beepFault() { beep(250); }
+    // An electromagnetic buzzer drives a diaphragm with real mass, and it takes
+    // roughly 30-50 ms to reach full amplitude. A 60 ms beep is therefore mostly
+    // ramp-up and sounds weak no matter how well the electronics drive it, so
+    // these are long enough for it to actually get loud before stopping.
+    void beepOk()    { beep(120); }
+    void beepDone()  { beep(120); delay(80); beep(120); }
+    void beepFault() { beep(400); }
 
+    uint8_t breathe(uint16_t phase, float rate, uint8_t peak) {
+        return (uint8_t)((sinf(phase * rate) * 0.5f + 0.5f) * peak);
+    }
+
+    // One pixel has to carry every state the operator can see, so the states are
+    // separated by hue AND by rhythm - a single lit pixel read at arm's length in
+    // daylight is much easier to tell apart by how it moves than by shade.
+    //
+    // The previous version used teal for Ready and blue for Working, which are
+    // the same colour through a diffuser, and never showed charge at all.
     void tickStatusLed() {
         static uint32_t last = 0;
-        static uint8_t phase = 0;
+        static uint16_t phase = 0;
         if (millis() - last < 30) return;
         last = millis();
         phase++;
-        uint8_t b = (uint8_t)((sinf(phase * 0.05f) * 0.5f + 0.5f) * 120);
+
+        uint8_t r = 0, g = 0, b = 0;
         switch (gUi) {
-            case UiState::Ready:   status.setPixelColor(0, status.Color(0, b, b / 3)); break; // sage pulse
-            case UiState::Working: status.setPixelColor(0, status.Color(0, b / 2, b)); break; // blue pulse
-            case UiState::Fault:   status.setPixelColor(0, status.Color(b, 0, 0)); break;      // red
+            case UiState::Fault:
+                // Hard blink, not a breathe: a fault must not be mistaken for
+                // the idle animation when it is only glanced at.
+                r = (phase % 20 < 10) ? 150 : 8;
+                break;
+
+            case UiState::Working: {
+                // Fast blue breathe - the instrument is mid-measurement and must
+                // not be moved.
+                uint8_t v = breathe(phase, 0.16f, 150);
+                b = v; g = v / 8;
+                break;
+            }
+
+            default: {
+                // Idle: slow breathe, and the hue now carries power state, which
+                // is the thing an operator in a field actually wants to know.
+                uint8_t v = breathe(phase, 0.05f, 110);
+                if (gTel.charging)                   { r = v; g = (uint8_t)(v * 0.40f); }        // amber
+                else if (gTel.usbPresent)            { g = v; b = v / 5; }                        // green: on USB, charged
+                else if (gTel.batteryValid &&
+                         gTel.batteryPercent <= 15)  { r = v; g = v / 10; }                       // low battery
+                else                                 { g = v; b = v / 3; }                        // sage: running on cell
+                break;
+            }
         }
+        status.setPixelColor(0, status.Color(r, g, b));
+        status.show();
+    }
+
+    // Red, green, blue at boot. It proves the pixel and its data line work, and
+    // it is the only way to confirm the channel order of the part actually
+    // fitted - if these come out in the wrong order the NEO_GRB flag is wrong
+    // for this WS2812B and every other colour will be misleading.
+    void statusLedSelfTest() {
+        const uint32_t seq[3] = { status.Color(120, 0, 0),
+                                  status.Color(0, 120, 0),
+                                  status.Color(0, 0, 120) };
+        for (int i = 0; i < 3; i++) {
+            status.setPixelColor(0, seq[i]);
+            status.show();
+            delay(280);
+        }
+        status.setPixelColor(0, 0);
         status.show();
     }
 
@@ -94,6 +179,7 @@ namespace {
         CalState cal = currentCal();
         ApiServer::updateSnapshot(gTel, cal, Optic::calAgeSec(), Optic::calTempC(), false);
         ApiServer::wsTelemetry(gTel, cal, false);
+        Display::status(gTel, cal, uiWord(), Optic::isReady());
     }
 
     void runCalibration(const ApiServer::Command& c) {
@@ -181,6 +267,88 @@ namespace {
         setStatus(UiState::Ready);
         beepDone();
     }
+
+    // SW1. Active-low against an internal pull-up, debounced, and acted on at
+    // the falling edge so the scan starts while the operator still has the head
+    // pressed into the soil rather than as they lift it.
+    //
+    // A scan with the optical board absent would spend seconds reading nothing
+    // and then report noise as data, so refuse it and say so audibly instead.
+    void scanFromButton() {
+        if (!Optic::isReady()) {
+            EventLog::log(EventLog::Level::Warn, "btn", "scan refused — optics down");
+            Display::message("SCAN REFUSED", "optics down");
+            setStatus(UiState::Fault);
+            beepFault();
+            return;
+        }
+        ApiServer::Command c;
+        c.cmd = ApiServer::Cmd::Scan;
+        c.op  = "btn-" + String(millis());
+        EventLog::logf(EventLog::Level::Info, "btn", "scan started op=%s", c.op.c_str());
+        runScan(c);
+        publishTelemetry();
+    }
+
+    // Soft-off. This is NOT a real power-down: it sleeps the ESP32, but the
+    // buck-boost module, the ADS1220 and the op-amps keep running, so the board
+    // still draws several mA. Only a switch on the module's EN (J4 pin 4) truly
+    // powers the instrument down. This exists so an operator can silence and
+    // blank a unit mid-session without unplugging the cell.
+    void enterSoftOff() {
+        EventLog::log(EventLog::Level::Info, "power", "soft-off by long press");
+        Serial.println("Soft-off: deep sleep. Press SW1 to wake.");
+        Serial.flush();
+
+        Display::message("POWERED DOWN", "press SW1 to wake");
+        beep(90); delay(70); beep(90);      // two descending ticks: going down
+
+        status.setPixelColor(0, 0);
+        status.show();
+
+        // The wake trigger is this pin going low, so sleeping while it is still
+        // held would wake the chip the instant it slept. Wait for release.
+        while (digitalRead(PIN_BUTTON) == LOW) delay(10);
+        delay(80);                           // let contact bounce finish
+
+        esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_BUTTON, 0);
+        rtc_gpio_pullup_en((gpio_num_t)PIN_BUTTON);
+        rtc_gpio_pulldown_dis((gpio_num_t)PIN_BUTTON);
+        esp_deep_sleep_start();              // never returns; wake re-runs setup()
+    }
+
+    // Short press starts a scan, a long hold sleeps the unit. The scan fires on
+    // release rather than on press, because the two cannot be told apart until
+    // the button has been held long enough to rule a long press out.
+    void tickButton() {
+        static int      lastRaw   = HIGH;
+        static int      stable    = HIGH;
+        static uint32_t changedAt = 0;
+        static uint32_t pressedAt = 0;
+        static bool     longFired = false;
+
+        int raw = digitalRead(PIN_BUTTON);
+        if (raw != lastRaw) {
+            lastRaw   = raw;
+            changedAt = millis();
+        }
+
+        if (millis() - changedAt >= BUTTON_DEBOUNCE_MS && raw != stable) {
+            stable = raw;
+            if (stable == LOW) {
+                pressedAt = millis();
+                longFired = false;
+            } else if (!longFired) {
+                scanFromButton();
+            }
+        }
+
+        if (stable == LOW && !longFired &&
+            millis() - pressedAt >= BUTTON_LONG_MS) {
+            longFired = true;                // fires once, while still held
+            enterSoftOff();
+        }
+    }
 }
 
 void setup() {
@@ -195,19 +363,42 @@ void setup() {
     // Diagnostics ring (survives resets) — record the boot + why we reset.
     EventLog::begin();
     Factory::begin();
-    EventLog::logf(EventLog::Level::Info, "boot", "fw %s reset=%d", FW_VERSION, (int)esp_reset_reason());
+    esp_reset_reason_t rr = esp_reset_reason();
+    EventLog::logf(EventLog::Level::Info, "boot", "fw %s reset=%d", FW_VERSION, (int)rr);
+    Serial.printf("\n=== PHYTOSPEX boot — fw %s — last reset: %s (%d) ===\n",
+                  FW_VERSION, resetWord(rr), (int)rr);
 
     status.begin();
     status.setBrightness(160);
+    statusLedSelfTest();
     setStatus(UiState::Ready);
 
     pinMode(PIN_BUTTON, INPUT_PULLUP);
+    delay(5);   // let the pull-up settle before the first read
+
+    // Hold SW1 while powering on for a 3 s continuous tone. A normal beep is far
+    // too short to get a meter reading, and this is the one measurement that
+    // says whether a quiet buzzer is the transducer or Q11 failing to saturate:
+    // probe J7 pin 2 (BUZZ_N) to GND during the tone. Under ~0.2 V means the FET
+    // is fine; 0.5 V or more and it is eating the drive.
+    if (digitalRead(PIN_BUTTON) == LOW) {
+        Serial.println("SW1 held at boot — 3 s buzzer test tone.");
+        beep(3000);
+    }
 
     Sensors::begin();
     Optic::begin();
     // E10: prefer the serial written at end-of-line test; fall back to the
     // MAC-derived provisional one on an unprovisioned board.
     ApiServer::begin(Factory::effectiveSerial(), Sensors::apSsid(), Sensors::apPassphrase());
+
+    // OLED on J6. It mounts on the device body rather than the PCB, so a bench
+    // unit usually has nothing plugged in — absence is normal, not a fault.
+    if (Display::begin()) {
+        Display::splash(Factory::effectiveSerial(), Sensors::apSsid());
+    } else {
+        Serial.println("OLED: nothing answering on J6 (optional display).");
+    }
 
     Serial.print("PHYTOSPEX up. AP SSID: ");
     Serial.println(Sensors::apSsid());
@@ -257,11 +448,39 @@ void setup() {
             EventLog::log(EventLog::Level::Warn, "ota", "not confirmed (optics down) — will roll back");
         }
     }
+
+    // Audible boot result, last of all. With the head in soil the status LED is
+    // usually out of sight, and this is the one signal that says the whole chain
+    // came up: a short chirp when the optical front end answered, the long fault
+    // tone when it did not. It also proves the buzzer itself on a fresh build.
+    if (Optic::isReady()) {
+        beepOk();
+    } else {
+        setStatus(UiState::Fault);
+        beepFault();
+    }
 }
 
 void loop() {
     ApiServer::loop();
     tickStatusLed();
+    tickButton();
+
+    // Heartbeat on the cable. Uptime is the cheap, unambiguous answer to "is it
+    // rebooting?" — if this counter keeps returning to zero the board is
+    // restarting, and the boot banner above then says why. Free heap catches the
+    // other classic cause of a device that dies after a few minutes.
+    {
+        static uint32_t lastBeat = 0;
+        if (millis() - lastBeat >= 10000) {
+            lastBeat = millis();
+            Serial.printf("[hb] up=%lus heap=%u state=%s optics=%s\n",
+                          (unsigned long)(millis() / 1000),
+                          (unsigned)ESP.getFreeHeap(),
+                          uiWord(),
+                          Optic::isReady() ? "ok" : "DOWN");
+        }
+    }
 
     // Telemetry tick ~1 Hz.
     if (millis() - gLastTelemetry >= 1000) {

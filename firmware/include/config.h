@@ -22,6 +22,12 @@
 #define AP_SSID_PREFIX  "PHYTOSPEX-"
 #define AP_PASSPHRASE   "phytospex"       // legacy shared key — used only if AP_PER_DEVICE_PASSWORD == 0
 #define AP_CHANNEL      6
+// Radio transmit power. The default is the 19.5 dBm maximum, and its bursts are
+// the biggest current step on the board. The tablet is used at arm's length, so
+// 11 dBm keeps far more link margin than the job needs while roughly halving the
+// peak draw. Raise it only if range genuinely falls short, and only once the
+// supply can take the step (bulk capacitance at J4).
+#define AP_TX_POWER     WIFI_POWER_11dBm
 
 // Per-device WiFi AP password (security): each unit derives a UNIQUE WPA2
 // passphrase from its eFuse MAC + a factory secret, so one leaked key can't open
@@ -96,6 +102,15 @@ static const int  BUZZER_TONE_HZ  = 2700;  // passive piezo resonance; ignored w
 // ---- UI ----
 static const int PIN_STATUS_LED = 48; // WS2812B (single pixel), via J2
 static const int PIN_BUTTON     = 21; // SW1 on board 1 (active-low), via J2
+// SW1 is the only control an operator has once the head is in soil and the
+// tablet is out of reach, so a debounced short press starts a scan. 40 ms is
+// long enough for the PTS645's contact bounce without feeling laggy.
+static const uint32_t BUTTON_DEBOUNCE_MS = 40;
+// Hold SW1 this long for soft-off (deep sleep, wake on the same button). Long
+// enough that it cannot be hit by accident while taking a reading, short enough
+// not to feel broken. IO21 is an RTC GPIO on the S3, so it can serve as the
+// ext0 wake source.
+static const uint32_t BUTTON_LONG_MS = 1500;
 
 // ---- Power sensing (both on ADC1 so they survive WiFi being up) ----
 // The MAX17048 fuel gauge was leadless (TDFN-8) and is replaced by a plain
