@@ -427,6 +427,15 @@ void begin(const String& serial, const String& ssid, const String& passphrase) {
     WiFi.mode(WIFI_AP);
     WiFi.softAP(ssid.c_str(), passphrase.c_str(), AP_CHANNEL);
 
+    // The radio defaults to full power (19.5 dBm), whose transmit bursts are the
+    // largest current step anything on this board makes - several hundred mA in
+    // a few hundred microseconds. On a rail fed through jumper wire from an
+    // off-board converter, that step is what drags 3V3 under the brownout
+    // threshold during a scan, when frames go out back to back per channel.
+    // The tablet sits next to the instrument, so the range this gives up costs
+    // nothing and the peak current roughly halves.
+    WiFi.setTxPower(AP_TX_POWER);
+
     ws.onEvent(onWsEvent);
     server.addHandler(&ws);
 
