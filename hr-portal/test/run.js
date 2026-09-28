@@ -1873,7 +1873,8 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
         email: "asha@example.com",
         phone: "+91 98765 43210",
         consent: "true",
-        domain: "Hardware",
+        domain: "PCB design and assembly",
+        gender: "Prefer not to say",
         opening_type: "Internship",
         why: "I have built two PCBs for a college satellite team and want to build instruments.",
         ...fields,
@@ -1892,7 +1893,9 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       const json = await res.json();
       const domain = json.form.fields.find((f) => f.key === "domain");
       assert.ok(domain, "the shipped form asks which domain");
-      assert.deepStrictEqual(domain.options, ["Full stack web", "Hardware", "CAD design", "App development"]);
+      const gender = json.form.fields.find((f) => f.key === "gender");
+      assert.ok(gender && gender.options.includes("Prefer not to say"), "a required gender question can be declined");
+      assert.deepStrictEqual(domain.options, ["PCB design and assembly", "Full-stack web and app development", "UAV", "3D CAD design"]);
       assert.ok(json.resume.maxBytes === 5 * 1024 * 1024, "the page is told the real limit");
       assert.ok(!("version" in json.form) || typeof json.form.version === "number");
     });
@@ -1912,7 +1915,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       firstId = r.body.id;
       const stored = db.findApplication(firstId);
       assert.strictEqual(stored.status, "new");
-      assert.strictEqual(stored.domain, "Hardware", "the domain is denormalised for the list");
+      assert.strictEqual(stored.domain, "PCB design and assembly", "the domain is denormalised for the list");
       assert.ok(stored.consentAt, "consent is recorded with a timestamp, not assumed");
       assert.ok(stored.resume.sha256.length === 64);
       assert.ok(fs.existsSync(resumesLib.pathOf(stored.resume)), "the file is on disk");
@@ -2189,7 +2192,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
               key: "domain", label: "Which domain are you applying for?", type: "select", required: true,
               // The user's four, plus a fifth added from the portal — the point
               // of the whole mechanism.
-              options: ["Full stack web", "Hardware", "CAD design", "App development", "Embedded firmware"],
+              options: ["PCB design and assembly", "Full-stack web and app development", "UAV", "3D CAD design", "Embedded firmware"],
             },
             { key: "notice_period", label: "Notice period in days", type: "number", required: false },
           ],
@@ -2308,7 +2311,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
         token: hAdmin.token,
         body: { ...v1, status: "closed", closedMessage: "Hiring resumes in April.", note: "Closed for now." },
       });
-      const r = await apply({ email: "late@example.com", domain: "Hardware", why: undefined });
+      const r = await apply({ email: "late@example.com", domain: "PCB design and assembly", why: undefined });
       assert.strictEqual(r.status, 409);
       assert.strictEqual(r.body.message, "Hiring resumes in April.");
       // Reopen for the checks below.
@@ -2355,7 +2358,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("a formula in an answer cannot execute when the CSV is opened", async () => {
-      const r = await apply({ email: "calc@example.com", name: "=cmd|'/c calc'!A1", domain: "Hardware", why: undefined });
+      const r = await apply({ email: "calc@example.com", name: "=cmd|'/c calc'!A1", domain: "PCB design and assembly", why: undefined });
       assert.strictEqual(r.status, 201);
       const csv = await (await fetch(`${base}/api/v1/careers/applications/export.csv`, {
         headers: { authorization: `Bearer ${hAdmin.token}` },
@@ -2365,9 +2368,9 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("filters and sorting are applied by the server, not only the table", async () => {
-      const hw = await call("GET", "/api/v1/careers/applications?domain=Hardware", { token: hAdmin.token });
+      const hw = await call("GET", `/api/v1/careers/applications?domain=${encodeURIComponent("PCB design and assembly")}`, { token: hAdmin.token });
       assert.ok(hw.body.applications.length > 0);
-      assert.ok(hw.body.applications.every((a) => a.domain === "Hardware"));
+      assert.ok(hw.body.applications.every((a) => a.domain === "PCB design and assembly"));
       const byName = await call("GET", "/api/v1/careers/applications?sort=name", { token: hAdmin.token });
       const names = byName.body.applications.map((a) => a.name);
       assert.deepStrictEqual(names, [...names].sort((x, y) => x.localeCompare(y, "en-IN", { sensitivity: "base" })));
@@ -2378,9 +2381,9 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
 
     await check("the domain filter keeps offering a domain HR has since removed", async () => {
       const r = await call("GET", "/api/v1/careers/applications", { token: hAdmin.token });
-      // "Hardware" is still in the option list, but the list of filters is built
+      // "PCB design and assembly" is still in the option list, but the list of filters is built
       // from what was APPLIED for, so a removed domain stays reachable.
-      assert.ok(r.body.domains.includes("Hardware"));
+      assert.ok(r.body.domains.includes("PCB design and assembly"));
       assert.ok(r.body.domains.includes("Embedded firmware"));
     });
 
@@ -2411,7 +2414,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("a recorded résumé that is gone from disk says so, rather than 404ing", async () => {
-      const r = await apply({ email: "ephemeral@example.com", domain: "Hardware", why: undefined });
+      const r = await apply({ email: "ephemeral@example.com", domain: "PCB design and assembly", why: undefined });
       const app = db.findApplication(r.body.id);
       fs.rmSync(resumesLib.pathOf(app.resume), { force: true });
       const res = await fetch(`${base}/api/v1/careers/applications/${app.id}/resume`, {
@@ -2470,7 +2473,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
           resume: { required: true, label: "Résumé / CV" },
           fields: [
             { key: "domain", label: "Which domain are you applying for?", type: "select", required: true,
-              options: ["Full stack web", "Hardware", "CAD design", "App development"] },
+              options: ["PCB design and assembly", "Full-stack web and app development", "UAV", "3D CAD design"] },
             { key: "opening_type", label: "Internship or full-time?", type: "select", required: true,
               options: ["Internship", "Full-time"] },
           ],
@@ -2482,7 +2485,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("hiring builds the employee record from the application itself", async () => {
-      const app = await apply({ email: "hire-me@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+      const app = await apply({ email: "hire-me@example.com", domain: "PCB design and assembly", opening_type: "Internship", why: undefined });
       assert.strictEqual(app.status, 201, JSON.stringify(app.body));
       hiredAppId = app.body.id;
 
@@ -2532,7 +2535,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("a full-time hire gets an offer letter, not an internship offer", async () => {
-      const app = await apply({ email: "ft@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const app = await apply({ email: "ft@example.com", domain: "PCB design and assembly", opening_type: "Full-time", why: undefined });
       const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
         token: hAdmin.token,
         body: { empCode: "HIRE-102", designation: "Firmware engineer", joinedOn: "2026-11-01" },
@@ -2547,7 +2550,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("the type can be overridden — hired full-time off an internship application", async () => {
-      const app = await apply({ email: "ppo@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+      const app = await apply({ email: "ppo@example.com", domain: "PCB design and assembly", opening_type: "Internship", why: undefined });
       const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
         token: hAdmin.token,
         body: { empCode: "HIRE-103", designation: "Engineer", joinedOn: "2026-11-01", employmentType: "full_time" },
@@ -2557,7 +2560,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("NO COMPENSATION TRAVELS — the prefill cannot carry a figure", async () => {
-      const app = await apply({ email: "money@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const app = await apply({ email: "money@example.com", domain: "PCB design and assembly", opening_type: "Full-time", why: undefined });
       const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
         token: hAdmin.token,
         body: { empCode: "HIRE-104", designation: "Engineer", joinedOn: "2026-11-01" },
@@ -2572,7 +2575,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("a hire carrying a restricted field is refused at the boundary", async () => {
-      const app = await apply({ email: "pii@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const app = await apply({ email: "pii@example.com", domain: "PCB design and assembly", opening_type: "Full-time", why: undefined });
       const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
         token: hAdmin.token,
         body: { empCode: "HIRE-105", designation: "Engineer", joinedOn: "2026-11-01", ctcAnnualInr: 900000 },
@@ -2582,7 +2585,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("what the job is must be stated, not inherited from the application", async () => {
-      const app = await apply({ email: "bare@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const app = await apply({ email: "bare@example.com", domain: "PCB design and assembly", opening_type: "Full-time", why: undefined });
       const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
         token: hAdmin.token, body: { empCode: "HIRE-106" },
       });
@@ -2591,7 +2594,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("a duplicate employee code is refused before anything is written", async () => {
-      const app = await apply({ email: "dupe@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const app = await apply({ email: "dupe@example.com", domain: "PCB design and assembly", opening_type: "Full-time", why: undefined });
       const before = db.allEmployees().length;
       const r = await call("POST", `/api/v1/careers/applications/${app.body.id}/hire`, {
         token: hAdmin.token, body: { empCode: "HIRE-100", designation: "Engineer", joinedOn: "2026-11-01" },
@@ -2602,7 +2605,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     });
 
     await check("a manager may decide somebody is hired but may not create the record", async () => {
-      const app = await apply({ email: "mgr-hire@example.com", domain: "Hardware", opening_type: "Full-time", why: undefined });
+      const app = await apply({ email: "mgr-hire@example.com", domain: "PCB design and assembly", opening_type: "Full-time", why: undefined });
       const decide = await call("PATCH", `/api/v1/careers/applications/${app.body.id}`, {
         token: hMgr.token, body: { status: "hired" },
       });
@@ -2644,7 +2647,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       const realSend = publicRoutes.mailer.send;
       publicRoutes.mailer.send = async () => { throw new Error("mail server on fire"); };
       try {
-        const r = await apply({ email: "mail-down@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+        const r = await apply({ email: "mail-down@example.com", domain: "PCB design and assembly", opening_type: "Internship", why: undefined });
         assert.strictEqual(r.status, 201, "the application is stored and acknowledged regardless");
         assert.ok(db.findApplication(r.body.id), "and it is really in the store");
       } finally {
@@ -2657,7 +2660,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       const realSend = publicRoutes.mailer.send;
       publicRoutes.mailer.send = async () => ({ ok: false, error: "token exchange failed (401)" });
       try {
-        await apply({ email: "mail-fail@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+        await apply({ email: "mail-fail@example.com", domain: "PCB design and assembly", opening_type: "Internship", why: undefined });
         // The send happens after the response, so give it a tick to land.
         await new Promise((r) => setTimeout(r, 120));
         const entry = [...db.allAudit()].reverse().find((e) => e.action === "careers.application.notify_failed");
@@ -2680,7 +2683,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       console.log = (...a) => { lines.push(a.join(" ")); };
       publicRoutes.mailer.send = async () => ({ ok: false, error: "Gmail API has not been used in project" });
       try {
-        await apply({ email: "logvis@example.com", domain: "Hardware", opening_type: "Internship", why: undefined });
+        await apply({ email: "logvis@example.com", domain: "PCB design and assembly", opening_type: "Internship", why: undefined });
         await new Promise((r) => setTimeout(r, 120));
       } finally {
         console.log = realLog;
@@ -2703,7 +2706,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       const body = `${msg.subject}\n${msg.text}`;
       // Email is the least controlled place their data could end up. They know
       // what they wrote; the message confirms receipt and says what happens next.
-      for (const leak of ["asha@example.com", "+91", "98765", "Hardware", "cv.pdf", "résumé.pdf"])
+      for (const leak of ["asha@example.com", "+91", "98765", "PCB design and assembly", "cv.pdf", "résumé.pdf"])
         assert.ok(!body.includes(leak), `the acknowledgement must not carry ${leak}`);
       assert.match(body, /Asha/, "it is addressed to them by first name");
       assert.match(body, /two weeks/, "and says how long a reply takes");
@@ -2713,12 +2716,12 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     await check("what STAFF are told is a pointer, not the record", () => {
       const notify = require("../lib/notify");
       const msg = notify.applicationForStaff({
-        name: "Asha Kumari", domain: "Hardware", openingType: "Internship",
+        name: "Asha Kumari", domain: "PCB design and assembly", openingType: "Internship",
         portalUrl: "https://hr.example", applicationId: "abc-123",
       });
       const body = `${msg.subject}\n${msg.text}`;
       assert.match(body, /Asha Kumari/, "enough to triage from a phone");
-      assert.match(body, /Hardware/);
+      assert.match(body, /PCB design and assembly/);
       assert.match(body, /hr\.example\/#\/careers/, "and a way in");
       // Mailing the record around would undo the masking and the audited read.
       for (const leak of ["asha@example.com", "+91 98765", "98765 43210"])
@@ -2816,7 +2819,7 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       try {
         const results = [];
         for (let i = 0; i < 6; i++)
-          results.push((await apply({ email: `flood${i}@example.com`, domain: "Hardware", why: undefined })).status);
+          results.push((await apply({ email: `flood${i}@example.com`, domain: "PCB design and assembly", why: undefined })).status);
         assert.ok(results.includes(429),
           "an unauthenticated write path with no limit is a spam table waiting to happen");
         const denied = [...db.allAudit()].reverse().find((e) => e.action === "careers.apply.throttled");

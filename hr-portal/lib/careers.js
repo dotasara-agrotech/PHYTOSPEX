@@ -89,7 +89,18 @@ const DEFAULT_FORM = {
       label: "Which domain are you applying for?",
       type: "select",
       required: true,
-      options: ["Full stack web", "Hardware", "CAD design", "App development"],
+      options: ["PCB design and assembly", "Full-stack web and app development", "UAV", "3D CAD design"],
+      help: null,
+      placeholder: null,
+    },
+    {
+      // Classified SENSITIVE in lib/pii.js, not restricted: stored, masked in
+      // list views. "Prefer not to say" keeps a required question answerable.
+      key: "gender",
+      label: "Gender",
+      type: "select",
+      required: true,
+      options: ["Female", "Male", "Other", "Prefer not to say"],
       help: null,
       placeholder: null,
     },
