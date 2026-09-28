@@ -60,6 +60,13 @@ const MATRIX = {
   // as it stands, changing it changes every letter issued from then on.
   "letter:copy": ["hr_admin"],
 
+  // Company notices (J25)
+  // Recording one is hr_admin only, on the same footing as letter:issue: the
+  // entry is the company's statement of what it announced, under the
+  // Director's signature. A manager may read and download the register.
+  "notice:read": ["hr_admin", "hr_manager"],
+  "notice:record": ["hr_admin"],
+
   // Recruitment / ATS (J09)
   //
   // An applicant is a data subject who does not work here and cannot see what

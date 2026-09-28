@@ -7,7 +7,7 @@ tamper-evident audit trail built in from the first commit rather than added late
 ```bash
 npm ci               # lockfile is authoritative (do NOT symlink the portal's express)
 IDENTITY_MFA_KEY=$(openssl rand -hex 32) npm start   # http://localhost:4200
-npm test             # 208 checks
+npm test             # 235 checks
 ```
 
 First run prints a generated admin password once and forces TOTP enrolment.
@@ -23,6 +23,7 @@ There is no default password — that is the failure `B01` exists to kill.
 | **J04** | Leave: apply, approve, balances |
 | **J11** | Asset assignment, including demo device serials |
 | **J17** | Letters & certificates — 11 templates, issued as numbered PDFs with a hash-verified register |
+| **J25** | Notices register — a DSC-signed notice is recorded with its file; the signature is checked, not typed in |
 | **J09** | Recruitment — a careers form HR configures, a public intake that takes a résumé, an applicant pipeline |
 | **K11** | The public careers page renders from that form, so the site and the pipeline cannot drift apart |
 | **B01** | Hashed/file bootstrap credential; forced first-login password change |

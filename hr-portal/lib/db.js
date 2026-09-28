@@ -48,6 +48,13 @@ const EMPTY = {
   // /(\w+)\s*:/ regex, so a colon inside these comments reads as a collection
   // name and fails the D08 gate. Keep prose here colon-free.
   documents: [],
+  // J25 — the company notices register. Unlike the letter register above this
+  // one keeps the FILE, because a notice is signed outside the portal, is
+  // addressed to nobody in particular, and the signed PDF is the company copy
+  // of record. The bytes live under data/notices and the entry keeps a
+  // reference, the SHA-256 and what the signature check found. Withdrawn, never
+  // deleted.
+  notices: [],
   // J09 — the careers form, one entry per VERSION, on the same rule as
   // letterCopy above. An application records the version it answered, so a
   // question deleted next month does not silently rewrite what somebody was
@@ -479,6 +486,27 @@ module.exports = {
     Object.assign(doc, patch, { updatedAt: nowIso() });
     write(d);
     return doc;
+  },
+
+  // ---------- notices register (J25) ----------
+  // Append-only like the letter register: a withdrawal is a patch, not a removal.
+  allNotices: () => read().notices,
+  findNotice(id) {
+    return read().notices.find((n) => n.id === id) || null;
+  },
+  addNotice(notice) {
+    const d = read();
+    d.notices.unshift(notice);
+    write(d);
+    return notice;
+  },
+  updateNotice(id, patch) {
+    const d = read();
+    const n = d.notices.find((x) => x.id === id);
+    if (!n) return null;
+    Object.assign(n, patch, { updatedAt: nowIso() });
+    write(d);
+    return n;
   },
 
   /**

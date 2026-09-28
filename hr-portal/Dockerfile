@@ -29,6 +29,10 @@
 #                     than inside it (lib/brandMark.js), so this needs the same
 #                     mount — a logo on an ephemeral disk vanishes on redeploy
 #                     and every letter quietly loses its letterhead.
+#   HR_NOTICE_DIR     Where signed notices (J25) are written. Defaults to
+#                     $HR_DATA_DIR/notices. Unlike a letter, the register keeps
+#                     the signed PDF itself as the company copy of record, so
+#                     this needs the same mount before a notice is recorded.
 #
 # ── Storage caveat ──
 # The JSON store lives on the container filesystem, which on Cloud Run is

@@ -19,6 +19,7 @@ process.env.HR_STORE_FILE = STORE;
 // résumé directory too. Without this the suite would write real files into
 // hr-portal/data/resumes and leave them behind.
 process.env.HR_RESUME_DIR = path.join(path.dirname(STORE), "resumes");
+process.env.HR_NOTICE_DIR = path.join(path.dirname(STORE), "notices");
 // J09 — the intake is rate limited per address, and every request in this
 // suite comes from 127.0.0.1. Raised here so the suite is not throttled by
 // its own volume; the limiter itself is exercised deliberately at the end
@@ -2827,6 +2828,149 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       } finally {
         publicRoutes.LIMITS.perIpPerHour = was;
       }
+    });
+  }
+
+  // J25 — the notices register. The fixture is signed with a throwaway key by
+  // test/fixtures/make-signed-pdf.js, the way Acrobat signs with a DSC.
+  section("Notices register (J25)");
+  {
+    const sig = require("../lib/pdfSignature");
+    const SIGNED = fs.readFileSync(path.join(__dirname, "fixtures", "signed-notice.pdf"));
+
+    const nAdminEmp = await call("POST", "/api/v1/employees", { token: admin.token, body: { name: "Notice Admin", empCode: "NOT-1" } });
+    const nMgrEmp = await call("POST", "/api/v1/employees", { token: admin.token, body: { name: "Notice Manager", empCode: "NOT-2" } });
+    makeAccount("notice-admin@test.local", "hr_admin", nAdminEmp.body.employee.id);
+    makeAccount("notice-mgr@test.local", "hr_manager", nMgrEmp.body.employee.id);
+    makeAccount("notice-emp@test.local", "employee", null);
+    const nAdmin = await signIn("notice-admin@test.local", "some-long-password-99");
+    const nMgr = await signIn("notice-mgr@test.local", "some-long-password-99");
+    const nEmp = await signIn("notice-emp@test.local", "some-long-password-99");
+
+    async function record(token, { bytes = SIGNED, ...fields } = {}) {
+      const fd = new FormData();
+      const body = { refNo: "DAPL/HR/INT/2026/01", subject: "Internship positions", noticeDate: "2026-09-28", ...fields };
+      for (const [k, v] of Object.entries(body)) if (v !== undefined) fd.set(k, String(v));
+      if (bytes) fd.set("file", new Blob([bytes], { type: "application/pdf" }), "notice.pdf");
+      const res = await fetch(`${base}/api/v1/notices`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: fd });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    }
+
+    await check("the fixture's signature verifies, and the signer comes from the certificate", () => {
+      const r = sig.inspect(SIGNED);
+      assert.ok(r.valid, r.problem);
+      assert.strictEqual(r.primary.signer.commonName, "Test Signatory");
+      assert.strictEqual(r.primary.signer.unit, "Director");
+      assert.strictEqual(r.primary.signedAt, "2026-09-28T09:12:44.000Z", "IST offset applied");
+    });
+
+    await check("one changed byte inside the signed range is caught", () => {
+      const t = Buffer.from(SIGNED);
+      t[200] ^= 0x01;
+      assert.match(sig.inspect(t).problem, /changed since it was signed/);
+    });
+
+    await check("content appended after the last signature is caught", () => {
+      const r = sig.inspect(Buffer.concat([SIGNED, Buffer.from("\n1 0 obj\n<<>>\nendobj\n%%EOF\n")]));
+      assert.strictEqual(r.valid, false);
+      assert.match(r.problem, /added to this PDF after it was last signed/);
+    });
+
+    await check("an employee cannot see the register; a manager can read but not record", async () => {
+      assert.strictEqual((await call("GET", "/api/v1/notices", { token: nEmp.token })).status, 403);
+      assert.strictEqual((await call("GET", "/api/v1/notices", { token: nMgr.token })).status, 200);
+      assert.strictEqual((await record(nMgr.token)).status, 403);
+    });
+
+    await check("an unsigned PDF is refused with the reason", async () => {
+      const r = await record(nAdmin.token, { bytes: Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n") });
+      assert.strictEqual(r.status, 422);
+      assert.match(r.body.message, /no digital signature/);
+    });
+
+    await check("a tampered notice is refused, and the refusal is audited", async () => {
+      const t = Buffer.from(SIGNED);
+      t[200] ^= 0x01;
+      const r = await record(nAdmin.token, { bytes: t });
+      assert.strictEqual(r.status, 422);
+      assert.ok(db.allAudit().some((a) => a.action === "notice.refused" && a.outcome === "denied"));
+    });
+
+    await check("a file that is not a PDF is refused on its bytes", async () => {
+      const r = await record(nAdmin.token, { bytes: Buffer.from("PK\u0003\u0004 not a pdf") });
+      assert.strictEqual(r.status, 415);
+    });
+
+    await check("the reference, subject and date are required", async () => {
+      assert.strictEqual((await record(nAdmin.token, { refNo: "" })).status, 400);
+      assert.strictEqual((await record(nAdmin.token, { subject: "" })).status, 400);
+      assert.strictEqual((await record(nAdmin.token, { noticeDate: "28/09/2026" })).status, 400);
+      assert.strictEqual((await record(nAdmin.token, { bytes: null })).status, 400);
+    });
+
+    let noticeId = null;
+    await check("a validly signed notice is recorded with what the signature says", async () => {
+      const r = await record(nAdmin.token);
+      assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+      const n = r.body.notice;
+      noticeId = n.id;
+      assert.strictEqual(n.refNo, "DAPL/HR/INT/2026/01");
+      assert.strictEqual(n.signature.signerName, "Test Signatory");
+      assert.strictEqual(n.signature.signerOrganisation, "Example Signing Co");
+      assert.strictEqual(n.signature.chainChecked, false, "the record says what was not checked");
+      assert.strictEqual(n.recordedByEmail, "notice-admin@test.local");
+      assert.ok(!("storedAs" in n.file), "the storage name is not handed out");
+      assert.strictEqual(n.file.sha256, require("crypto").createHash("sha256").update(SIGNED).digest("hex"));
+      assert.ok(db.allAudit().some((a) => a.action === "notice.recorded" && a.subjectId === n.id));
+    });
+
+    await check("a reference already on the register is refused, whatever its case", async () => {
+      const r = await record(nAdmin.token, { refNo: "dapl/hr/int/2026/01" });
+      assert.strictEqual(r.status, 409);
+      assert.strictEqual(r.body.error, "duplicate_ref");
+    });
+
+    await check("the same file under a new reference is refused", async () => {
+      const r = await record(nAdmin.token, { refNo: "DAPL/HR/INT/2026/02" });
+      assert.strictEqual(r.status, 409);
+      assert.strictEqual(r.body.error, "duplicate_file");
+    });
+
+    await check("the download is the exact signed file, and it is audited", async () => {
+      const res = await fetch(`${base}/api/v1/notices/${noticeId}/file`, { headers: { authorization: `Bearer ${nMgr.token}` } });
+      assert.strictEqual(res.status, 200);
+      assert.match(res.headers.get("content-disposition"), /DAPL-HR-INT-2026-01\.pdf/);
+      assert.ok(Buffer.from(await res.arrayBuffer()).equals(SIGNED));
+      assert.ok(db.allAudit().some((a) => a.action === "notice.downloaded" && a.subjectId === noticeId));
+    });
+
+    await check("a copy is verified by its hash", async () => {
+      const hash = require("crypto").createHash("sha256").update(SIGNED).digest("hex");
+      const hit = await call("GET", `/api/v1/notices/verify/${hash}`, { token: nMgr.token });
+      assert.strictEqual(hit.body.recorded, true);
+      const miss = await call("GET", `/api/v1/notices/verify/${"0".repeat(64)}`, { token: nMgr.token });
+      assert.strictEqual(miss.body.recorded, false);
+      assert.strictEqual((await call("GET", "/api/v1/notices/verify/nothex", { token: nMgr.token })).status, 400);
+    });
+
+    await check("withdrawing needs a reason, keeps the entry, and verification says so", async () => {
+      assert.strictEqual((await call("POST", `/api/v1/notices/${noticeId}/withdraw`, { token: nMgr.token, body: { reason: "x" } })).status, 403);
+      assert.strictEqual((await call("POST", `/api/v1/notices/${noticeId}/withdraw`, { token: nAdmin.token, body: {} })).status, 400);
+      const w = await call("POST", `/api/v1/notices/${noticeId}/withdraw`, { token: nAdmin.token, body: { reason: "Superseded" } });
+      assert.strictEqual(w.status, 200);
+      assert.ok(w.body.notice.withdrawnAt);
+      assert.strictEqual((await call("POST", `/api/v1/notices/${noticeId}/withdraw`, { token: nAdmin.token, body: { reason: "again" } })).status, 409);
+      const list = await call("GET", "/api/v1/notices", { token: nAdmin.token });
+      assert.strictEqual(list.body.count, 1, "withdrawn, not deleted");
+      const hash = require("crypto").createHash("sha256").update(SIGNED).digest("hex");
+      const v = await call("GET", `/api/v1/notices/verify/${hash}`, { token: nMgr.token });
+      assert.match(v.body.message, /WITHDRAWN/);
+    });
+
+    await check("PDF dates carry their timezone into UTC", () => {
+      assert.strictEqual(sig.pdfDate("D:20260928144244+05'30'"), "2026-09-28T09:12:44.000Z");
+      assert.strictEqual(sig.pdfDate("D:20260928091244Z"), "2026-09-28T09:12:44.000Z");
+      assert.strictEqual(sig.pdfDate("garbage"), null);
     });
   }
 
