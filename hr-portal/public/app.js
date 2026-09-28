@@ -183,6 +183,8 @@ const renderAccounts = lazyScreen("/accounts.js", "HRAccounts", "accounts");
 // J09 — lazy for the same reason as the two above: hiring is not the daily
 // path, and the form builder is most of this screen's weight.
 const renderCareers = lazyScreen("/careers.js", "HRCareers", "recruitment");
+// J25 — recorded a few times a year; nobody should download it on sign-in.
+const renderNotices = lazyScreen("/notices.js", "HRNotices", "notices");
 
 const TABS = [
   // First, and therefore the landing screen: a manager arriving at the portal
@@ -203,6 +205,8 @@ const TABS = [
   // it too, because the manager hiring for a domain runs the interviews.
   { id: "careers", label: "Recruitment", show: () => can("careers:read"), render: renderCareers },
   { id: "letters", label: "Documents", show: () => can("letter:read"), render: renderLetters },
+  // J25 — signed company notices, kept as the company copy of record.
+  { id: "notices", label: "Notices", show: () => can("notice:read"), render: renderNotices },
   // J22 — one letter to many people.
   { id: "batch", label: "Batch letters", show: () => can("letter:issue"), render: renderBatch },
   // J23 — the wording of the letters this company issues.

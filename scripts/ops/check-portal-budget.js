@@ -202,6 +202,9 @@ const LAZY_BUDGETS = {
   // the employee picker lives here rather than as multi-select on the People
   // screen, which is opened constantly and pays nothing for this.
   "hr-portal/public/batch.js": 8 * 1024,
+  // J25 — the notices register, opened when a signed notice is recorded or a
+  // copy is checked. A few times a year, so it is nobody's first load.
+  "hr-portal/public/notices.js": 10 * 1024,
   // I32 — the dispatch queue. Watched here rather than counted in the sales
   // portal's first load because it is fetched right after sign-in and only for
   // roles holding dispatch:write. It is NOT lazy in the usual sense: the moment

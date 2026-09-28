@@ -485,6 +485,26 @@
             "updatedAt": "internal"
           }
         },
+        "notices": {
+          "note": "J25 company notices register. Keeps the signed PDF itself under data/notices, because a notice is addressed to nobody in particular and the signed file is the company copy of record; the entry holds a reference to it and its SHA-256. signature is what lib/pdfSignature.js read from the embedded certificate - the signer's name, organisation and unit, issuing CA, serial, validity and fingerprint - and is the signatory's operational identity as printed on a public notice, so it is internal. recordedByEmail and withdrawnByEmail name the staff member who acted and are sensitive, as issuedByEmail is on documents.",
+          "fields": {
+            "id": "internal",
+            "refNo": "internal",
+            "refKey": "internal",
+            "subject": "internal",
+            "noticeDate": "internal",
+            "note": "internal",
+            "file": "internal",
+            "signature": "internal",
+            "recordedAt": "internal",
+            "recordedById": "internal",
+            "recordedByEmail": "sensitive",
+            "withdrawnAt": "internal",
+            "withdrawnReason": "internal",
+            "withdrawnByEmail": "sensitive",
+            "updatedAt": "internal"
+          }
+        },
         "careerForm": {
           "note": "J09 — the careers form, one entry per version. Company copy rather than personal data. A field definition holds a question, a key and an option list, never an answer. createdById and createdByEmail identify the staff member who changed what the company asks strangers, which is why the email is sensitive here as it is in the audit trail. lib/careers.js refuses to DEFINE a field that would collect a restricted class, checking the key and the human label, so the builder cannot be used to route around the boundary lib/pii.js enforces.",
           "fields": {

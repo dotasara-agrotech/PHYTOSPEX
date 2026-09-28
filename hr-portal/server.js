@@ -30,6 +30,8 @@ const accountRoutes = require("./routes/accounts");
 const letterRoutes = require("./routes/letters");
 const letterCopyRoutes = require("./routes/letterCopy");
 const letterBatchRoutes = require("./routes/lettersBatch");
+// J25 — signed company notices, recorded with the file and a checked signature.
+const noticeRoutes = require("./routes/notices");
 // J09 — two files on purpose. careersPublic.js holds the ONLY unauthenticated
 // routes in this service; keeping them apart is what makes that checkable.
 const careerRoutes = require("./routes/careers");
@@ -121,6 +123,10 @@ app.get("/api/v1/capabilities", (req, res) => {
         "any clause that creates or disclaims an obligation stayed in code and has no slot to edit. " +
         "Every issued document records the copy version it was rendered from, so a letter produced " +
         "years later can be explained by the exact wording that was live when it went out.",
+      J25: "Company notices register — a notice signed outside the portal with a DSC is recorded " +
+        "with its file, and the signature is CHECKED rather than typed in: the digest, the " +
+        "signature against the embedded certificate, and that nothing was appended after the " +
+        "last signature. The certificate chain and revocation are not checked. Withdrawn, never deleted.",
       J09: "Recruitment — a careers form whose QUESTIONS ARE DATA (HR adds, removes and reorders " +
         "fields and their options from the portal, versioned and audited), a public intake that " +
         "accepts a résumé, and an applicant pipeline with notes, filters, sorting, CSV export and " +
@@ -196,6 +202,9 @@ letterBatchRoutes.register(app, audit, requireAuth);
 letterRoutes.register(app, audit, requireAuth);
 // J23 — the letter copy editor.
 letterCopyRoutes.register(app, audit, requireAuth);
+// J25 — the notices register. Its own path, clear of both /letters and the
+// blocked /documents* vault: a signed notice is neither.
+noticeRoutes.register(app, audit, requireAuth);
 // J09 — recruitment. The PUBLIC intake is registered first so its two fixed
 // paths are matched before anything under /api/v1/careers/ that takes a
 // parameter, and so the one unauthenticated surface in this service is the
