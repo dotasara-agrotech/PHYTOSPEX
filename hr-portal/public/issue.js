@@ -254,11 +254,12 @@
     ["cin", "CIN"],
     ["gstin", "GSTIN"],
     ["email", "Email"],
-    ["phone", "Phone"],
+    ["phone", "Phone (Companies Act s.12 requires it on letters)"],
     ["website", "Website"],
     ["docPrefix", "Document number prefix"],
     ["signatoryName", "Signatory name"],
     ["signatoryRole", "Signatory designation"],
+    ["jurisdiction", "Courts for disputes (e.g. Sikar, Rajasthan)"],
   ];
 
   /** The issuing entity and its mark — what every letter is printed under. */

@@ -67,7 +67,13 @@ function letterhead(doc, org = {}, { title, subtitle = null, meta = [] } = {}) {
   if (contact) { doc.text(contact, tx, ly, { size: 7.5, color: MUTED }); ly -= 10; }
 
   // Right column: the title, then whatever reference lines the document needs.
-  doc.textRight(title, R, y, { size: 12, font: "F2" });
+  // A long title ("CONFIRMATION OF EMPLOYMENT") next to a logo and a long legal
+  // name ran into the name. Step the title down until it clears, rather than
+  // letting two bold lines print over each other.
+  const room = R - (tx + doc.widthOf(org.legalName || "—", 14, true)) - 14;
+  let titleSize = 12;
+  while (titleSize > 8 && doc.widthOf(title, titleSize, true) > room) titleSize -= 0.5;
+  doc.textRight(title, R, y, { size: titleSize, font: "F2" });
   let ry = y - 14;
   if (subtitle) { doc.textRight(subtitle, R, ry, { size: 8, color: MUTED }); ry -= 12; }
   for (const [k, v] of meta) {

@@ -57,21 +57,21 @@ const KINDS = {
   offer_letter: {
     series: "OFR", title: "Offer of Employment", label: "Offer letter",
     needs: ["designation", "joiningDate"],
-    optional: ["ctcAnnualInr", "location", "reportingTo", "offerValidTill", "probationMonths", "noticeDays", "workingHours"],
+    optional: ["ctcAnnualInr", "location", "reportingTo", "offerValidTill", "probationMonths", "probationNoticeDays", "noticeDays", "workingHours"],
     money: true,
     summary: "Pre-joining offer stating role, start date, place of work and compensation.",
   },
   appointment_letter: {
     series: "APT", title: "Letter of Appointment", label: "Appointment letter",
     needs: ["designation", "joiningDate"],
-    optional: ["ctcAnnualInr", "location", "reportingTo", "probationMonths", "noticeDays", "workingHours"],
+    optional: ["ctcAnnualInr", "location", "reportingTo", "probationMonths", "probationNoticeDays", "noticeDays", "workingHours"],
     money: true,
     summary: "Post-acceptance contract of employment with the full standing terms.",
   },
   internship_offer: {
     series: "INT", title: "Internship Offer", label: "Internship offer",
     needs: ["designation", "joiningDate", "endDate"],
-    optional: ["stipendMonthlyInr", "location", "reportingTo", "mode"],
+    optional: ["stipendMonthlyInr", "location", "reportingTo", "mode", "workingHours"],
     money: true,
     summary: "Fixed-term internship offer with dates and stipend.",
   },
@@ -91,7 +91,7 @@ const KINDS = {
   confirmation_letter: {
     series: "CNF", title: "Confirmation of Employment", label: "Probation confirmation",
     needs: ["confirmationDate"],
-    optional: ["designation", "probationMonths", "noticeDays"],
+    optional: ["designation", "probationMonths", "probationNoticeDays", "noticeDays"],
     summary: "Confirms an employee in post at the end of probation.",
   },
   experience_letter: {
@@ -240,6 +240,8 @@ function subject(doc, text) {
 
 /** Closing salutation + signature panel + the standing footer. */
 function close(doc, org, ctx, { accepted = false, acceptLabel = "Accepted and agreed" } = {}) {
+  // Keep "Yours sincerely," on the same page as the signature it introduces.
+  doc.ensure(110);
   L.para(doc, ctx.copy("shared", "signOff", baseVars(ctx)), { gap: 4 });
   const blocks = [{
     forLine: `For ${orgName(org)}`,
@@ -265,22 +267,70 @@ function compensation(doc, { annualInr = null, monthlyInr = null, label = "Annua
   return doc;
 }
 
-const STANDARD_TERMS = ({ probationMonths, noticeDays, workingHours }) => [
+// ── LEGAL WORDING ───────────────────────────────────────────────────────────
+// The clauses below were reviewed against Indian employment law in Sep 2026
+// and are NOT editable copy (J23): they are the terms the company is bound by.
+// The points that shaped them, so nobody "simplifies" one back out:
+//   • Copyright in an employee's work vests in the employer by s.17 of the
+//     Copyright Act, but an intern is not an employee, and patents and designs
+//     need a written assignment either way (s.18/19). So both say "hereby
+//     assign", in a letter the recipient signs.
+//   • Summary dismissal for misconduct needs an inquiry and a hearing first.
+//   • Earned and maternity leave are statutory entitlements; the letter must
+//     not call leave a mere request.
+//   • Probation has its own, shorter notice period, stated here, because the
+//     confirmation letter refers back to it.
+//   • No post-employment non-compete: void under s.27 of the Contract Act.
+// Have counsel look again before changing any of them.
+
+/** "the courts at Sikar, Rajasthan" — from the letterhead, else the registered office. */
+const jurisdictionOf = (org) =>
+  org.jurisdiction ? `the courts at ${org.jurisdiction}` : "the courts having jurisdiction over the Company's registered office";
+
+const IP_ASSIGNMENT = (what) =>
+  `All intellectual property in the work you produce ${what} — including hardware designs, firmware, software, `
+  + "datasets and documentation — belongs to the Company. To the extent it does not vest in the Company by law, "
+  + "you hereby assign to the Company all rights, title and interest in it, including copyright, patent and "
+  + "design rights, and you will sign any further document reasonably required to record or protect that assignment.";
+
+const DATA_AND_VERIFICATION =
+  "This letter is subject to verification of the documents and credentials you have provided, and you consent to "
+  + "the Company carrying out that verification. Any material misstatement entitles the Company to withdraw it, or "
+  + "to end the engagement if it has begun. The Company processes your personal data for the purposes of your "
+  + "engagement in accordance with the Digital Personal Data Protection Act, 2023, as described in its privacy "
+  + "notice, which is available from HR on request.";
+
+const GOVERNING_LAW = (org) =>
+  `This letter is governed by the laws of India. Subject to any forum prescribed by statute, ${jurisdictionOf(org)} `
+  + "have exclusive jurisdiction over any dispute arising from it.";
+
+const STANDARD_TERMS = ({ probationMonths, probationNoticeDays, noticeDays, workingHours }) => [
   `Your appointment is subject to a probationary period of ${probationMonths} months from the date of joining. `
-  + "The Company may extend this period, and will confirm you in writing at its end.",
-  `Either party may terminate this employment by giving ${noticeDays} days' written notice, or salary in lieu of `
-  + "notice for the unexpired period. The Company may terminate without notice for misconduct.",
-  `Normal working hours are ${workingHours}, with such flexibility as the role requires. `
-  + "Field and installation work may require travel and work outside these hours.",
+  + `During probation either party may end the employment by giving ${probationNoticeDays} days' written notice. `
+  + "The Company may extend the probationary period, and will confirm you in writing at its end.",
+  `After confirmation, either party may terminate this employment by giving ${noticeDays} days' written notice, or `
+  + "salary in lieu of notice for the unexpired period. The Company may terminate the employment without notice "
+  + "for proven misconduct, after an inquiry in which you are given an opportunity to be heard.",
+  `Normal working hours are ${workingHours}, within the limits set by applicable law. Field and installation work `
+  + "may require travel and work outside these hours, for which you will be compensated as the law requires.",
+  "You will be covered by the Employees' Provident Fund, the Employees' State Insurance scheme and the payment of "
+  + "gratuity to the extent each applies to the Company and to you under applicable law. Statutory deductions, "
+  + "including tax deducted at source, will be made from your remuneration.",
   "You will not, during or after your employment, disclose any confidential information of the Company, its "
   + "customers or its growers, including designs, firmware, calibration data, pricing and customer records.",
-  "All intellectual property you create in the course of your employment — including hardware designs, firmware, "
-  + "software, datasets and documentation — vests in the Company.",
+  IP_ASSIGNMENT("in the course of your employment"),
   "You will comply with the Company's policies on information security, data protection, prevention of sexual "
   + "harassment (POSH) and anti-bribery, as amended from time to time.",
-  "This offer is subject to verification of the documents and credentials you have provided. Any material "
-  + "misstatement entitles the Company to withdraw it, or to terminate the employment if you have joined.",
+  DATA_AND_VERIFICATION,
 ];
+
+/** Defaults for the terms above, in one place so offer and appointment agree. */
+const termsFrom = (p) => ({
+  probationMonths: p.probationMonths || 6,
+  probationNoticeDays: p.probationNoticeDays || 15,
+  noticeDays: p.noticeDays || 30,
+  workingHours: p.workingHours || "9:30 am to 6:30 pm, Monday to Friday",
+});
 
 // ---------------------------------------------------------------------------
 // Templates. Each takes (doc, ctx) and draws the body.
@@ -316,11 +366,7 @@ const TEMPLATES = {
     }
 
     L.heading(doc, "Terms of the offer");
-    L.list(doc, STANDARD_TERMS({
-      probationMonths: p.probationMonths || 6,
-      noticeDays: p.noticeDays || 30,
-      workingHours: p.workingHours || "9:30 am to 6:30 pm, Monday to Friday",
-    }), { numbered: true });
+    L.list(doc, [...STANDARD_TERMS(termsFrom(p)), GOVERNING_LAW(org)], { numbered: true });
 
     L.para(doc, ctx.copy("offer_letter", "acceptance", {
       ...baseVars(ctx),
@@ -359,18 +405,16 @@ const TEMPLATES = {
     }
 
     L.heading(doc, "Standing terms");
-    L.list(doc, STANDARD_TERMS({
-      probationMonths: p.probationMonths || 6,
-      noticeDays: p.noticeDays || 30,
-      workingHours: p.workingHours || "9:30 am to 6:30 pm, Monday to Friday",
-    }), { numbered: true });
+    const terms = STANDARD_TERMS(termsFrom(p));
+    L.list(doc, terms, { numbered: true });
     L.list(doc, [
-      "You will be governed by the Company's leave policy as published on the HR portal. Leave is a request, "
-      + "not an entitlement to absence, and requires approval before it is taken.",
+      "You are entitled to leave under the Company's leave policy, as published on the HR portal, and under "
+      + "applicable law. Except in an emergency, leave must be approved before it is taken.",
       "Company assets issued to you — laptop, phone, instruments and demonstration devices — remain the "
       + "property of the Company and must be returned on separation.",
       "This letter supersedes all prior discussions, correspondence and representations, whether oral or written.",
-    ], { numbered: true, startAt: 8 });
+      GOVERNING_LAW(org),
+    ], { numbered: true, startAt: terms.length + 1 });
 
     L.para(doc, ctx.copy("appointment_letter", "acceptance", baseVars(ctx)));
     close(doc, org, ctx, { accepted: true });
@@ -395,13 +439,19 @@ const TEMPLATES = {
     L.fields(doc, [
       ["Role", p.designation],
       ["Duration", `${longDate(p.joiningDate)} to ${longDate(p.endDate)}`],
+      ["Place of work", p.location || emp.location || "As assigned"],
+      ["Working hours", p.workingHours || "10:00 am to 6:00 pm, Monday to Friday"],
       ["Mentor", p.reportingTo || "To be assigned"],
       ["Mode", p.mode || "On-site"],
     ]);
 
     if (p.stipendMonthlyInr != null) {
       L.heading(doc, "Stipend");
-      compensation(doc, { monthlyInr: p.stipendMonthlyInr });
+      L.fields(doc, [["Stipend", `Rs. ${inr(p.stipendMonthlyInr)} per month`]], { columns: 1 });
+      L.para(doc,
+        "The stipend is paid monthly in arrears, subject to deduction of tax at source where applicable. It is a "
+        + "stipend for a period of training, not a salary.",
+        { size: 8, leading: 11, font: "F3", color: L.MUTED });
     }
 
     L.heading(doc, "Terms");
@@ -410,11 +460,14 @@ const TEMPLATES = {
       + "ends on the date stated above unless extended in writing.",
       "You will not disclose any confidential information of the Company, its customers or its growers, during "
       + "the internship or afterwards.",
-      "All work you produce during the internship — including designs, firmware, software, data and "
-      + "documentation — vests in the Company.",
+      IP_ASSIGNMENT("during the internship"),
+      "You will follow the Company's policies on information security, data protection and prevention of sexual "
+      + "harassment (POSH) while on the internship.",
       "Either party may end the internship with seven days' written notice.",
       "A certificate of completion will be issued at the end of the term, subject to satisfactory attendance "
       + "and conduct.",
+      DATA_AND_VERIFICATION,
+      GOVERNING_LAW(org),
     ], { numbered: true });
 
     L.para(doc, ctx.copy("internship_offer", "acceptance", baseVars(ctx)));
@@ -488,6 +541,8 @@ const TEMPLATES = {
       "It is further subject to verification of your credentials and to your joining on the date stated above, "
       + "or on such later date as the Company agrees in writing.",
       "A formal letter of appointment with the full terms of employment will be issued on joining.",
+      DATA_AND_VERIFICATION,
+      GOVERNING_LAW(org),
     ], { numbered: true });
 
     L.para(doc, ctx.copy("ppo", "acceptance", {
@@ -512,8 +567,9 @@ const TEMPLATES = {
 
     L.heading(doc, "What changes");
     L.list(doc, [
-      `Your notice period is now ${p.noticeDays || 30} days, in place of the shorter period that applied during probation.`,
-      "You become eligible for the full leave entitlement set out in the Company's leave policy.",
+      `Your notice period is now ${p.noticeDays || 30} days, in place of the ${p.probationNoticeDays || 15}-day `
+      + "period that applied during probation.",
+      "You are entitled to leave in full under the Company's leave policy and applicable law.",
       "All other terms of your appointment remain unchanged and continue to apply.",
     ], { numbered: true });
 
@@ -588,8 +644,8 @@ const TEMPLATES = {
         + "end of your employment.");
 
     L.callout(doc,
-      "Full and final settlement is handled separately and is not covered by this letter. The payroll engine "
-      + "(J05) is not yet operational, so settlement is processed outside this system.", { size: 7.5, tone: "warn" });
+      "Your full and final settlement, including any dues payable to you, is handled separately from this letter "
+      + "and will be paid within the period required by applicable law.", { size: 7.5, tone: "warn" });
 
     L.para(doc, ctx.copy("relieving_letter", "thanks", baseVars(ctx)));
     close(doc, org, ctx);

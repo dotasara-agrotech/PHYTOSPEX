@@ -62,7 +62,8 @@ const FIELD_LABELS = {
   acknowledge: "Ask the recipient to sign",
   ctcAnnualInr: "Annual CTC (Rs.)",
   stipendMonthlyInr: "Monthly stipend (Rs.)",
-  noticeDays: "Notice period (days)",
+  noticeDays: "Notice period after confirmation (days)",
+  probationNoticeDays: "Notice period during probation (days)",
   probationMonths: "Probation (months)",
   workingHours: "Working hours",
   offerValidTill: "Offer valid till",
@@ -487,6 +488,8 @@ function register(app, audit, requireAuth) {
       docPrefix: clean(b.docPrefix).toUpperCase() || "DA",
       signatoryName: clean(b.signatoryName) || null,
       signatoryRole: clean(b.signatoryRole) || null,
+      // Printed in the governing-law clause: "the courts at <this>".
+      jurisdiction: clean(b.jurisdiction) || null,
     };
     db.setSetting("organisation", org);
     audit.record(req, { action: "organisation.updated", detail: legalName });
