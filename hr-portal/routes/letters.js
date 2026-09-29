@@ -29,6 +29,8 @@ const letters = require("../lib/letters");
 const letterCopy = require("../lib/letterCopy");
 const brandMark = require("../lib/brandMark");
 const mail = require("./mail");
+const notify = require("../lib/notify");
+const { longDate } = require("../../shared/pdf/layout");
 const { KINDS, BLOCKED_KINDS, financialYear } = letters;
 
 const clean = (s) => String(s ?? "").trim();
@@ -44,7 +46,7 @@ const DATE_FIELDS = new Set([
   "joiningDate", "startDate", "endDate", "confirmationDate", "resignationDate",
   "incidentDate", "responseDueDate", "offerValidTill", "validTill",
   "travelFrom", "travelTo", "internshipFrom", "internshipTo",
-  "effectiveDate", "responseBy",
+  "effectiveDate", "responseBy", "acceptBy",
 ]);
 
 /** Yes/no parameters, so the UI offers a choice rather than a text box. */
@@ -67,6 +69,8 @@ const FIELD_LABELS = {
   probationMonths: "Probation (months)",
   workingHours: "Working hours",
   offerValidTill: "Offer valid till",
+  acceptBy: "Accept by (for the email)",
+  reportingTime: "Reporting time on day one (for the email)",
   addressedTo: "Addressed to (name and address)",
   includeCompensation: "State the salary on this letter?",
   noticeWaived: "Was notice waived?",
@@ -393,6 +397,15 @@ function register(app, audit, requireAuth) {
     if (!draft && b.emailTo && rbac.can(req.actor, "mail:send"))
       mailed = await mail.sendLetter(req, audit, {
         emp, which: b.emailTo, pdf, filename, docNo: numbering.docNo, kindLabel: kind.label, orgName: org.legalName,
+        message: kindKey === "internship_offer" ? notify.internshipOffer({
+          name: emp.name, role: params.designation,
+          startDate: longDate(params.joiningDate), endDate: longDate(params.endDate),
+          place: clean(params.location) || emp.location || null,
+          acceptBy: params.acceptBy ? longDate(params.acceptBy) : null,
+          reportTime: clean(params.reportingTime) || null,
+          contact: clean(params.reportingTo) || null,
+          docNo: numbering.docNo, orgName: org.legalName, replyTo: mail.mailer.sender,
+        }) : null,
       });
 
     res.writeHead(200, {

@@ -71,7 +71,7 @@ const KINDS = {
   internship_offer: {
     series: "INT", title: "Internship Offer", label: "Internship offer",
     needs: ["designation", "joiningDate", "endDate"],
-    optional: ["stipendMonthlyInr", "location", "reportingTo", "mode", "workingHours"],
+    optional: ["stipendMonthlyInr", "location", "reportingTo", "mode", "workingHours", "acceptBy", "reportingTime"],
     money: true,
     summary: "Fixed-term internship offer with dates and stipend.",
   },
