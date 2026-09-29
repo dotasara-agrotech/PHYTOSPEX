@@ -426,6 +426,7 @@ function section(title, node, { note = null } = {}) {
   return card;
 }
 
+let empJs = null;
 async function renderEmployee(id) {
   const p = $("panel");
   p.innerHTML = "";
@@ -510,10 +511,12 @@ async function renderEmployee(id) {
         : "You are seeing these in full. This read has been recorded in the audit trail.",
     }));
   }
-  p.append(UI.notice(
-    "Aadhaar, PAN, bank and salary are not shown because this service does not store them — "
-    + "field-level encryption (J08) and managed keys (B10) must land first.",
-  ));
+  // Edit form and the J08 vault: fetched only for a role that can use them.
+  const canEdit = can("employee:update"), canVault = can("vault:read");
+  if (canEdit || canVault) {
+    await (empJs = empJs || new Promise((ok, no) => document.head.append(el("script", { src: "/employee.js", onload: ok, onerror: no }))));
+    p.append(...await HREmployee.sections(emp, { canEdit, canVault, reload: () => renderEmployee(emp.id) }));
+  }
 
   // --- direct reports ------------------------------------------------------
   if (reports.length) {

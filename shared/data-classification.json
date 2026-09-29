@@ -28,7 +28,7 @@
         "health"
       ],
       "handling": "Field-level encryption (J08) on managed keys (B10). Masked on display. Full value only on step-up re-auth (B06), and the access is audited.",
-      "status": "NOT STORED ANYWHERE TODAY — hr-portal refuses these at the API boundary with 422 because J08/B10 do not exist yet."
+      "status": "hr-portal holds these ONLY in the J08 vault (hr-portal/lib/vault.js): PAN, bank account, IFSC and the last four Aadhaar digits sealed per field, identity documents and signed letters as files under a per-file data key wrapped by HR_VAULT_KEY. The full Aadhaar number is never stored. Every other route still refuses them with 422, and salary is still not stored anywhere."
     },
     "sensitive": {
       "meaning": "Personal data that identifies or locates a living individual.",
@@ -503,6 +503,37 @@
             "withdrawnReason": "internal",
             "withdrawnByEmail": "sensitive",
             "updatedAt": "internal"
+          }
+        },
+        "vaultFiles": {
+          "note": "J08 encrypted document vault. One entry per stored file. The bytes are under data/vault, AES-256-GCM under a per-file data key; crypto holds that key WRAPPED under HR_VAULT_KEY, never in the clear, and is removed when the file is deleted. The file itself (an Aadhaar or PAN copy, a signed offer) is restricted; filename and note are typed or chosen by HR and can name the person, so they are sensitive. sha256 is of the plaintext and lets a produced copy be checked, but is never returned by the API.",
+          "fields": {
+            "id": "internal",
+            "employeeId": "internal",
+            "type": "internal",
+            "filename": "sensitive",
+            "note": "sensitive",
+            "mime": "internal",
+            "ext": "internal",
+            "bytes": "internal",
+            "sha256": "restricted",
+            "crypto": "credential",
+            "uploadedAt": "internal",
+            "uploadedById": "internal",
+            "uploadedByEmail": "sensitive",
+            "deletedAt": "internal",
+            "deletedReason": "internal",
+            "deletedByEmail": "sensitive"
+          }
+        },
+        "vaultIdentifiers": {
+          "note": "J08 sealed identifiers - PAN, bank account, IFSC and the last four Aadhaar digits - one entry per employee and field. sealed is AES-256-GCM under HR_VAULT_KEY with the employee id and field bound in as associated data, so a value cannot be moved onto another person. Shown masked; the full value needs step-up and a reason, and is audited.",
+          "fields": {
+            "employeeId": "internal",
+            "field": "internal",
+            "sealed": "restricted",
+            "updatedAt": "internal",
+            "updatedByEmail": "sensitive"
           }
         },
         "careerForm": {

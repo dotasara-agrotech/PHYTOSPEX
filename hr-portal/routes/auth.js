@@ -383,4 +383,4 @@ function register(app, audit) {
   });
 }
 
-module.exports = { register, requireAuth, requirePartial, publicAccount };
+module.exports = { register, requireAuth, requirePartial, requireStepUp, publicAccount };
