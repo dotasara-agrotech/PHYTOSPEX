@@ -22,12 +22,13 @@
   const TALL_FIELD = /^body$/;
 
   async function renderLetters() {
-    const [{ kinds, blocked, note }, { employees }, org, mark] = await Promise.all([
+    const [{ kinds, blocked, note }, { employees }, org, mark, sig] = await Promise.all([
       api("GET", "/api/v1/letters/kinds"),
       api("GET", "/api/v1/employees"),
       api("GET", "/api/v1/organisation"),
       // Metadata only — whether a mark is set, not 160 kB of it.
       api("GET", "/api/v1/organisation/logo").catch(() => ({ logo: null })),
+      api("GET", "/api/v1/organisation/signature").catch(() => ({ signature: null })),
     ]);
     const p = $("panel"); p.innerHTML = "";
     p.append(el("h1", { textContent: "Documents" }));
@@ -41,7 +42,7 @@
     // The letterhead was API-only, so the error pointing at PUT /organisation
     // was a dead end for anybody using the portal. Open when it is unset, so
     // the thing blocking every letter is the first thing on the screen.
-    if (can("account:manage")) p.append(letterheadCard(org.organisation, mark.logo, !configured));
+    if (can("account:manage")) p.append(letterheadCard(org.organisation, mark.logo, sig.signature, !configured));
 
     if (can("letter:issue")) {
       const card = el("div", { className: "card" });
@@ -263,7 +264,7 @@
   ];
 
   /** The issuing entity and its mark — what every letter is printed under. */
-  function letterheadCard(org, logo, open) {
+  function letterheadCard(org, logo, signature, open) {
     const card = el("details", { className: "card", open });
     card.append(el("summary", {}, [el("h2", { textContent: "Letterhead", style: "display:inline" })]));
     if (open)
@@ -296,37 +297,14 @@
     };
     card.append(grid, el("div", { className: "row" }, [save]), msg);
 
-    // --- the mark ---
-    card.append(el("h3", { textContent: "Company logo" }));
-    card.append(el("p", { className: "muted small", textContent: logo
-      ? `Set: ${logo.width}×${logo.height} ${logo.mime}.`
-      : "None set — letters print on a text-only letterhead. PNG or JPEG, up to 160 kB." }));
-    const file = el("input", { type: "file", accept: "image/png,image/jpeg" });
-    const logoMsg = el("div");
-    file.onchange = () => {
-      const f = file.files && file.files[0];
-      if (!f) return;
-      logoMsg.innerHTML = "";
-      const r = new FileReader();
-      r.onload = async () => {
-        try {
-          await api("PUT", "/api/v1/organisation/logo", { image: r.result });
-          UI.toast("Logo saved.", "good");
-          renderLetters();
-        } catch (e) { logoMsg.append(el("div", { className: "notice bad", textContent: e.message })); }
-      };
-      r.readAsDataURL(f);
-    };
-    const row = el("div", { className: "row" }, [file]);
-    if (logo) {
-      const clear = el("button", { className: "btn small ghost", type: "button", textContent: "Remove logo" });
-      clear.onclick = async () => {
-        try { await api("DELETE", "/api/v1/organisation/logo"); renderLetters(); }
-        catch (e) { UI.toast(e.message, "bad"); }
-      };
-      row.append(clear);
-    }
-    card.append(row, logoMsg);
+    card.append(...imageSetting({
+      title: "Company logo", noun: "logo", url: "/api/v1/organisation/logo", record: logo,
+      unset: "None set — letters print on a text-only letterhead. PNG or JPEG, up to 160 kB.",
+    }));
+    card.append(...imageSetting({
+      title: "Signatory's signature", noun: "signature", url: "/api/v1/organisation/signature", record: signature,
+      unset: "None set — letters print a blank line to sign by hand. A PNG with a transparent background looks best.",
+    }));
     return card;
   }
 
@@ -367,6 +345,38 @@
     };
     card.append(el("div", { className: "row" }, [send]), msg);
     return card;
+  }
+
+  /** Upload / replace / remove one stored image (logo or signature). */
+  function imageSetting({ title, noun, url, record, unset }) {
+    const hint = el("p", { className: "muted small", textContent: record
+      ? `Set: ${record.width}×${record.height} ${record.mime}.` : unset });
+    const file = el("input", { type: "file", accept: "image/png,image/jpeg" });
+    const msg = el("div");
+    file.onchange = () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      msg.innerHTML = "";
+      const r = new FileReader();
+      r.onload = async () => {
+        try {
+          await api("PUT", url, { image: r.result });
+          UI.toast(`${title} saved.`, "good");
+          renderLetters();
+        } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
+      };
+      r.readAsDataURL(f);
+    };
+    const row = el("div", { className: "row" }, [file]);
+    if (record) {
+      const clear = el("button", { className: "btn small ghost", type: "button", textContent: `Remove ${noun}` });
+      clear.onclick = async () => {
+        try { await api("DELETE", url); renderLetters(); }
+        catch (e) { UI.toast(e.message, "bad"); }
+      };
+      row.append(clear);
+    }
+    return [el("h3", { textContent: title }), hint, row, msg];
   }
 
   global.HRIssue = { render: renderLetters };

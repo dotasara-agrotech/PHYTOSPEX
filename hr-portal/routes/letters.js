@@ -139,9 +139,12 @@ function withoutUnstored(params = {}) {
  * They are joined here, at the one point that needs them together.
  */
 function organisation() {
-  const org = db.getSetting("organisation", null) || {};
+  const org = { ...(db.getSetting("organisation", null) || {}) };
   const logo = brandMark.decoded(db);
-  return logo ? { ...org, logo } : org;
+  const signature = brandMark.signature.decoded(db);
+  if (logo) org.logo = logo;
+  if (signature) org.signature = signature;
+  return org;
 }
 
 function docNumberFor(series, issuedOn) {
@@ -471,6 +474,40 @@ function register(app, audit, requireAuth) {
     res.json({ logo: null });
   });
 
+  // --- the signatory's scanned signature ---
+  // Drawn on the company's signature rule of every letter. Replacing it changes
+  // whose signature the company's letters carry, so it is audited by hash, on
+  // its own action, like the logo.
+  app.get("/api/v1/organisation/signature", requireAuth, (req, res) =>
+    res.json({ signature: brandMark.signature.current(db) }));
+
+  app.get("/api/v1/organisation/signature/image", requireAuth, rbac.require("account:manage"), (req, res) => {
+    const data = brandMark.signature.dataUrl(db);
+    if (!data) return res.status(404).json({ error: "not_found", message: "No signature is set." });
+    res.json({ dataUrl: data });
+  });
+
+  app.put("/api/v1/organisation/signature", requireAuth, rbac.require("account:manage"), (req, res) => {
+    try {
+      const record = brandMark.signature.set(db, (req.body || {}).image);
+      audit.record(req, {
+        action: "organisation.signature_updated",
+        detail: `${record.width}x${record.height} ${record.mime}, sha256 ${record.sha256.slice(0, 12)}`,
+      });
+      res.json({ signature: record });
+    } catch (e) {
+      if (e instanceof brandMark.BrandMarkError)
+        return res.status(400).json({ error: "invalid_image", message: e.message });
+      throw e;
+    }
+  });
+
+  app.delete("/api/v1/organisation/signature", requireAuth, rbac.require("account:manage"), (req, res) => {
+    brandMark.signature.set(db, null);
+    audit.record(req, { action: "organisation.signature_updated", detail: "cleared" });
+    res.json({ signature: null });
+  });
+
   app.put("/api/v1/organisation", requireAuth, rbac.require("account:manage"), (req, res) => {
     const b = req.body || {};
     const legalName = clean(b.legalName);
@@ -501,5 +538,5 @@ function register(app, audit, requireAuth) {
 // same gapless sequence — two allocators would eventually collide on a number.
 module.exports = {
   register, MONEY_FIELDS, FREE_TEXT_FIELDS, DATE_FIELDS, BOOL_FIELDS, FIELD_LABELS,
-  withoutUnstored, docNumberFor,
+  withoutUnstored, docNumberFor, organisation,
 };
