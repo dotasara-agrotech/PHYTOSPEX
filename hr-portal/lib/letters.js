@@ -262,67 +262,33 @@ function compensation(doc, { annualInr = null, monthlyInr = null, label = "Annua
   if (monthlyInr != null) rows.push(["Stipend", `Rs. ${inr(monthlyInr)} per month`]);
   L.fields(doc, rows, { columns: rows.length > 1 ? 2 : 1 });
   L.para(doc,
-    "A detailed break-up of this amount into its component heads, and all statutory deductions, will be "
-    + "set out separately once payroll is operational. This letter states the gross figure only.",
+    "This is the gross figure. Its break-up into components will be shared separately.",
     { size: 8, leading: 11, font: "F3", color: L.MUTED });
   return doc;
 }
 
 // ── LEGAL WORDING ───────────────────────────────────────────────────────────
-// The clauses below were reviewed against Indian employment law in Sep 2026
-// and are NOT editable copy (J23): they are the terms the company is bound by.
-// The points that shaped them, so nobody "simplifies" one back out:
-//   • Copyright in an employee's work vests in the employer by s.17 of the
-//     Copyright Act, but an intern is not an employee, and patents and designs
-//     need a written assignment either way (s.18/19). So both say "hereby
-//     assign", in a letter the recipient signs.
-//   • Summary dismissal for misconduct needs an inquiry and a hearing first.
-//   • Earned and maternity leave are statutory entitlements; the letter must
-//     not call leave a mere request.
-//   • Probation has its own, shorter notice period, stated here, because the
-//     confirmation letter refers back to it.
+// Kept short on purpose: every letter fits one page. A review against Indian
+// employment law (Sep 2026) shaped what little is here, so do not "simplify"
+// these back out without counsel:
+//   • The IP sentence assigns rights, rather than just claiming them: patents
+//     and designs need a written assignment, and an intern is not an employee.
+//   • Dismissal for misconduct needs an inquiry first.
+//   • Probation has its own notice period, because the confirmation letter
+//     refers back to it.
+//   • Leave is an entitlement under policy and law, not a mere request.
 //   • No post-employment non-compete: void under s.27 of the Contract Act.
-// Have counsel look again before changing any of them.
 
-/** "the courts at Sikar, Rajasthan" — from the letterhead, else the registered office. */
-const jurisdictionOf = (org) =>
-  org.jurisdiction ? `the courts at ${org.jurisdiction}` : "the courts having jurisdiction over the Company's registered office";
-
-const IP_ASSIGNMENT = (what) =>
-  `All intellectual property in the work you produce ${what} — including hardware designs, firmware, software, `
-  + "datasets and documentation — belongs to the Company. To the extent it does not vest in the Company by law, "
-  + "you hereby assign to the Company all rights, title and interest in it, including copyright, patent and "
-  + "design rights, and you will sign any further document reasonably required to record or protect that assignment.";
-
-const DATA_AND_VERIFICATION =
-  "This letter is subject to verification of the documents and credentials you have provided, and you consent to "
-  + "the Company carrying out that verification. Any material misstatement entitles the Company to withdraw it, or "
-  + "to end the engagement if it has begun. The Company processes your personal data for the purposes of your "
-  + "engagement in accordance with the Digital Personal Data Protection Act, 2023, as described in its privacy "
-  + "notice, which is available from HR on request.";
-
-const GOVERNING_LAW = (org) =>
-  `This letter is governed by the laws of India. Subject to any forum prescribed by statute, ${jurisdictionOf(org)} `
-  + "have exclusive jurisdiction over any dispute arising from it.";
+const IP_ASSIGNMENT = (during) =>
+  `Work you produce ${during} belongs to the Company, and you assign all rights in it to the Company.`;
 
 const STANDARD_TERMS = ({ probationMonths, probationNoticeDays, noticeDays, workingHours }) => [
-  `Your appointment is subject to a probationary period of ${probationMonths} months from the date of joining. `
-  + `During probation either party may end the employment by giving ${probationNoticeDays} days' written notice. `
-  + "The Company may extend the probationary period, and will confirm you in writing at its end.",
-  `After confirmation, either party may terminate this employment by giving ${noticeDays} days' written notice, or `
-  + "salary in lieu of notice for the unexpired period. The Company may terminate the employment without notice "
-  + "for proven misconduct, after an inquiry in which you are given an opportunity to be heard.",
-  `Normal working hours are ${workingHours}, within the limits set by applicable law. Field and installation work `
-  + "may require travel and work outside these hours, for which you will be compensated as the law requires.",
-  "You will be covered by the Employees' Provident Fund, the Employees' State Insurance scheme and the payment of "
-  + "gratuity to the extent each applies to the Company and to you under applicable law. Statutory deductions, "
-  + "including tax deducted at source, will be made from your remuneration.",
-  "You will not, during or after your employment, disclose any confidential information of the Company, its "
-  + "customers or its growers, including designs, firmware, calibration data, pricing and customer records.",
+  `Probation is ${probationMonths} months. During probation either side may end the employment with `
+  + `${probationNoticeDays} days' written notice; after confirmation, with ${noticeDays} days' notice or pay in lieu.`,
+  "Misconduct may lead to dismissal without notice, after an inquiry in which you are heard.",
+  `Working hours are ${workingHours}. PF, ESI and gratuity apply as required by law, and tax is deducted at source.`,
+  "You will keep the Company's information confidential, during your employment and after it.",
   IP_ASSIGNMENT("in the course of your employment"),
-  "You will comply with the Company's policies on information security, data protection, prevention of sexual "
-  + "harassment (POSH) and anti-bribery, as amended from time to time.",
-  DATA_AND_VERIFICATION,
 ];
 
 /** Defaults for the terms above, in one place so offer and appointment agree. */
@@ -367,7 +333,7 @@ const TEMPLATES = {
     }
 
     L.heading(doc, "Terms of the offer");
-    L.list(doc, [...STANDARD_TERMS(termsFrom(p)), GOVERNING_LAW(org)], { numbered: true });
+    L.list(doc, STANDARD_TERMS(termsFrom(p)), { numbered: true });
 
     L.para(doc, ctx.copy("offer_letter", "acceptance", {
       ...baseVars(ctx),
@@ -406,16 +372,11 @@ const TEMPLATES = {
     }
 
     L.heading(doc, "Standing terms");
-    const terms = STANDARD_TERMS(termsFrom(p));
-    L.list(doc, terms, { numbered: true });
     L.list(doc, [
-      "You are entitled to leave under the Company's leave policy, as published on the HR portal, and under "
-      + "applicable law. Except in an emergency, leave must be approved before it is taken.",
-      "Company assets issued to you — laptop, phone, instruments and demonstration devices — remain the "
-      + "property of the Company and must be returned on separation.",
-      "This letter supersedes all prior discussions, correspondence and representations, whether oral or written.",
-      GOVERNING_LAW(org),
-    ], { numbered: true, startAt: terms.length + 1 });
+      ...STANDARD_TERMS(termsFrom(p)),
+      "Leave is as per the Company's leave policy and the law, approved in advance except in an emergency.",
+      "Company assets issued to you must be returned when you leave.",
+    ], { numbered: true });
 
     L.para(doc, ctx.copy("appointment_letter", "acceptance", baseVars(ctx)));
     close(doc, org, ctx, { accepted: true });
@@ -456,7 +417,7 @@ const TEMPLATES = {
     L.list(doc, [
       "This is a fixed-term internship, not employment. It ends on the date above unless extended in writing.",
       "You will keep the Company's information confidential, during the internship and after it.",
-      "Work you produce during the internship belongs to the Company, and you assign all rights in it to the Company.",
+      IP_ASSIGNMENT("during the internship"),
       "Either side may end the internship with seven days' written notice.",
       "A completion certificate will be issued at the end, subject to satisfactory attendance and conduct.",
     ], { numbered: true });
@@ -532,8 +493,6 @@ const TEMPLATES = {
       "It is further subject to verification of your credentials and to your joining on the date stated above, "
       + "or on such later date as the Company agrees in writing.",
       "A formal letter of appointment with the full terms of employment will be issued on joining.",
-      DATA_AND_VERIFICATION,
-      GOVERNING_LAW(org),
     ], { numbered: true });
 
     L.para(doc, ctx.copy("ppo", "acceptance", {

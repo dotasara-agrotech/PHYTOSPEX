@@ -525,8 +525,6 @@ function register(app, audit, requireAuth) {
       docPrefix: clean(b.docPrefix).toUpperCase() || "DA",
       signatoryName: clean(b.signatoryName) || null,
       signatoryRole: clean(b.signatoryRole) || null,
-      // Printed in the governing-law clause: "the courts at <this>".
-      jurisdiction: clean(b.jurisdiction) || null,
     };
     db.setSetting("organisation", org);
     audit.record(req, { action: "organisation.updated", detail: legalName });

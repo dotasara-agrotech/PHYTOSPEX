@@ -260,7 +260,6 @@
     ["docPrefix", "Document number prefix"],
     ["signatoryName", "Signatory name"],
     ["signatoryRole", "Signatory designation"],
-    ["jurisdiction", "Courts for disputes (e.g. Sikar, Rajasthan)"],
   ];
 
   /** The issuing entity and its mark — what every letter is printed under. */
