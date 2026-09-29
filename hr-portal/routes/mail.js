@@ -63,14 +63,16 @@ function failureMessage(r) {
  * { ok, message } and never throws: the letter is issued whether or not the
  * mail goes, and the caller reports both.
  */
-async function sendLetter(req, audit, { emp, which, pdf, filename, docNo, kindLabel, orgName }) {
+async function sendLetter(req, audit, { emp, which, pdf, filename, docNo, kindLabel, orgName, message = null }) {
   const to = addressFor(emp, which);
   if (to.error) return { ok: false, message: to.error };
   const first = String(emp.name || "").split(/\s+/)[0] || "there";
+  // `message` is a letter-specific covering email (an internship offer asks
+  // for joining documents); anything else gets the plain one below.
   const r = await mailer.send({
     to: to.address,
-    subject: `${kindLabel} — ${docNo}`,
-    text: [
+    subject: message ? message.subject : `${kindLabel} — ${docNo}`,
+    text: message ? message.text : [
       `Dear ${first},`,
       "",
       `Please find attached your ${kindLabel.toLowerCase()} from ${orgName}, reference ${docNo}.`,

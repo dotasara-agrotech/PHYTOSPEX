@@ -64,4 +64,50 @@ function applicationForStaff({ name, domain, openingType, portalUrl, application
   };
 }
 
-module.exports = { applicationReceived, applicationForStaff, APPLY_SUBJECT };
+/**
+ * J26 — the covering email for an internship offer sent from hr@, with the
+ * letter attached. It asks for the joining documents in the same message, so
+ * the intern has one thing to act on. Everything optional falls back to a
+ * sentence that still reads right when HR left the field blank.
+ */
+function internshipOffer({ name, role, startDate, endDate, place, acceptBy, reportTime, contact, docNo, orgName, replyTo }) {
+  const first = String(name || "").trim().split(/\s+/)[0] || "there";
+  const where = place ? `, at ${place}` : "";
+  const report = [reportTime ? `at ${reportTime}` : null, contact ? `to ${contact}` : null, place ? `at ${place}` : null]
+    .filter(Boolean).join(" ");
+  return {
+    subject: `Internship Offer – ${role} at Dotasara Agrotech | Ref ${docNo}`,
+    text: [
+      `Dear ${first},`,
+      "",
+      `Congratulations! We are pleased to offer you an internship with ${orgName} as ${role}, `
+        + `from ${startDate} to ${endDate}${where}.`,
+      "",
+      "Your offer letter is attached. Please read it, sign it, and send us a scanned copy "
+        + `${acceptBy ? `by ${acceptBy}` : "within 7 days"} to confirm your acceptance.`,
+      "",
+      "To complete your joining, please reply to this email with the following documents (PDF or clear photo):",
+      "",
+      "1. Signed offer letter",
+      "2. Masked Aadhaar card (only the last 4 digits visible; you can download it from myaadhaar.uidai.gov.in)",
+      "3. PAN card, if you have one",
+      "4. College ID card, and a bonafide certificate or NOC from your college for the internship",
+      "5. One recent passport-size photograph",
+      "6. Bank details for the stipend: a cancelled cheque or the first page of your passbook, in your own name",
+      "",
+      "Your documents are stored securely and used only for your internship records.",
+      "",
+      `On your first day, ${startDate}, please report${report ? ` ${report}` : " to the HR team"}. `
+        + `If you have any questions, reply to this email or write to ${replyTo}.`,
+      "",
+      "We look forward to working with you.",
+      "",
+      "Warm regards,",
+      "HR Team",
+      orgName,
+      replyTo,
+    ].join("\n"),
+  };
+}
+
+module.exports = { applicationReceived, applicationForStaff, internshipOffer, APPLY_SUBJECT };

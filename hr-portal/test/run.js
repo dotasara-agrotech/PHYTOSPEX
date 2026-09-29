@@ -1223,6 +1223,35 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.match(r.body.message, /Not sent/);
   });
 
+  await check("an internship offer's email asks for the joining documents", () => {
+    const m = require("../lib/notify").internshipOffer({
+      name: "Asha Kumari", role: "R&D Intern", startDate: "05 October 2026", endDate: "05 December 2026",
+      place: "Patoda, Sikar", acceptBy: null, reportTime: "10:00 am", contact: "Ronak Dotasara",
+      docNo: "DA/INT/2026-27/0001", orgName: "Dotasara Agrotech Private Limited", replyTo: "hr@dotasaraagrotech.in",
+    });
+    assert.match(m.subject, /^Internship Offer – R&D Intern at Dotasara Agrotech \| Ref DA\/INT\/2026-27\/0001$/);
+    assert.match(m.text, /^Dear Asha,/);
+    assert.match(m.text, /within 7 days/, "a blank accept-by still reads as a sentence");
+    assert.match(m.text, /Masked Aadhaar card/);
+    assert.match(m.text, /report at 10:00 am to Ronak Dotasara at Patoda, Sikar\./);
+    assert.ok(!/undefined|null/.test(m.text));
+  });
+
+  await check("issuing an internship offer by email sends that message, not the generic one", async () => {
+    const { mailer } = require("../routes/mail");
+    const r = await pdfCall("POST", "/api/v1/letters/internship_offer", {
+      token: admin.token,
+      body: {
+        employeeId: mgr.body.employee.id, designation: "R&D Intern", joiningDate: "2026-10-05",
+        endDate: "2026-12-05", acceptBy: "2026-10-01", reportingTime: "10:00 am", emailTo: "work",
+      },
+    });
+    assert.strictEqual(r.status, 200, r.body && JSON.stringify(r.body));
+    const last = mailer._sent[mailer._sent.length - 1];
+    assert.match(last.subject, /^Internship Offer – R&D Intern/);
+    assert.deepStrictEqual(last.attachments.length, 1);
+  });
+
   await check("issuing with emailTo still issues, and reports the mail outcome", async () => {
     const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
       token: admin.token,
