@@ -436,6 +436,10 @@ const TEMPLATES = {
       atLocationPhrase: p.location ? `, at ${p.location}` : "",
     }));
 
+    // Kept to one page on purpose: an internship offer is read by a student,
+    // and five plain terms are what it needs. The one legal point that must
+    // not be dropped is the IP assignment (term 3) — an intern is not an
+    // employee, so without it their work does not become the Company's.
     L.heading(doc, "Particulars");
     L.fields(doc, [
       ["Role", p.designation],
@@ -443,32 +447,18 @@ const TEMPLATES = {
       ["Place of work", p.location || emp.location || "As assigned"],
       ["Working hours", p.workingHours || "10:00 am to 6:00 pm, Monday to Friday"],
       ["Mentor", p.reportingTo || "To be assigned"],
-      ["Mode", p.mode || "On-site"],
+      ["Stipend", p.stipendMonthlyInr != null
+        ? `Rs. ${inr(p.stipendMonthlyInr)} per month, less TDS where applicable`
+        : "Unpaid"],
     ]);
-
-    if (p.stipendMonthlyInr != null) {
-      L.heading(doc, "Stipend");
-      L.fields(doc, [["Stipend", `Rs. ${inr(p.stipendMonthlyInr)} per month`]], { columns: 1 });
-      L.para(doc,
-        "The stipend is paid monthly in arrears, subject to deduction of tax at source where applicable. It is a "
-        + "stipend for a period of training, not a salary.",
-        { size: 8, leading: 11, font: "F3", color: L.MUTED });
-    }
 
     L.heading(doc, "Terms");
     L.list(doc, [
-      "This is a fixed-term internship. It is not employment, it carries no expectation of employment, and it "
-      + "ends on the date stated above unless extended in writing.",
-      "You will not disclose any confidential information of the Company, its customers or its growers, during "
-      + "the internship or afterwards.",
-      IP_ASSIGNMENT("during the internship"),
-      "You will follow the Company's policies on information security, data protection and prevention of sexual "
-      + "harassment (POSH) while on the internship.",
-      "Either party may end the internship with seven days' written notice.",
-      "A certificate of completion will be issued at the end of the term, subject to satisfactory attendance "
-      + "and conduct.",
-      DATA_AND_VERIFICATION,
-      GOVERNING_LAW(org),
+      "This is a fixed-term internship, not employment. It ends on the date above unless extended in writing.",
+      "You will keep the Company's information confidential, during the internship and after it.",
+      "Work you produce during the internship belongs to the Company, and you assign all rights in it to the Company.",
+      "Either side may end the internship with seven days' written notice.",
+      "A completion certificate will be issued at the end, subject to satisfactory attendance and conduct.",
     ], { numbered: true });
 
     L.para(doc, ctx.copy("internship_offer", "acceptance", baseVars(ctx)));
