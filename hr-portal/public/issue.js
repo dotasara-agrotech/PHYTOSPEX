@@ -32,19 +32,16 @@
     const p = $("panel"); p.innerHTML = "";
     p.append(el("h1", { textContent: "Documents" }));
 
-    if (!org.organisation || !org.organisation.legalName) {
+    const configured = !!(org.organisation && org.organisation.legalName);
+    if (!configured && !can("account:manage")) {
       p.append(el("div", { className: "notice bad", textContent:
         "No issuing entity is configured, so there is no letterhead to print on. An administrator must set it "
-        + "(PUT /api/v1/organisation) before any letter can be issued." }));
-    } else if (!mark.logo && can("account:manage")) {
-      // Not an error: letters issue perfectly well on a text letterhead, and
-      // this is the state the portal shipped in for a long time. Shown only to
-      // somebody who can actually fix it, and only once the entity is set, so
-      // it reads as the next thing rather than a second complaint.
-      p.append(el("div", { className: "notice", textContent:
-        "Letters are going out without the company mark. Upload one with PUT /api/v1/organisation/logo "
-        + "({ image: \"<base64 PNG or JPEG>\" }), up to 160 kB." }));
+        + "under Documents → Letterhead before any letter can be issued." }));
     }
+    // The letterhead was API-only, so the error pointing at PUT /organisation
+    // was a dead end for anybody using the portal. Open when it is unset, so
+    // the thing blocking every letter is the first thing on the screen.
+    if (can("account:manage")) p.append(letterheadCard(org.organisation, mark.logo, !configured));
 
     if (can("letter:issue")) {
       const card = el("div", { className: "card" });
@@ -237,6 +234,87 @@
     })));
     b.append(ul);
     p.append(b);
+  }
+
+  const ORG_FIELDS = [
+    ["legalName", "Legal name *"],
+    ["address", "Registered address"],
+    ["cin", "CIN"],
+    ["gstin", "GSTIN"],
+    ["email", "Email"],
+    ["phone", "Phone"],
+    ["website", "Website"],
+    ["docPrefix", "Document number prefix"],
+    ["signatoryName", "Signatory name"],
+    ["signatoryRole", "Signatory designation"],
+  ];
+
+  /** The issuing entity and its mark — what every letter is printed under. */
+  function letterheadCard(org, logo, open) {
+    const card = el("details", { className: "card", open });
+    card.append(el("summary", {}, [el("h2", { textContent: "Letterhead", style: "display:inline" })]));
+    if (open)
+      card.append(el("div", { className: "notice bad", textContent:
+        "No issuing entity is configured, so no letter can be issued. Fill in at least the legal name and save." }));
+
+    const inputs = {};
+    const grid = el("div", { className: "grid two" });
+    ORG_FIELDS.forEach(([k, label]) => {
+      const i = k === "address" ? el("textarea", { rows: 2 }) : el("input", { type: "text" });
+      i.value = (org && org[k]) || "";
+      inputs[k] = i;
+      grid.append(el("label", { textContent: label }, i));
+    });
+    if (!inputs.docPrefix.value) inputs.docPrefix.placeholder = "DA";
+
+    const msg = el("div");
+    const save = el("button", { className: "btn", type: "button", textContent: "Save letterhead" });
+    save.onclick = async () => {
+      msg.innerHTML = "";
+      const body = {};
+      Object.entries(inputs).forEach(([k, i]) => { body[k] = i.value.trim(); });
+      save.disabled = true;
+      try {
+        await api("PUT", "/api/v1/organisation", body);
+        UI.toast("Letterhead saved.", "good");
+        renderLetters();
+      } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
+      finally { save.disabled = false; }
+    };
+    card.append(grid, el("div", { className: "row" }, [save]), msg);
+
+    // --- the mark ---
+    card.append(el("h3", { textContent: "Company logo" }));
+    card.append(el("p", { className: "muted small", textContent: logo
+      ? `Set: ${logo.width}×${logo.height} ${logo.mime}.`
+      : "None set — letters print on a text-only letterhead. PNG or JPEG, up to 160 kB." }));
+    const file = el("input", { type: "file", accept: "image/png,image/jpeg" });
+    const logoMsg = el("div");
+    file.onchange = () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      logoMsg.innerHTML = "";
+      const r = new FileReader();
+      r.onload = async () => {
+        try {
+          await api("PUT", "/api/v1/organisation/logo", { image: r.result });
+          UI.toast("Logo saved.", "good");
+          renderLetters();
+        } catch (e) { logoMsg.append(el("div", { className: "notice bad", textContent: e.message })); }
+      };
+      r.readAsDataURL(f);
+    };
+    const row = el("div", { className: "row" }, [file]);
+    if (logo) {
+      const clear = el("button", { className: "btn small ghost", type: "button", textContent: "Remove logo" });
+      clear.onclick = async () => {
+        try { await api("DELETE", "/api/v1/organisation/logo"); renderLetters(); }
+        catch (e) { UI.toast(e.message, "bad"); }
+      };
+      row.append(clear);
+    }
+    card.append(row, logoMsg);
+    return card;
   }
 
   global.HRIssue = { render: renderLetters };
