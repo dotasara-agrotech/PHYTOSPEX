@@ -258,7 +258,7 @@ async function onRoute({ view, id }) {
   });
 
   peopleView.id = tab.id === "people" ? id : null;
-  await open(tab);
+  await openTab(tab);
   // preventScroll: focusing the panel would otherwise scroll it to the top
   // of the viewport and push the header off screen on every tab change.
   $("panel").focus({ preventScroll: true });
@@ -272,7 +272,9 @@ async function onRoute({ view, id }) {
  * Now the failure states what went wrong and offers a retry, and the loading
  * state is a skeleton of the shape that is coming rather than the word
  * "Loading". */
-async function open(tab) {
+// Not `open`: a top-level function in a classic script becomes window.open,
+// and fetchLetter needs the real one to show the PDF.
+async function openTab(tab) {
   const p = $("panel");
   p.innerHTML = "";
   p.append(el("div", { className: "card" }, UI.skeleton(5)));
@@ -281,7 +283,7 @@ async function open(tab) {
   } catch (e) {
     p.innerHTML = "";
     const retry = el("button", { className: "btn", type: "button", textContent: "Try again" });
-    retry.onclick = () => open(tab);
+    retry.onclick = () => openTab(tab);
     p.append(el("div", { className: "card" }, [
       el("h2", { textContent: `${tab.label} could not be loaded` }),
       UI.notice(e.message, "bad"),
