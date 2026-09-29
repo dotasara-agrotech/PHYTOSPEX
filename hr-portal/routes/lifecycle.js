@@ -25,8 +25,8 @@ const rbac = require("../lib/rbac");
 // is not a schedule, it is a problem, and the checklist should say so on day
 // one rather than at the end of the week.
 const ONBOARDING_ITEMS = [
-  { key: "offer_signed", label: "Signed offer letter on file", access: false, due: -7 },
-  { key: "id_verified", label: "Identity documents verified (sighted, not stored — see J08)", access: false, due: 0 },
+  { key: "offer_signed", label: "Signed offer letter uploaded to their document vault", access: false, due: -7 },
+  { key: "id_verified", label: "PAN and masked Aadhaar verified and uploaded to their document vault", access: false, due: 0 },
   { key: "workspace_account", label: "Workspace account created", access: true, due: 0 },
   { key: "hr_account", label: "HR portal account created + MFA enrolled", access: true, due: 0 },
   { key: "assets_issued", label: "Laptop / phone / demo device issued", access: false, due: 1 },

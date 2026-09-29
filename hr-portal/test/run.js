@@ -20,6 +20,10 @@ process.env.HR_STORE_FILE = STORE;
 // hr-portal/data/resumes and leave them behind.
 process.env.HR_RESUME_DIR = path.join(path.dirname(STORE), "resumes");
 process.env.HR_NOTICE_DIR = path.join(path.dirname(STORE), "notices");
+// J08 — a scratch vault and a throwaway key. The vault refuses to run keyless,
+// and one check below takes the key away to prove it.
+process.env.HR_VAULT_DIR = path.join(path.dirname(STORE), "vault");
+process.env.HR_VAULT_KEY = require("crypto").randomBytes(32).toString("hex");
 // J09 — the intake is rate limited per address, and every request in this
 // suite comes from 127.0.0.1. Raised here so the suite is not throttled by
 // its own volume; the limiter itself is exercised deliberately at the end
@@ -1064,13 +1068,114 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.ok(v.body.message.includes("REVOKED"), "but verification must report the revocation");
   });
 
-  await check("letters live clear of the blocked document vault", async () => {
-    // Regression guard: mounting these at /api/v1/documents would have been
-    // swallowed by the J08 block, and the block must keep working.
-    const vault = await call("GET", "/api/v1/documents/anything", { token: admin.token });
-    assert.strictEqual(vault.status, 501);
-    assert.ok(vault.body.message.includes("/api/v1/letters"),
-      "the vault's refusal should point at where letters actually live");
+  section("Encrypted document vault (J08)");
+  const vaultLib = require("../lib/vault");
+  const empId = mgr.body.employee.id;
+
+  /** Upload one file to an employee's vault as the browser would. */
+  const upload = async (token, id, type, bytes, filename = "doc.pdf") => {
+    const form = new FormData();
+    form.append("type", type);
+    form.append("file", new Blob([bytes]), filename);
+    const res = await fetch(`${base}/api/v1/employees/${id}/vault`, {
+      method: "POST", headers: { authorization: `Bearer ${token}` }, body: form,
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const PDF = Buffer.from("%PDF-1.4\nSIGNED-OFFER-MARKER-7731\n%%EOF\n");
+
+  await check("without a key the vault refuses, rather than storing in plain text", async () => {
+    const saved = process.env.HR_VAULT_KEY;
+    delete process.env.HR_VAULT_KEY; vaultLib.reset();
+    try {
+      const r = await call("GET", `/api/v1/employees/${empId}/vault`, { token: admin.token });
+      assert.strictEqual(r.status, 503);
+      assert.strictEqual(r.body.error, "vault_unconfigured");
+    } finally { process.env.HR_VAULT_KEY = saved; vaultLib.reset(); }
+  });
+
+  await check("only hr_admin can see or write the vault", async () => {
+    assert.strictEqual((await call("GET", `/api/v1/employees/${empId}/vault`, { token: mgrS.token })).status, 403);
+    assert.strictEqual((await upload(mgrS.token, empId, "pan_card", PDF)).status, 403);
+  });
+
+  await check("identifiers are validated, sealed, and shown masked", async () => {
+    const bad = await call("PUT", `/api/v1/employees/${empId}/identifiers`, { token: admin.token, body: { pan: "NOTAPAN" } });
+    assert.strictEqual(bad.status, 400);
+    const r = await call("PUT", `/api/v1/employees/${empId}/identifiers`, {
+      token: admin.token,
+      body: { pan: "abcde1234f", aadhaar: "2345 6789 0123", bankAccount: "123456789012", ifsc: "sbin0001234" },
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.identifiers.aadhaar.masked, "XXXX XXXX 0123");
+    assert.strictEqual(r.body.identifiers.pan.masked, "AB•••••34F");
+    const raw = fs.readFileSync(STORE, "utf8");
+    for (const plain of ["ABCDE1234F", "123456789012", "23456789", "234567890123"])
+      assert.ok(!raw.includes(plain), `${plain} is readable in the store`);
+  });
+
+  await check("the full Aadhaar number is never kept — only its last four digits", async () => {
+    const r = await call("POST", `/api/v1/employees/${empId}/identifiers/reveal`, { token: admin.token, body: { reason: "TDS filing" } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.identifiers.aadhaar, "0123");
+    assert.strictEqual(r.body.identifiers.pan, "ABCDE1234F");
+  });
+
+  let fileId;
+  await check("a signed letter is stored encrypted: not on disk, not in the store", async () => {
+    const r = await upload(admin.token, empId, "signed_offer_letter", PDF, "offer-signed.pdf");
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    fileId = r.body.file.id;
+    assert.ok(!("crypto" in r.body.file), "key material never leaves the server");
+    const blob = fs.readFileSync(path.join(process.env.HR_VAULT_DIR, `${fileId}.bin`));
+    assert.ok(!blob.includes("SIGNED-OFFER-MARKER"), "the file on disk is plaintext");
+    assert.ok(!fs.readFileSync(STORE, "utf8").includes("SIGNED-OFFER-MARKER"));
+  });
+
+  await check("a file that is not PDF, JPEG or PNG is refused by its bytes", async () => {
+    const r = await upload(admin.token, empId, "other", Buffer.from("MZ\x90 not a document"), "x.pdf");
+    assert.strictEqual(r.status, 415);
+  });
+
+  await check("opening a file needs a reason, and returns the exact bytes", async () => {
+    const none = await pdfCall("POST", `/api/v1/documents/${fileId}/open`, { token: admin.token, body: {} });
+    assert.strictEqual(none.status, 400);
+    const r = await pdfCall("POST", `/api/v1/documents/${fileId}/open`, { token: admin.token, body: { reason: "joining check" } });
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.buf.equals(PDF));
+    assert.ok(db.allAudit().some((a) => a.action === "vault.file_opened" && /joining check/.test(a.detail)));
+  });
+
+  await check("a stale session must step up before opening anything", async () => {
+    const raw = JSON.parse(fs.readFileSync(STORE, "utf8"));
+    const key = require("../../shared/identity/session").hashToken(admin.token);
+    const was = raw.sessions[key].mfaAt;
+    raw.sessions[key].mfaAt = new Date(Date.now() - 3600_000).toISOString();
+    fs.writeFileSync(STORE, JSON.stringify(raw, null, 2));
+    const r = await call("POST", `/api/v1/documents/${fileId}/open`, { token: admin.token, body: { reason: "check" } });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.body.error, "step_up_required");
+    const back = JSON.parse(fs.readFileSync(STORE, "utf8"));
+    back.sessions[key].mfaAt = was;
+    fs.writeFileSync(STORE, JSON.stringify(back, null, 2));
+  });
+
+  await check("a tampered file fails its integrity check instead of opening", async () => {
+    const other = await upload(admin.token, empId, "pan_card", PDF, "pan.pdf");
+    const p = path.join(process.env.HR_VAULT_DIR, `${other.body.file.id}.bin`);
+    const bytes = fs.readFileSync(p); bytes[0] ^= 0xff; fs.writeFileSync(p, bytes);
+    const r = await call("POST", `/api/v1/documents/${other.body.file.id}/open`, { token: admin.token, body: { reason: "check" } });
+    assert.strictEqual(r.status, 500);
+    assert.strictEqual(r.body.error, "vault_tampered");
+  });
+
+  await check("deleting destroys the bytes and keeps the record", async () => {
+    const r = await call("DELETE", `/api/v1/documents/${fileId}`, { token: admin.token, body: { reason: "superseded copy" } });
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.body.file.deletedAt);
+    assert.ok(!fs.existsSync(path.join(process.env.HR_VAULT_DIR, `${fileId}.bin`)));
+    const list = await call("GET", `/api/v1/employees/${empId}/vault`, { token: admin.token });
+    assert.ok(list.body.files.some((f) => f.id === fileId && f.deletedAt), "still listed, as deleted");
   });
 
   section("HR mail from the HR mailbox");
@@ -1136,10 +1241,10 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(r.status, 501);
     assert.ok(r.body.blockedBy.includes("A10"));
   });
-  await check("document vault returns 501 naming its blockers", async () => {
-    const r = await call("POST", "/api/v1/documents/upload", { token: admin.token, body: {} });
-    assert.strictEqual(r.status, 501);
-    assert.ok(r.body.blockedBy.includes("J08"));
+  await check("the document vault is reported as built, and configured", async () => {
+    const r = await call("GET", "/api/v1/capabilities");
+    assert.ok(r.body.built.J08 && !r.body.blocked.J08);
+    assert.match(r.body.vault, /^configured/);
   });
   await check("capabilities endpoint reports built vs blocked", async () => {
     const r = await call("GET", "/api/v1/capabilities");

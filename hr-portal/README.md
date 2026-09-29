@@ -271,6 +271,36 @@ means applicants were acknowledged on screen and not by mail, and the audit
 trail is where that shows. `GET /api/v1/capabilities` reports whether this
 deployment can send at all.
 
+### Encrypted document vault (J08)
+
+An employee's page carries **Edit details** (every field HR keeps, saved as one
+audited change) and **Documents & identifiers**: PAN, bank account, IFSC and the
+last four Aadhaar digits, plus files — masked Aadhaar and PAN copies, signed
+offer and appointment letters, bank proof, certificates. PDF, JPEG or PNG, up
+to 10 MB, checked by their bytes.
+
+- **Encrypted, with no plaintext fallback.** Each file gets its own AES-256-GCM
+  data key, wrapped by the vault key; identifiers are sealed per field. The
+  record id is bound in, so a ciphertext moved onto another person will not
+  open. Without a key every vault route answers 503 — it never stores plainly.
+- **The full Aadhaar number is never stored**, only its last four digits. Upload
+  a masked Aadhaar as the copy.
+- **hr_admin only.** Opening a file or showing a full number needs a fresh
+  authenticator code (step-up) and a reason, and is audited with that reason.
+  Deleting destroys the bytes and keeps the record.
+
+```bash
+# once: a random key in Secret Manager, mounted into the service as a file
+openssl rand -base64 48 | gcloud secrets create hr-vault-key --data-file=-
+# then on the Cloud Run service:
+#   mount secret hr-vault-key at /secrets/hr-vault-key
+#   HR_VAULT_KEY_FILE=/secrets/hr-vault-key
+```
+
+**Losing the key loses every document.** Keep a copy of the secret somewhere
+outside the project. The encrypted files live in `$HR_DATA_DIR/vault`
+(`HR_VAULT_DIR`), beside the store, on the same bucket and backups.
+
 ### HR mail from hr@ (J26)
 
 The Documents screen can email an employee from the HR mailbox: a message HR

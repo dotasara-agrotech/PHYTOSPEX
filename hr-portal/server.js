@@ -31,6 +31,8 @@ const letterRoutes = require("./routes/letters");
 const letterCopyRoutes = require("./routes/letterCopy");
 const letterBatchRoutes = require("./routes/lettersBatch");
 const mailRoutes = require("./routes/mail");
+const vaultRoutes = require("./routes/vault");
+const vault = require("./lib/vault");
 // J25 — signed company notices, recorded with the file and a checked signature.
 const noticeRoutes = require("./routes/notices");
 // J09 — two files on purpose. careersPublic.js holds the ONLY unauthenticated
@@ -79,19 +81,6 @@ app.all(
     "without those registrations would be a statutory breach, not just a missing feature."),
 );
 
-// NOTE: this blocks the INBOUND vault — the place an employee's Aadhaar, PAN or
-// bank proof would be stored. It is not the same capability as J17 (letters and
-// certificates the company ISSUES), which lives at /api/v1/letters and stores no
-// identity document at all. Keeping the two on separate paths is what lets one
-// ship while the other stays refused.
-app.all(
-  "/api/v1/documents*",
-  blocked("document_vault", ["J08", "B10", "D08"],
-    "The document vault is not implemented. Storing Aadhaar, PAN or bank details requires " +
-    "field-level encryption (J08) backed by managed keys (B10). This service will not hold " +
-    "those identifiers in a plaintext store. If you are looking for offer letters and " +
-    "certificates the company issues, those are at /api/v1/letters."),
-);
 
 /** What this portal can and cannot do, and why. Honest capability reporting. */
 app.get("/api/v1/capabilities", (req, res) => {
@@ -145,15 +134,20 @@ app.get("/api/v1/capabilities", (req, res) => {
       "B09 (subset)": "Hash-chained append-only audit log",
       "D08 (subset)": "PII classification + boundary rejection of restricted fields",
       "B02": "Mandatory TOTP MFA — no session reaches data with one factor",
+      J08: "Encrypted document vault — Aadhaar (last 4 digits only), PAN and bank details sealed per field, and " +
+        "identity documents and signed letters stored as files, each under its own data key wrapped by " +
+        "HR_VAULT_KEY. hr_admin only; opening anything needs a fresh authenticator code and a reason, and is audited.",
     },
     blocked: {
       J05: { name: "Payroll engine", needs: ["A01", "A10", "J15"] },
       J06: { name: "Payslips, salary certificates & Form 16", needs: ["J05"], note: "Refused by name at POST /api/v1/letters/payslip — a figure no payroll run produced will not be printed on letterhead." },
       J07: { name: "Reimbursements", needs: ["J05"] },
-      J08: { name: "Encrypted document vault", needs: ["B10", "D08"] },
       J12: { name: "Statutory filings", needs: ["J05"] },
       J15: { name: "Payroll 4-eyes controls", needs: ["B06", "J05"] },
     },
+    vault: vault.configured()
+      ? "configured — documents and identifiers are encrypted under HR_VAULT_KEY"
+      : "NOT CONFIGURED — no HR_VAULT_KEY, so the vault refuses to store or open anything",
     // J09 — the one public surface, reported rather than assumed. An operator
     // should be able to ask the running service whether the anti-abuse controls
     // SECURITY_ARCHITECTURE §3 requires are actually switched on here.
@@ -203,6 +197,7 @@ lifecycleRoutes.register(app, audit, requireAuth);
 letterBatchRoutes.register(app, audit, requireAuth);
 letterRoutes.register(app, audit, requireAuth);
 mailRoutes.register(app, audit, requireAuth);
+vaultRoutes.register(app, audit, requireAuth);
 // J23 — the letter copy editor.
 letterCopyRoutes.register(app, audit, requireAuth);
 // J25 — the notices register. Its own path, clear of both /letters and the

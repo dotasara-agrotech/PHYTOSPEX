@@ -64,6 +64,12 @@ const MATRIX = {
   // as a letter does.
   "mail:send": ["hr_admin"],
 
+  // Encrypted document vault (J08) — Aadhaar, PAN, bank, signed letters.
+  // hr_admin only, both ways. Opening a file or a full identifier also needs a
+  // fresh authenticator code (step-up) and a reason; see routes/vault.js.
+  "vault:read": ["hr_admin"],
+  "vault:write": ["hr_admin"],
+
   // Company notices (J25)
   // Recording one is hr_admin only, on the same footing as letter:issue: the
   // entry is the company's statement of what it announced, under the

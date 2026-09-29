@@ -55,6 +55,13 @@ const EMPTY = {
   // reference, the SHA-256 and what the signature check found. Withdrawn, never
   // deleted.
   notices: [],
+  // J08 — the encrypted document vault. vaultFiles holds one entry per stored
+  // file (whose, what kind, its hash and its WRAPPED data key); the bytes are
+  // under data/vault, encrypted. vaultIdentifiers holds sealed PAN, bank and
+  // the last four Aadhaar digits, one entry per employee and field. Neither
+  // holds a readable value — see lib/vault.js.
+  vaultFiles: [],
+  vaultIdentifiers: [],
   // J09 — the careers form, one entry per VERSION, on the same rule as
   // letterCopy above. An application records the version it answered, so a
   // question deleted next month does not silently rewrite what somebody was
@@ -486,6 +493,34 @@ module.exports = {
     Object.assign(doc, patch, { updatedAt: nowIso() });
     write(d);
     return doc;
+  },
+
+  // ---------- document vault (J08) ----------
+  vaultFilesFor: (employeeId) => read().vaultFiles.filter((f) => f.employeeId === employeeId),
+  findVaultFile(id) {
+    return read().vaultFiles.find((f) => f.id === id) || null;
+  },
+  addVaultFile(rec) {
+    const d = read();
+    d.vaultFiles.unshift(rec);
+    write(d);
+    return rec;
+  },
+  updateVaultFile(id, patch) {
+    const d = read();
+    const f = d.vaultFiles.find((x) => x.id === id);
+    if (!f) return null;
+    Object.assign(f, patch);
+    write(d);
+    return f;
+  },
+  identifiersFor: (employeeId) => read().vaultIdentifiers.filter((i) => i.employeeId === employeeId),
+  /** Set (sealed non-null) or clear (null) one identifier. */
+  setIdentifier(employeeId, field, sealed, byEmail) {
+    const d = read();
+    d.vaultIdentifiers = d.vaultIdentifiers.filter((i) => !(i.employeeId === employeeId && i.field === field));
+    if (sealed) d.vaultIdentifiers.push({ employeeId, field, sealed, updatedAt: nowIso(), updatedByEmail: byEmail || null });
+    write(d);
   },
 
   // ---------- notices register (J25) ----------
