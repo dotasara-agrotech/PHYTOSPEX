@@ -22,13 +22,10 @@
   const TALL_FIELD = /^body$/;
 
   async function renderLetters() {
-    const [{ kinds, blocked, note }, { employees }, org, mark, sig] = await Promise.all([
+    const [{ kinds, blocked, note }, { employees }, org] = await Promise.all([
       api("GET", "/api/v1/letters/kinds"),
       api("GET", "/api/v1/employees"),
       api("GET", "/api/v1/organisation"),
-      // Metadata only — whether a mark is set, not 160 kB of it.
-      api("GET", "/api/v1/organisation/logo").catch(() => ({ logo: null })),
-      api("GET", "/api/v1/organisation/signature").catch(() => ({ signature: null })),
     ]);
     const p = $("panel"); p.innerHTML = "";
     p.append(el("h1", { textContent: "Documents" }));
@@ -37,12 +34,10 @@
     if (!configured && !can("account:manage")) {
       p.append(el("div", { className: "notice bad", textContent:
         "No issuing entity is configured, so there is no letterhead to print on. An administrator must set it "
-        + "under Documents → Letterhead before any letter can be issued." }));
+        + "under Letterhead before any letter can be issued." }));
     }
-    // The letterhead was API-only, so the error pointing at PUT /organisation
-    // was a dead end for anybody using the portal. Open when it is unset, so
-    // the thing blocking every letter is the first thing on the screen.
-    if (can("account:manage")) p.append(letterheadCard(org.organisation, mark.logo, sig.signature, !configured));
+    const settings = can("account:manage") || can("mail:send") ? await loadOrgSettings() : null;
+    if (can("account:manage")) p.append(await settings.letterheadCard(org.organisation, !configured));
 
     if (can("letter:issue")) {
       const card = el("div", { className: "card" });
@@ -129,13 +124,7 @@
 
       card.append(about, fieldBox);
 
-      // Send the issued PDF from the HR mailbox as well as opening it here.
-      const emailSel = el("select");
-      [["", "Don't email"], ["work", "Employee's work email"], ["personal", "Employee's personal email"]]
-        .forEach(([v, t]) => emailSel.append(el("option", { value: v, textContent: t })));
-      if (can("mail:send"))
-        card.append(el("div", { className: "grid two" }, [el("label", { textContent: "Email it to" }, emailSel)]));
-
+      const emailSel = settings && can("mail:send") ? settings.emailSelect(card) : { value: "" };
       const collect = () => {
         const body = { employeeId: empSel.value };
         Object.entries(inputs).forEach(([k, i]) => {
@@ -173,7 +162,7 @@
       p.append(card);
     }
 
-    if (can("mail:send")) p.append(await mailCard(employees));
+    if (can("mail:send")) p.append(await settings.mailCard(employees));
 
     // --- the register ---
     const { documents, count } = await api("GET", "/api/v1/letters/register");
@@ -249,133 +238,12 @@
     p.append(b);
   }
 
-  const ORG_FIELDS = [
-    ["legalName", "Legal name *"],
-    ["address", "Registered address"],
-    ["cin", "CIN"],
-    ["gstin", "GSTIN"],
-    ["email", "Email"],
-    ["phone", "Phone (Companies Act s.12 requires it on letters)"],
-    ["website", "Website"],
-    ["docPrefix", "Document number prefix"],
-    ["signatoryName", "Signatory name"],
-    ["signatoryRole", "Signatory designation"],
-  ];
-
-  /** The issuing entity and its mark — what every letter is printed under. */
-  function letterheadCard(org, logo, signature, open) {
-    const card = el("details", { className: "card", open });
-    card.append(el("summary", {}, [el("h2", { textContent: "Letterhead", style: "display:inline" })]));
-    if (open)
-      card.append(el("div", { className: "notice bad", textContent:
-        "No issuing entity is configured, so no letter can be issued. Fill in at least the legal name and save." }));
-
-    const inputs = {};
-    const grid = el("div", { className: "grid two" });
-    ORG_FIELDS.forEach(([k, label]) => {
-      const i = k === "address" ? el("textarea", { rows: 2 }) : el("input", { type: "text" });
-      i.value = (org && org[k]) || "";
-      inputs[k] = i;
-      grid.append(el("label", { textContent: label }, i));
-    });
-    if (!inputs.docPrefix.value) inputs.docPrefix.placeholder = "DA";
-
-    const msg = el("div");
-    const save = el("button", { className: "btn", type: "button", textContent: "Save letterhead" });
-    save.onclick = async () => {
-      msg.innerHTML = "";
-      const body = {};
-      Object.entries(inputs).forEach(([k, i]) => { body[k] = i.value.trim(); });
-      save.disabled = true;
-      try {
-        await api("PUT", "/api/v1/organisation", body);
-        UI.toast("Letterhead saved.", "good");
-        renderLetters();
-      } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
-      finally { save.disabled = false; }
-    };
-    card.append(grid, el("div", { className: "row" }, [save]), msg);
-
-    card.append(...imageSetting({
-      title: "Company logo", noun: "logo", url: "/api/v1/organisation/logo", record: logo,
-      unset: "None set — letters print on a text-only letterhead. PNG or JPEG, up to 160 kB.",
-    }));
-    card.append(...imageSetting({
-      title: "Signatory's signature", noun: "signature", url: "/api/v1/organisation/signature", record: signature,
-      unset: "None set — letters print a blank line to sign by hand. A PNG with a transparent background looks best.",
-    }));
-    return card;
-  }
-
-  /** Compose a plain email to one employee, sent from the HR mailbox. */
-  async function mailCard(employees) {
-    const status = await api("GET", "/api/v1/mail/status").catch(() => null);
-    const card = el("details", { className: "card" });
-    card.append(el("summary", {}, [el("h2", { textContent: "Email an employee", style: "display:inline" })]));
-    card.append(el("p", { className: "muted small", textContent: status
-      ? `Sent from ${status.sender}. ${status.configured ? "" : "Email is not configured on this deployment yet, so nothing will actually be sent."}`
-      : "" }));
-
-    const empSel = el("select");
-    employees.forEach((e) => empSel.append(el("option", { value: e.id, textContent: `${e.name} (${e.empCode})` })));
-    const toSel = el("select");
-    [["work", "Work email"], ["personal", "Personal email"]]
-      .forEach(([v, t]) => toSel.append(el("option", { value: v, textContent: t })));
-    const subj = el("input", { type: "text", maxLength: 200 });
-    const body = el("textarea", { rows: 8 });
-    card.append(el("div", { className: "grid two" }, [
-      el("label", { textContent: "Employee" }, empSel),
-      el("label", { textContent: "Send to" }, toSel),
-    ]), el("label", { textContent: "Subject" }, subj), el("label", { textContent: "Message" }, body));
-
-    const msg = el("div");
-    const send = el("button", { className: "btn", type: "button", textContent: "Send email" });
-    send.onclick = async () => {
-      msg.innerHTML = "";
-      send.disabled = true;
-      try {
-        const r = await api("POST", "/api/v1/mail/employee", {
-          employeeId: empSel.value, to: toSel.value, subject: subj.value, body: body.value,
-        });
-        UI.toast(r.message, "good");
-        subj.value = ""; body.value = "";
-      } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
-      finally { send.disabled = false; }
-    };
-    card.append(el("div", { className: "row" }, [send]), msg);
-    return card;
-  }
-
-  /** Upload / replace / remove one stored image (logo or signature). */
-  function imageSetting({ title, noun, url, record, unset }) {
-    const hint = el("p", { className: "muted small", textContent: record
-      ? `Set: ${record.width}×${record.height} ${record.mime}.` : unset });
-    const file = el("input", { type: "file", accept: "image/png,image/jpeg" });
-    const msg = el("div");
-    file.onchange = () => {
-      const f = file.files && file.files[0];
-      if (!f) return;
-      msg.innerHTML = "";
-      const r = new FileReader();
-      r.onload = async () => {
-        try {
-          await api("PUT", url, { image: r.result });
-          UI.toast(`${title} saved.`, "good");
-          renderLetters();
-        } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
-      };
-      r.readAsDataURL(f);
-    };
-    const row = el("div", { className: "row" }, [file]);
-    if (record) {
-      const clear = el("button", { className: "btn small ghost", type: "button", textContent: `Remove ${noun}` });
-      clear.onclick = async () => {
-        try { await api("DELETE", url); renderLetters(); }
-        catch (e) { UI.toast(e.message, "bad"); }
-      };
-      row.append(clear);
-    }
-    return [el("h3", { textContent: title }), hint, row, msg];
+  let loading = null;
+  async function loadOrgSettings() {
+    await (loading = loading || new Promise((ok, no) =>
+      document.head.append(el("script", { src: "/orgsettings.js", onload: ok, onerror: no }))));
+    global.HROrgSettings.onChange(renderLetters);
+    return global.HROrgSettings;
   }
 
   global.HRIssue = { render: renderLetters };
