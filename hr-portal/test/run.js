@@ -1040,6 +1040,62 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
       "the vault's refusal should point at where letters actually live");
   });
 
+  section("HR mail from the HR mailbox");
+
+  await check("a message with an attachment is multipart, with the PDF intact", () => {
+    const { buildMessage } = require("../../shared/email");
+    const pdf = Buffer.from("%PDF-1.4 test bytes");
+    const raw = buildMessage({
+      to: "a@b.c", from: "hr@x.in", subject: "Offer", text: "Dear A,",
+      attachments: [{ filename: 'DA-"OFR".pdf', contentType: "application/pdf", data: pdf }],
+      autoSubmitted: false,
+    });
+    assert.match(raw, /Content-Type: multipart\/mixed; boundary="(=_dotasara_[0-9a-f]+)"/);
+    assert.ok(!/Auto-Submitted/.test(raw), "a written message is not marked as automated");
+    assert.match(raw, /filename="DA-_OFR_.pdf"/, "quotes cannot break out of the header");
+    const b64 = raw.split('filename="DA-_OFR_.pdf"\r\n\r\n')[1].split("\r\n--")[0].replace(/\r\n/g, "");
+    assert.strictEqual(Buffer.from(b64, "base64").toString(), pdf.toString());
+  });
+
+  await check("only hr_admin may email an employee", async () => {
+    const r = await call("POST", "/api/v1/mail/employee", {
+      token: mgrS.token, body: { employeeId: rep.body.employee.id, to: "work", subject: "Hi", body: "Hello" },
+    });
+    assert.strictEqual(r.status, 403);
+  });
+
+  await check("mail goes only to an address on the employee's record", async () => {
+    const r = await call("POST", "/api/v1/mail/employee", {
+      token: admin.token, body: { employeeId: other.body.employee.id, to: "work", subject: "Hi", body: "Hello" },
+    });
+    assert.strictEqual(r.status, 400);
+    assert.match(r.body.message, /no work email/);
+    const odd = await call("POST", "/api/v1/mail/employee", {
+      token: admin.token, body: { employeeId: other.body.employee.id, to: "x@evil.test", subject: "Hi", body: "Hello" },
+    });
+    assert.strictEqual(odd.status, 400, "a free-text recipient is not accepted");
+  });
+
+  await check("an unconfigured mailer says so instead of claiming it sent", async () => {
+    await call("PATCH", `/api/v1/employees/${mgr.body.employee.id}`, { token: admin.token, body: { workEmail: "mgr@dotasara.test" } });
+    const r = await call("POST", "/api/v1/mail/employee", {
+      token: admin.token, body: { employeeId: mgr.body.employee.id, to: "work", subject: "Hi", body: "Hello" },
+    });
+    assert.strictEqual(r.status, 502);
+    assert.match(r.body.message, /Not sent/);
+  });
+
+  await check("issuing with emailTo still issues, and reports the mail outcome", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/offer_letter", {
+      token: admin.token,
+      body: { employeeId: mgr.body.employee.id, designation: "Field Lead", joiningDate: "2026-09-01", emailTo: "work" },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.text.startsWith("%PDF"));
+    assert.strictEqual(r.headers.get("x-mail-status"), "failed");
+    assert.match(decodeURIComponent(r.headers.get("x-mail-message")), /Not sent/);
+  });
+
   // ------------------------------------------------------- blocked phases
   section("Blocked capabilities fail loudly");
   await check("payroll returns 501 naming its blockers", async () => {

@@ -28,6 +28,7 @@ const rbac = require("../lib/rbac");
 const letters = require("../lib/letters");
 const letterCopy = require("../lib/letterCopy");
 const brandMark = require("../lib/brandMark");
+const mail = require("./mail");
 const { KINDS, BLOCKED_KINDS, financialYear } = letters;
 
 const clean = (s) => String(s ?? "").trim();
@@ -274,7 +275,7 @@ function register(app, audit, requireAuth) {
   });
 
   // --- issue (or preview) a letter ---
-  app.post("/api/v1/letters/:kind", requireAuth, rbac.require("letter:issue"), (req, res) => {
+  app.post("/api/v1/letters/:kind", requireAuth, rbac.require("letter:issue"), async (req, res) => {
     const kindKey = req.params.kind;
     const kind = KINDS[kindKey];
     if (!kind)
@@ -303,7 +304,7 @@ function register(app, audit, requireAuth) {
       });
 
     const params = { ...b };
-    delete params.employeeId; delete params.draft;
+    delete params.employeeId; delete params.draft; delete params.emailTo;
     delete params.signatoryName; delete params.signatoryRole;
 
     const problem = validate(kindKey, kind, emp, params);
@@ -381,6 +382,15 @@ function register(app, audit, requireAuth) {
     });
 
     const filename = `${(draft ? "DRAFT-" : "") + numbering.docNo}`.replace(/[\/\s—]+/g, "-") + ".pdf";
+
+    // Emailing is after issue, never instead of it: the letter is on the
+    // register either way, and a mail failure is reported, not fatal.
+    let mailed = null;
+    if (!draft && b.emailTo && rbac.can(req.actor, "mail:send"))
+      mailed = await mail.sendLetter(req, audit, {
+        emp, which: b.emailTo, pdf, filename, docNo: numbering.docNo, kindLabel: kind.label, orgName: org.legalName,
+      });
+
     res.writeHead(200, {
       "content-type": "application/pdf",
       "content-length": pdf.length,
@@ -390,6 +400,10 @@ function register(app, audit, requireAuth) {
       "x-document-number": draft ? "draft" : numbering.docNo,
       "x-document-sha256": sha256,
       "x-copy-version": String(copyVersion),
+      ...(mailed ? {
+        "x-mail-status": mailed.ok ? "sent" : "failed",
+        "x-mail-message": encodeURIComponent(mailed.message),
+      } : {}),
     });
     res.end(pdf);
   });

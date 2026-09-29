@@ -128,6 +128,13 @@
 
       card.append(about, fieldBox);
 
+      // Send the issued PDF from the HR mailbox as well as opening it here.
+      const emailSel = el("select");
+      [["", "Don't email"], ["work", "Employee's work email"], ["personal", "Employee's personal email"]]
+        .forEach(([v, t]) => emailSel.append(el("option", { value: v, textContent: t })));
+      if (can("mail:send"))
+        card.append(el("div", { className: "grid two" }, [el("label", { textContent: "Email it to" }, emailSel)]));
+
       const collect = () => {
         const body = { employeeId: empSel.value };
         Object.entries(inputs).forEach(([k, i]) => {
@@ -149,11 +156,14 @@
       issue.onclick = async () => {
         msg.innerHTML = "";
         try {
-          const no = await fetchLetter(kindSel.value, collect(), issue);
+          const body = collect();
+          if (emailSel.value) body.emailTo = emailSel.value;
+          const { docNo: no, mail } = await fetchLetter(kindSel.value, body, issue);
           // R03 — a toast outlives the panel re-render below. The inline notice
           // this replaces was destroyed by the refresh before it could be read,
           // so the document number never reached the person who issued it.
           UI.toast(`Issued as ${no}. The PDF has opened in a new tab.`, "good", { timeout: 9000 });
+          if (mail) UI.toast(mail.message, mail.ok ? "good" : "bad", { timeout: 12000 });
           renderLetters();
         } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
       };
@@ -161,6 +171,8 @@
       card.append(el("div", { className: "row" }, [preview, issue]), msg);
       p.append(card);
     }
+
+    if (can("mail:send")) p.append(await mailCard(employees));
 
     // --- the register ---
     const { documents, count } = await api("GET", "/api/v1/letters/register");
@@ -314,6 +326,45 @@
       row.append(clear);
     }
     card.append(row, logoMsg);
+    return card;
+  }
+
+  /** Compose a plain email to one employee, sent from the HR mailbox. */
+  async function mailCard(employees) {
+    const status = await api("GET", "/api/v1/mail/status").catch(() => null);
+    const card = el("details", { className: "card" });
+    card.append(el("summary", {}, [el("h2", { textContent: "Email an employee", style: "display:inline" })]));
+    card.append(el("p", { className: "muted small", textContent: status
+      ? `Sent from ${status.sender}. ${status.configured ? "" : "Email is not configured on this deployment yet, so nothing will actually be sent."}`
+      : "" }));
+
+    const empSel = el("select");
+    employees.forEach((e) => empSel.append(el("option", { value: e.id, textContent: `${e.name} (${e.empCode})` })));
+    const toSel = el("select");
+    [["work", "Work email"], ["personal", "Personal email"]]
+      .forEach(([v, t]) => toSel.append(el("option", { value: v, textContent: t })));
+    const subj = el("input", { type: "text", maxLength: 200 });
+    const body = el("textarea", { rows: 8 });
+    card.append(el("div", { className: "grid two" }, [
+      el("label", { textContent: "Employee" }, empSel),
+      el("label", { textContent: "Send to" }, toSel),
+    ]), el("label", { textContent: "Subject" }, subj), el("label", { textContent: "Message" }, body));
+
+    const msg = el("div");
+    const send = el("button", { className: "btn", type: "button", textContent: "Send email" });
+    send.onclick = async () => {
+      msg.innerHTML = "";
+      send.disabled = true;
+      try {
+        const r = await api("POST", "/api/v1/mail/employee", {
+          employeeId: empSel.value, to: toSel.value, subject: subj.value, body: body.value,
+        });
+        UI.toast(r.message, "good");
+        subj.value = ""; body.value = "";
+      } catch (e) { msg.append(el("div", { className: "notice bad", textContent: e.message })); }
+      finally { send.disabled = false; }
+    };
+    card.append(el("div", { className: "row" }, [send]), msg);
     return card;
   }
 

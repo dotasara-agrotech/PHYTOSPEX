@@ -271,6 +271,24 @@ means applicants were acknowledged on screen and not by mail, and the audit
 trail is where that shows. `GET /api/v1/capabilities` reports whether this
 deployment can send at all.
 
+### HR mail from hr@ (J26)
+
+The Documents screen can email an employee from the HR mailbox: a message HR
+writes, or the letter being issued, attached as the PDF. It is the same Workspace
+mailer as above, sending as a second mailbox, so there is no new credential —
+domain-wide delegation already covers every user in the domain. The mailbox has
+to exist in Workspace; until it does, every send fails and says so.
+
+```bash
+HR_MAIL_SENDER=hr@dotasaraagrotech.in       # the default
+HR_MAIL_FROM_NAME="Dotasara Agrotech HR"    # the default
+```
+
+`mail:send` is hr_admin only. Mail goes only to the work or personal address on
+the employee's record — there is no free-text recipient. The audit entry keeps
+the employee, the subject and the outcome, never the body or the address. A
+letter is issued whether or not its email goes; the result of both is shown.
+
 ### The public intake, and the trade it makes
 
 `/api/v1/careers/public/*` holds the **only unauthenticated routes in this
