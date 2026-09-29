@@ -24,19 +24,7 @@
 // document that states net pay when nothing has ever run a payroll would be a
 // fabrication on company letterhead. routes/letters.js refuses them by name.
 
-const layout = require("../../shared/pdf/layout");
-
-// Letters are read, not scanned: a size up from the invoice defaults, and
-// particulars set as "Label: value" lines rather than a form grid. Wrapped here
-// so every template below picks it up without eleven call sites changing, and
-// so the sales documents sharing layout.js are untouched.
-const L = {
-  ...layout,
-  para: (doc, text, o = {}) => layout.para(doc, text, { size: 10, leading: 14.5, gap: 10, ...o }),
-  list: (doc, items, o = {}) => layout.list(doc, items, { size: 10, leading: 14, ...o }),
-  heading: (doc, text, o = {}) => layout.heading(doc, text, { size: 11, gap: 10, ...o }),
-  fields: (doc, pairs) => layout.particulars(doc, pairs),
-};
+const L = require("../../shared/pdf/layout");
 const letterCopy = require("./letterCopy");
 
 const { longDate, inr } = L;
@@ -217,68 +205,49 @@ const baseVars = (ctx) => ({
   orgName: orgName(ctx.org),
 });
 
-/** Formal letterhead, "Ref / Date" line and the document title. */
+/** Standard letterhead + "Ref / Date" block, used by every template. */
 function open(doc, org, kind, ctx) {
-  L.formalLetterhead(doc, org, { ref: ctx.docNo, date: longDate(ctx.issuedOn) });
-  doc.textCentre(kind.title.toUpperCase(), (doc.left + doc.right) / 2, doc.y, { size: 12.5, font: "F2" });
-  doc.y -= 30;
+  L.letterhead(doc, org, {
+    title: kind.title.toUpperCase(),
+    meta: [
+      ["Ref", ctx.docNo],
+      ["Date", longDate(ctx.issuedOn)],
+    ],
+  });
   return doc;
 }
 
-/** "To," recipient block: name, then their address if the record holds one. */
+/** "To, <name>" recipient block. */
 function addressee(doc, emp, { showCode = true } = {}) {
-  doc.text("To,", doc.left, doc.y, { size: 10 });
-  doc.y -= 14;
+  doc.text("To", doc.left, doc.y, { size: 7.5, color: L.MUTED });
+  doc.y -= 12;
   doc.text(emp.name, doc.left, doc.y, { size: 10.5, font: "F2" });
-  doc.y -= 14;
-  if (emp.address) doc.y = doc.wrap(String(emp.address).replace(/\s*\n\s*/g, ", "), doc.left, doc.y, 280, { size: 10, leading: 13.5 });
+  doc.y -= 12;
   const bits = [];
-  if (showCode && emp.empCode) bits.push(`Employee code: ${emp.empCode}`);
+  if (showCode && emp.empCode) bits.push(`Employee code ${emp.empCode}`);
   if (emp.workEmail) bits.push(emp.workEmail);
-  if (bits.length) { doc.text(bits.join("   |   "), doc.left, doc.y, { size: 8.5, color: L.MUTED }); doc.y -= 13; }
-  doc.y -= 10;
+  if (bits.length) { doc.text(bits.join("   ·   "), doc.left, doc.y, { size: 8, color: L.MUTED }); doc.y -= 12; }
+  doc.y -= 6;
   return doc;
 }
 
 function subject(doc, text) {
-  doc.ensure(34);
-  doc.text("Subject:", doc.left, doc.y, { size: 10.5, font: "F2" });
-  doc.y = doc.wrap(text, doc.left + 50, doc.y, doc.contentWidth - 50, { size: 10.5, leading: 14, font: "F2" });
-  doc.y -= 12;
+  doc.ensure(30);
+  doc.text(`Subject: ${text}`, doc.left, doc.y, { size: 9.5, font: "F2" });
+  doc.y -= 18;
   return doc;
 }
 
-/**
- * Sign-off, the company's signature, and — for anything that is accepted
- * rather than merely issued — an acceptance section of its own underneath,
- * the way a candidate expects to countersign an offer.
- */
+/** Closing salutation + signature panel + the standing footer. */
 function close(doc, org, ctx, { accepted = false, acceptLabel = "Accepted and agreed" } = {}) {
-  // Sign-off and signature stay on one page: "Yours sincerely," alone at the
-  // foot of a page with the name overleaf reads as a printing fault.
-  doc.ensure(125);
-  L.para(doc, ctx.copy("shared", "signOff", baseVars(ctx)), { gap: 2 });
-  doc.y -= 40; // room for a wet signature and seal
-  const name = ctx.signatoryName || org.signatoryName || "";
-  if (name) { doc.text(name, doc.left, doc.y, { size: 10.5, font: "F2" }); doc.y -= 14; }
-  doc.text(ctx.signatoryRole || org.signatoryRole || "Authorised Signatory", doc.left, doc.y, { size: 10 });
-  doc.y -= 14;
-  doc.text(orgName(org), doc.left, doc.y, { size: 10 });
-  doc.y -= 14;
-
-  if (accepted) {
-    doc.ensure(130);
-    doc.y -= 26;
-    doc.line(doc.left, doc.y + 12, doc.right, doc.y + 12, { gray: 0.85 });
-    doc.y -= 6;
-    L.heading(doc, acceptLabel);
-    L.para(doc, `I, ${ctx.employeeName}, have read and understood the terms set out in this ${ctx.kindTitle.toLowerCase()} `
-      + `(Ref: ${ctx.docNo}) and ${/acknowledg|receipt/i.test(acceptLabel) ? "acknowledge its receipt" : "accept them"}.`);
-    doc.y -= 18;
-    doc.text("Signature: ______________________________", doc.left, doc.y, { size: 10 });
-    doc.text("Date: ____________________", doc.left + doc.contentWidth * 0.6, doc.y, { size: 10 });
-    doc.y -= 16;
-  }
+  L.para(doc, ctx.copy("shared", "signOff", baseVars(ctx)), { gap: 4 });
+  const blocks = [{
+    forLine: `For ${orgName(org)}`,
+    name: ctx.signatoryName || org.signatoryName || "",
+    role: ctx.signatoryRole || org.signatoryRole || "Authorised Signatory",
+  }];
+  if (accepted) blocks.push({ forLine: acceptLabel, name: ctx.employeeName, role: "Signature and date" });
+  L.signatures(doc, blocks);
   return doc;
 }
 
@@ -422,18 +391,18 @@ const TEMPLATES = {
       atLocationPhrase: p.location ? `, at ${p.location}` : "",
     }));
 
-    L.heading(doc, "Particulars of the internship");
-    // A stipend has no break-up to promise, so it sits with the other
-    // particulars rather than under compensation()'s CTC caveat.
+    L.heading(doc, "Particulars");
     L.fields(doc, [
-      ["Position", p.designation],
-      ["Start date", longDate(p.joiningDate)],
-      ["End date", longDate(p.endDate)],
-      ["Place of work", p.location],
+      ["Role", p.designation],
+      ["Duration", `${longDate(p.joiningDate)} to ${longDate(p.endDate)}`],
       ["Mentor", p.reportingTo || "To be assigned"],
       ["Mode", p.mode || "On-site"],
-      ["Stipend", p.stipendMonthlyInr != null ? `Rs. ${inr(p.stipendMonthlyInr)} per month` : null],
     ]);
+
+    if (p.stipendMonthlyInr != null) {
+      L.heading(doc, "Stipend");
+      compensation(doc, { monthlyInr: p.stipendMonthlyInr });
+    }
 
     L.heading(doc, "Terms");
     L.list(doc, [
@@ -856,19 +825,17 @@ function render(kindKey, ctx) {
   // half-configured one both produce a complete letter. Attached to ctx rather
   // than closed over, because every template already receives ctx and adding a
   // second argument to eleven of them buys nothing.
-  const rendered = { ...ctx, kindTitle: kind.title, copy: letterCopy.resolver(ctx.copyOverrides || {}) };
+  const rendered = { ...ctx, copy: letterCopy.resolver(ctx.copyOverrides || {}) };
 
-  // Taller foot than the invoice default: the registered office and CIN live
-  // there on a letter, not in the header.
-  const doc = L.newDocument({ margin: 56, bottomMargin: 92 });
+  const doc = L.newDocument();
   open(doc, rendered.org, kind, rendered);
   TEMPLATES[kindKey](doc, rendered);
 
   if (ctx.draft) doc.stamp("SPECIMEN");
 
-  L.formalFooter(doc, ctx.org, {
-    docLine: `${kind.title} · ${ctx.docNo}` + (ctx.draft ? " · SPECIMEN, NOT FOR ISSUE" : ""),
-  });
+  L.footer(doc,
+    `${orgName(ctx.org)} · ${kind.title} · ${ctx.docNo}`
+    + (ctx.draft ? " · SPECIMEN, NOT FOR ISSUE" : ""));
   return doc.build();
 }
 

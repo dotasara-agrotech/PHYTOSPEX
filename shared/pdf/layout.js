@@ -82,84 +82,6 @@ function letterhead(doc, org = {}, { title, subtitle = null, meta = [] } = {}) {
   return doc;
 }
 
-// The bronze of the Dotasara mark. Used only as a rule colour on formal letters,
-// never for text, so a letter printed on a mono laser still reads correctly.
-const ACCENT = [0.55, 0.42, 0.26];
-
-/**
- * The formal letterhead HR correspondence goes out on: the mark centred, the
- * contact line under it, a bronze rule across the page, and the reference and
- * date on one line beneath. A letter to a person, not an invoice — so the
- * identity is centred and the registered particulars move to the footer
- * (formalFooter), where a reader looks for them.
- *
- * Without a logo the legal name is set in its place, so an unbranded
- * deployment still gets a letterhead rather than a blank band.
- */
-function formalLetterhead(doc, org = {}, { ref = null, date = null } = {}) {
-  const L = doc.left;
-  const R = doc.right;
-  const cx = (L + R) / 2;
-  let y = doc.top;
-
-  if (org.logo) {
-    const { w, h } = doc.fit(org.logo, 190, 58);
-    doc.image(org.logo, cx - w / 2, y + 12 - h, w, h);
-    y -= h - 2;
-  } else {
-    doc.textCentre(org.legalName || "—", cx, y, { size: 16, font: "F2" });
-    y -= 14;
-  }
-
-  const contact = [org.email, org.website, org.phone].filter(Boolean).join("     |     ");
-  if (contact) { doc.textCentre(contact, cx, y, { size: 8, color: MUTED }); y -= 10; }
-
-  doc.rect(L - 8, y - 2, doc.contentWidth + 16, 2.2, { fill: ACCENT });
-  y -= 18;
-
-  if (ref) doc.text(`Ref: ${ref}`, L, y, { size: 9, font: "F2" });
-  if (date) doc.textRight(`Date: ${date}`, R, y, { size: 9, font: "F2" });
-  doc.y = y - 26;
-  return doc;
-}
-
-/**
- * The formal footer: a bronze rule, the legal name, the registered office and
- * CIN on every page, and "Page n of m". The document line (series, number,
- * specimen marking) sits under it in grey, for whoever files the copy.
- */
-function formalFooter(doc, org = {}, { docLine = null, size = 7.5 } = {}) {
-  const idents = [org.cin ? `CIN: ${org.cin}` : null, org.gstin ? `GSTIN: ${org.gstin}` : null]
-    .filter(Boolean).join("   ");
-  doc.onEveryPage((d, pageNo, pageCount) => {
-    let y = d.bottomMargin - 4;
-    d.rect(d.left - 8, y + 6, d.contentWidth + 16, 1.4, { fill: ACCENT });
-    d.text(org.legalName || "", d.left, y - 4, { size: size + 1.5, font: "F2" });
-    d.textRight(`Page ${pageNo} of ${pageCount}`, d.right, y - 4, { size, color: MUTED });
-    y -= 15;
-    if (org.address) { d.text(org.address, d.left, y, { size, color: MUTED }); y -= 9.5; }
-    if (idents) { d.text(idents, d.left, y, { size, color: MUTED }); y -= 9.5; }
-    if (docLine) d.text(docLine, d.left, y, { size: size - 1, color: MUTED });
-  });
-  return doc;
-}
-
-/**
- * Bold label, plain value, one per line — "Position: Intern". How a letter
- * states its particulars, as against fields(), which is how a form does.
- */
-function particulars(doc, pairs, { size = 10, leading = 15, labelWidth = 150, gap = 10 } = {}) {
-  const rows = pairs.filter(([, v]) => v != null && String(v).trim() !== "");
-  for (const [k, v] of rows) {
-    const h = doc.measure(String(v), doc.contentWidth - labelWidth, { size, leading });
-    doc.ensure(h + 4);
-    doc.text(`${k}:`, doc.left, doc.y, { size, font: "F2" });
-    doc.y = doc.wrap(String(v), doc.left + labelWidth, doc.y, doc.contentWidth - labelWidth, { size, leading });
-  }
-  doc.y -= gap;
-  return doc;
-}
-
 /** A section heading. Keeps itself with at least a little of what follows. */
 function heading(doc, text, { size = 10.5, gap = 8, rule = false } = {}) {
   doc.ensure(size + gap + 24);
@@ -462,8 +384,8 @@ const inr = (rupees) =>
   Number(rupees || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 module.exports = {
-  newDocument, letterhead, formalLetterhead, formalFooter, particulars, heading, para, list, fields, table, totals,
+  newDocument, letterhead, heading, para, list, fields, table, totals,
   signatures, callout, footer, bankBlock,
   longDate, shortDate, today, inr, win,
-  MUTED, BAND, BAND_DARK, DANGER, RULE, ACCENT,
+  MUTED, BAND, BAND_DARK, DANGER, RULE,
 };

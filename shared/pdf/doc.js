@@ -38,25 +38,6 @@ const FONTS = {
   F3: "Helvetica-Oblique",
 };
 
-// Advance widths (1/1000 em) for ASCII 32–126, from Adobe's Helvetica and
-// Helvetica-Bold AFM files. Oblique shares the upright widths.
-const HELV = [
-  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
-  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
-  1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
-  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
-  333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
-  556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
-];
-const HELV_BOLD = [
-  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
-  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
-  975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
-  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
-  333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
-  611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
-];
-
 class PDFDoc {
   /**
    * @param {object}  opts
@@ -134,20 +115,17 @@ class PDFDoc {
     return this.text(s, xCentre - this.widthOf(win(s), size, bold) / 2, y, opts);
   }
 
-  /**
-   * Helvetica width from the base-14 AFM metrics, so wrapped text runs to the
-   * measure instead of stopping a fifth short of it. Characters outside
-   * printable ASCII (the WinAnsi accents win() leaves in) take the width of a
-   * lower-case letter, which is what most of them are.
-   */
+  /** Approximate Helvetica width: good enough for right-alignment in a table. */
   widthOf(s, size = 9, bold = false) {
-    const table = bold ? HELV_BOLD : HELV;
+    const factor = bold ? 0.55 : 0.5;
     let units = 0;
     for (const ch of String(s)) {
-      const c = ch.charCodeAt(0);
-      units += c >= 32 && c <= 126 ? table[c - 32] : 556;
+      if (/[ilj.,:'|!]/.test(ch)) units += 0.28;
+      else if (/[A-Z@%&MW]/.test(ch)) units += 0.72;
+      else if (/[0-9]/.test(ch)) units += 0.56;
+      else units += factor + 0.05;
     }
-    return (units / 1000) * size;
+    return units * size;
   }
 
   line(x1, y1, x2, y2, { width = 0.5, gray = 0.75 } = {}) {
