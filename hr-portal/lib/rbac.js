@@ -59,6 +59,10 @@ const MATRIX = {
   // and deliberately separate from letter:issue: issuing a letter uses the copy
   // as it stands, changing it changes every letter issued from then on.
   "letter:copy": ["hr_admin"],
+  // Email from the HR mailbox to an employee, with or without a letter
+  // attached. hr_admin only: a message from hr@ speaks for the company as much
+  // as a letter does.
+  "mail:send": ["hr_admin"],
 
   // Company notices (J25)
   // Recording one is hr_admin only, on the same footing as letter:issue: the

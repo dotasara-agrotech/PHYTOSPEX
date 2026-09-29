@@ -30,6 +30,7 @@ const accountRoutes = require("./routes/accounts");
 const letterRoutes = require("./routes/letters");
 const letterCopyRoutes = require("./routes/letterCopy");
 const letterBatchRoutes = require("./routes/lettersBatch");
+const mailRoutes = require("./routes/mail");
 // J25 — signed company notices, recorded with the file and a checked signature.
 const noticeRoutes = require("./routes/notices");
 // J09 — two files on purpose. careersPublic.js holds the ONLY unauthenticated
@@ -167,6 +168,7 @@ app.get("/api/v1/capabilities", (req, res) => {
         fileTypeCheckedByBytes: true,
         rateLimited: true,
         email: careerPublicRoutes.mailer.describe(),
+        hrEmail: mailRoutes.mailer.describe(),
         turnstile: careerPublicRoutes.turnstileConfigured()
           ? "configured — every submission is verified"
           : "NOT CONFIGURED (B15). Verification is wired and runs the moment TURNSTILE_SECRET is set; until then the honeypot and the rate limits are the only bot controls.",
@@ -200,6 +202,7 @@ lifecycleRoutes.register(app, audit, requireAuth);
 // answers "No such document: batch". Specific path first.
 letterBatchRoutes.register(app, audit, requireAuth);
 letterRoutes.register(app, audit, requireAuth);
+mailRoutes.register(app, audit, requireAuth);
 // J23 — the letter copy editor.
 letterCopyRoutes.register(app, audit, requireAuth);
 // J25 — the notices register. Its own path, clear of both /letters and the

@@ -981,7 +981,11 @@ async function fetchLetter(kind, body, buttonEl) {
     const url = URL.createObjectURL(await res.blob());
     window.open(url, "_blank");
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    return res.headers.get("x-document-number");
+    const mail = res.headers.get("x-mail-status");
+    return {
+      docNo: res.headers.get("x-document-number"),
+      mail: mail ? { ok: mail === "sent", message: decodeURIComponent(res.headers.get("x-mail-message") || "") } : null,
+    };
   } finally { buttonEl.textContent = label; buttonEl.disabled = false; }
 }
 

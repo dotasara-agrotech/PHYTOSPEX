@@ -60,22 +60,48 @@ function addressHeader(address, name) {
  * Plain text only, deliberately. These are short operational notes; HTML would
  * add a rendering surface, a second copy of every message to keep in step, and
  * nothing a reader wants.
+ *
+ * `attachments` ([{ filename, contentType, data: Buffer }]) turns it into
+ * multipart/mixed — how an issued letter reaches the person it is addressed
+ * to. `autoSubmitted: false` is for a message a person wrote and expects a
+ * reply to; left on, an out-of-office would rightly ignore it.
  */
-function buildMessage({ to, from, fromName, subject, text, replyTo }) {
+function buildMessage({ to, from, fromName, subject, text, replyTo, attachments = [], autoSubmitted = true }) {
   const headers = [
     `From: ${addressHeader(from, fromName)}`,
     `To: ${Array.isArray(to) ? to.join(", ") : to}`,
     replyTo ? `Reply-To: ${replyTo}` : null,
     `Subject: ${encodeHeader(subject)}`,
     "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
     // Marks this as transactional so it is not treated as bulk, and so an
     // auto-responder on the other end does not reply to it forever.
-    "Auto-Submitted: auto-generated",
+    autoSubmitted ? "Auto-Submitted: auto-generated" : null,
   ].filter(Boolean);
-  const body = Buffer.from(String(text ?? ""), "utf8").toString("base64");
-  return `${headers.join("\r\n")}\r\n\r\n${body}`;
+  const b64 = (buf) => buf.toString("base64").replace(/.{76}/g, "$&\r\n");
+  const textPart = [
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64(Buffer.from(String(text ?? ""), "utf8")),
+  ].join("\r\n");
+
+  if (!attachments.length) return `${headers.join("\r\n")}\r\n${textPart}`;
+
+  const boundary = `=_dotasara_${require("node:crypto").randomBytes(12).toString("hex")}`;
+  const parts = [textPart, ...attachments.map((a) => {
+    // A filename is the one attacker-shapeable header here; quotes and line
+    // breaks in it would end the header early.
+    const name = String(a.filename || "attachment").replace(/["\r\n\\]/g, "_");
+    return [
+      `Content-Type: ${a.contentType || "application/octet-stream"}; name="${name}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${name}"`,
+      "",
+      b64(Buffer.from(a.data)),
+    ].join("\r\n");
+  })];
+  return `${headers.join("\r\n")}\r\nContent-Type: multipart/mixed; boundary="${boundary}"\r\n\r\n`
+    + parts.map((p) => `--${boundary}\r\n${p}\r\n`).join("") + `--${boundary}--\r\n`;
 }
 
 /** Gmail wants the raw message base64url-encoded. */
@@ -159,7 +185,7 @@ function createMailer(options = {}) {
   const configured = transport === "gmail" && !!sender && !!serviceAccount;
   const sent = []; // what the log transport recorded, for tests and for dev
 
-  async function send({ to, subject, text, replyTo }) {
+  async function send({ to, subject, text, replyTo, attachments, autoSubmitted }) {
     const recipients = (Array.isArray(to) ? to : [to]).filter(Boolean);
     if (!recipients.length) return { ok: false, skipped: "no recipient" };
     if (!subject || !text) return { ok: false, skipped: "nothing to send" };
@@ -168,13 +194,15 @@ function createMailer(options = {}) {
       const note = transport === "gmail"
         ? "MAIL_SENDER and MAIL_SERVICE_ACCOUNT must both be set"
         : "mail transport is 'log' — nothing is sent";
-      sent.push({ to: recipients, subject, at: new Date().toISOString() });
+      sent.push({ to: recipients, subject, attachments: (attachments || []).map((a) => a.filename), at: new Date().toISOString() });
       return { ok: false, skipped: note, wouldSend: { to: recipients, subject } };
     }
 
     try {
       const token = await mintToken({ sender, serviceAccount, fetchImpl });
-      const raw = base64url(buildMessage({ to: recipients, from: sender, fromName, subject, text, replyTo }));
+      const raw = base64url(buildMessage({
+        to: recipients, from: sender, fromName, subject, text, replyTo, attachments, autoSubmitted,
+      }));
       const res = await fetchImpl(GMAIL_SEND, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
