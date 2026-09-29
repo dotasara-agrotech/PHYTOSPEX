@@ -41,132 +41,149 @@ const MAX_DIM = 2000;
 const DIR = process.env.HR_BRAND_DIR
   || path.join(process.env.HR_DATA_DIR || path.join(__dirname, "..", "data"), "brand");
 
-/** The setting that holds metadata only. The bytes are on disk. */
-const SETTING = "brandMark";
-
-// Decoded images are cached by content hash: issuing a letter should not pay an
-// inflate and unfilter for a mark that has not changed since the last one.
-const cache = new Map();
-
 class BrandMarkError extends Error {}
 
 /**
- * Validate an uploaded image. Accepts a data: URL or bare base64.
- * Throws BrandMarkError with a message meant to be read by whoever uploaded.
+ * One stored image: the logo, or the signatory's scanned signature. Same rules
+ * for both — bytes beside the store, metadata under its own setting key, a
+ * content-addressed filename — so the second is not a copy of the first that
+ * drifts. `prefix` is part of the filename and of the path check in pathOf().
  */
-function prepare(input) {
-  if (typeof input !== "string" || !input.trim()) throw new BrandMarkError("No image was supplied.");
-  const b64 = input.replace(/^data:[^;,]*;base64,/, "").replace(/\s+/g, "");
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new BrandMarkError("That does not decode as base64 image data.");
+function createStore({ setting, prefix }) {
+  // Decoded images are cached by content hash: issuing a letter should not pay an
+  // inflate and unfilter for a mark that has not changed since the last one.
+  const cache = new Map();
+  const SETTING = setting;
 
-  let buf;
-  try { buf = Buffer.from(b64, "base64"); } catch { throw new BrandMarkError("That does not decode as base64 image data."); }
-  if (!buf.length) throw new BrandMarkError("The image is empty.");
-  if (buf.length > MAX_BYTES)
-    throw new BrandMarkError(`That image is ${Math.round(buf.length / 1024)} kB. The limit is ${MAX_BYTES / 1024} kB.`);
+  /**
+   * Validate an uploaded image. Accepts a data: URL or bare base64.
+   * Throws BrandMarkError with a message meant to be read by whoever uploaded.
+   */
+  function prepare(input) {
+    if (typeof input !== "string" || !input.trim()) throw new BrandMarkError("No image was supplied.");
+    const b64 = input.replace(/^data:[^;,]*;base64,/, "").replace(/\s+/g, "");
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new BrandMarkError("That does not decode as base64 image data.");
 
-  let meta;
-  try { meta = probe(buf); } catch (e) {
-    // ImageError messages already say what to do about it ("re-save without
-    // interlacing"), so they are worth passing through verbatim.
-    throw new BrandMarkError(e instanceof ImageError ? e.message : "That image could not be read.");
+    let buf;
+    try { buf = Buffer.from(b64, "base64"); } catch { throw new BrandMarkError("That does not decode as base64 image data."); }
+    if (!buf.length) throw new BrandMarkError("The image is empty.");
+    if (buf.length > MAX_BYTES)
+      throw new BrandMarkError(`That image is ${Math.round(buf.length / 1024)} kB. The limit is ${MAX_BYTES / 1024} kB.`);
+
+    let meta;
+    try { meta = probe(buf); } catch (e) {
+      // ImageError messages already say what to do about it ("re-save without
+      // interlacing"), so they are worth passing through verbatim.
+      throw new BrandMarkError(e instanceof ImageError ? e.message : "That image could not be read.");
+    }
+    if (meta.width > MAX_DIM || meta.height > MAX_DIM)
+      throw new BrandMarkError(`That image is ${meta.width}x${meta.height}px. The limit is ${MAX_DIM}px on a side.`);
+
+    const hash = crypto.createHash("sha256").update(buf).digest("hex");
+    return {
+      buf,
+      record: {
+        storedAs: `${prefix}-${hash.slice(0, 16)}.${meta.kind === "png" ? "png" : "jpg"}`,
+        mime: meta.kind === "png" ? "image/png" : "image/jpeg",
+        width: meta.width,
+        height: meta.height,
+        bytes: buf.length,
+        hasAlpha: meta.hasAlpha,
+        sha256: hash,
+        uploadedAt: new Date().toISOString(),
+      },
+    };
   }
-  if (meta.width > MAX_DIM || meta.height > MAX_DIM)
-    throw new BrandMarkError(`That image is ${meta.width}x${meta.height}px. The limit is ${MAX_DIM}px on a side.`);
 
-  const hash = crypto.createHash("sha256").update(buf).digest("hex");
-  return {
-    buf,
-    record: {
-      storedAs: `logo-${hash.slice(0, 16)}.${meta.kind === "png" ? "png" : "jpg"}`,
-      mime: meta.kind === "png" ? "image/png" : "image/jpeg",
-      width: meta.width,
-      height: meta.height,
-      bytes: buf.length,
-      hasAlpha: meta.hasAlpha,
-      sha256: hash,
-      uploadedAt: new Date().toISOString(),
-    },
-  };
-}
+  /** The stored record, or null. Metadata only — never the bytes. */
+  function current(db) {
+    return db.getSetting(SETTING, null);
+  }
 
-/** The stored record, or null. Metadata only — never the bytes. */
-function current(db) {
-  return db.getSetting(SETTING, null);
-}
+  /**
+   * Absolute path of the stored mark, or null.
+   *
+   * Takes the RECORD and re-checks the name it carries. The name is one we
+   * generated, but it is read back out of a JSON file that other code writes, so
+   * it is not trusted on the way out — the same rule resumes.js follows, and for
+   * the same reason: this is where path traversal lives.
+   */
+  function pathOf(record) {
+    if (!record || !record.storedAs) return null;
+    if (!new RegExp(`^${prefix}-[0-9a-f]{16}\\.(png|jpg)$`).test(record.storedAs)) return null;
+    const full = path.join(DIR, record.storedAs);
+    return fs.existsSync(full) ? full : null;
+  }
 
-/**
- * Absolute path of the stored mark, or null.
- *
- * Takes the RECORD and re-checks the name it carries. The name is one we
- * generated, but it is read back out of a JSON file that other code writes, so
- * it is not trusted on the way out — the same rule resumes.js follows, and for
- * the same reason: this is where path traversal lives.
- */
-function pathOf(record) {
-  if (!record || !record.storedAs) return null;
-  if (!/^logo-[0-9a-f]{16}\.(png|jpg)$/.test(record.storedAs)) return null;
-  const full = path.join(DIR, record.storedAs);
-  return fs.existsSync(full) ? full : null;
-}
+  /** Replace the mark, or clear it when `input` is null. Returns the record. */
+  function set(db, input) {
+    const previous = current(db);
 
-/** Replace the mark, or clear it when `input` is null. Returns the record. */
-function set(db, input) {
-  const previous = current(db);
+    if (input == null) {
+      if (previous) { const p = pathOf(previous); if (p) fs.rmSync(p, { force: true }); }
+      db.setSetting(SETTING, null);
+      cache.clear();
+      return null;
+    }
 
-  if (input == null) {
-    if (previous) { const p = pathOf(previous); if (p) fs.rmSync(p, { force: true }); }
-    db.setSetting(SETTING, null);
+    const { buf, record } = prepare(input);
+    fs.mkdirSync(DIR, { recursive: true });
+    // mode 0600: readable by the service and nothing else on the box, as résumés are.
+    fs.writeFileSync(path.join(DIR, record.storedAs), buf, { mode: 0o600 });
+
+    // Remove the one it replaces, unless the same bytes were uploaded again —
+    // the filename is content-addressed, so that is the same file.
+    if (previous && previous.storedAs !== record.storedAs) {
+      const old = pathOf(previous);
+      if (old) fs.rmSync(old, { force: true });
+    }
+
+    db.setSetting(SETTING, record);
     cache.clear();
-    return null;
+    return record;
   }
 
-  const { buf, record } = prepare(input);
-  fs.mkdirSync(DIR, { recursive: true });
-  // mode 0600: readable by the service and nothing else on the box, as résumés are.
-  fs.writeFileSync(path.join(DIR, record.storedAs), buf, { mode: 0o600 });
-
-  // Remove the one it replaces, unless the same bytes were uploaded again —
-  // the filename is content-addressed, so that is the same file.
-  if (previous && previous.storedAs !== record.storedAs) {
-    const old = pathOf(previous);
-    if (old) fs.rmSync(old, { force: true });
+  /** The raw base64, for the settings screen's own preview. */
+  function dataUrl(db) {
+    const rec = current(db);
+    const full = pathOf(rec);
+    if (!full) return null;
+    return `data:${rec.mime};base64,${fs.readFileSync(full).toString("base64")}`;
   }
 
-  db.setSetting(SETTING, record);
-  cache.clear();
-  return record;
+  /**
+   * The decoded image for a renderer, or null.
+   *
+   * A stored mark that no longer decodes is cached as null too, so a broken
+   * upload costs one failed decode rather than one per letter forever.
+   */
+  function decoded(db) {
+    const rec = current(db);
+    if (!rec || !rec.sha256) return null;
+    if (cache.has(rec.sha256)) return cache.get(rec.sha256);
+    const full = pathOf(rec);
+    let img = null;
+    if (full) { try { img = decode(fs.readFileSync(full)); } catch { img = null; } }
+    cache.set(rec.sha256, img);
+    return img;
+  }
+
+  /** Drop the decode cache — used by tests. */
+  const clearCache = () => cache.clear();
+
+  return { SETTING, prepare, current, pathOf, set, dataUrl, decoded, clearCache };
 }
 
-/** The raw base64, for the settings screen's own preview. */
-function dataUrl(db) {
-  const rec = current(db);
-  const full = pathOf(rec);
-  if (!full) return null;
-  return `data:${rec.mime};base64,${fs.readFileSync(full).toString("base64")}`;
-}
+const logo = createStore({ setting: "brandMark", prefix: "logo" });
 
 /**
- * The decoded image for a renderer, or null.
- *
- * A stored mark that no longer decodes is cached as null too, so a broken
- * upload costs one failed decode rather than one per letter forever.
+ * The authorised signatory's scanned signature, drawn on the signature rule of
+ * every letter the company signs. Held apart from the logo because it is a
+ * different thing to lose: whoever can replace it can change whose signature
+ * the company's letters carry, so the route that sets it is audited on its own.
  */
-function decoded(db) {
-  const rec = current(db);
-  if (!rec || !rec.sha256) return null;
-  if (cache.has(rec.sha256)) return cache.get(rec.sha256);
-  const full = pathOf(rec);
-  let img = null;
-  if (full) { try { img = decode(fs.readFileSync(full)); } catch { img = null; } }
-  cache.set(rec.sha256, img);
-  return img;
-}
-
-/** Drop the decode cache — used by tests. */
-const clearCache = () => cache.clear();
+const signature = createStore({ setting: "signatureMark", prefix: "sign" });
 
 module.exports = {
-  SETTING, DIR, MAX_BYTES, MAX_DIM,
-  prepare, current, pathOf, set, dataUrl, decoded, clearCache, BrandMarkError,
+  ...logo, DIR, MAX_BYTES, MAX_DIM, BrandMarkError, signature,
 };

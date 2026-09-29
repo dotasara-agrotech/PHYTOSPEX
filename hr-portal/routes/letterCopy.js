@@ -19,6 +19,7 @@ const db = require("../lib/db");
 const rbac = require("../lib/rbac");
 const letters = require("../lib/letters");
 const copy = require("../lib/letterCopy");
+const { organisation } = require("./letters");
 
 /** A plausible employee for previewing, invented rather than borrowed. */
 const SPECIMEN_EMPLOYEE = {
@@ -154,7 +155,8 @@ function register(app, audit, requireAuth) {
     const merged = { ...(active ? active.slots : {}) };
     for (const [k, m] of Object.entries(draftSlots)) merged[k] = { ...(merged[k] || {}), ...m };
 
-    const org = db.getSetting("org", null) || { legalName: "Your company" };
+    const org = organisation();
+    if (!org.legalName) org.legalName = "Your company";
     let pdf;
     try {
       pdf = letters.render(kindKey, {

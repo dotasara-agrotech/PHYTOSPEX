@@ -724,6 +724,39 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     await call("PUT", "/api/v1/organisation/logo", { token: admin.token, body: { image: png.toString("base64") } });
   });
 
+  await check("the signature is its own image: separate file, separate setting, audited", async () => {
+    // A stand-in image, different from the logo. The real signature is
+    // uploaded on the deployment and never belongs in this repository.
+    const png = fs.readFileSync(path.join(__dirname, "..", "..", "shared", "ui", "brand", "mark-180.png"));
+    const denied = await call("PUT", "/api/v1/organisation/signature", { token: mgrS.token, body: { image: "x" } });
+    assert.strictEqual(denied.status, 403);
+
+    const r = await call("PUT", "/api/v1/organisation/signature", { token: admin.token, body: { image: png.toString("base64") } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.signature.storedAs.startsWith("sign-"));
+    const settings = JSON.parse(fs.readFileSync(STORE, "utf8")).settings;
+    assert.ok(settings.signatureMark && settings.brandMark, "logo and signature are both kept");
+    assert.ok(db.allAudit().some((a) => a.action === "organisation.signature_updated"));
+  });
+
+  await check("a letter carries both the logo and the signature", async () => {
+    const r = await pdfCall("POST", "/api/v1/letters/notice", {
+      token: admin.token,
+      body: { employeeId: mgr.body.employee.id, draft: true, subject: "Signature check", body: "Signed." },
+    });
+    assert.strictEqual(r.status, 200);
+    // Count what is DRAWN: an image with alpha is two /Image objects (colour
+    // and its /SMask), so counting objects would say four.
+    const drawn = new Set(r.text.match(/\/Im\d+ Do/g) || []);
+    assert.strictEqual(drawn.size, 2, "one logo, one signature");
+  });
+
+  await check("clearing the signature leaves the logo alone", async () => {
+    const r = await call("DELETE", "/api/v1/organisation/signature", { token: admin.token });
+    assert.strictEqual(r.body.signature, null);
+    assert.ok((await call("GET", "/api/v1/organisation/logo", { token: admin.token })).body.logo);
+  });
+
   await check("the catalogue declares every template and what each needs", async () => {
     const r = await call("GET", "/api/v1/letters/kinds", { token: admin.token });
     assert.strictEqual(r.status, 200);

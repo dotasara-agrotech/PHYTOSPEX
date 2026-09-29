@@ -31,7 +31,7 @@ const crypto = require("crypto");
 const db = require("../lib/db");
 const rbac = require("../lib/rbac");
 const letters = require("../lib/letters");
-const { docNumberFor } = require("./letters");
+const { docNumberFor, organisation } = require("./letters");
 const { zip, safeName } = require("../../shared/zip");
 
 const MAX_BATCH = 200;
@@ -98,7 +98,14 @@ function register(app, audit, requireAuth) {
     if (missing.length)
       return res.status(400).json({ error: "missing_params", message: `This letter needs ${missing.join(", ")}.`, missing });
 
-    const org = db.getSetting("org", null) || {};
+    // Was db.getSetting("org"), a key nothing writes: batch letters went out
+    // with no issuing entity, logo or signature on them.
+    const org = organisation();
+    if (!org.legalName)
+      return res.status(409).json({
+        error: "organisation_unconfigured",
+        message: "The issuing entity is not configured. Set it under Documents → Letterhead first.",
+      });
     const issuedOn = new Date().toISOString().slice(0, 10);
     const activeCopy = db.activeLetterCopy();
     const copyVersion = activeCopy ? activeCopy.version : 0;

@@ -245,6 +245,7 @@ function close(doc, org, ctx, { accepted = false, acceptLabel = "Accepted and ag
   L.para(doc, ctx.copy("shared", "signOff", baseVars(ctx)), { gap: 4 });
   const blocks = [{
     forLine: `For ${orgName(org)}`,
+    image: org.signature || null,
     name: ctx.signatoryName || org.signatoryName || "",
     role: ctx.signatoryRole || org.signatoryRole || "Authorised Signatory",
   }];
