@@ -510,6 +510,36 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(row.status, "half_day");
   });
 
+  await check("a missed check-out is not closed by the next day's, and HR can set the real time", async () => {
+    const empId = rep.body.employee.id;
+    const yesterday = new Date(Date.parse(`${todayIST()}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+    const stale = { id: db.uid(), employeeId: empId, date: yesterday, checkIn: `${yesterday}T03:30:00.000Z`, checkOut: null, source: "web" };
+    db.addAttendance(stale);
+
+    // The employee is not "checked in" because of yesterday, and check-out will not touch it.
+    const mine = await call("GET", "/api/v1/attendance", { token: empS.token });
+    assert.strictEqual(mine.body.summary.missedCheckOuts, 1);
+    const out = await call("POST", "/api/v1/attendance/check-out", { token: empS.token });
+    assert.strictEqual(out.status, 409);
+    assert.match(out.body.message, new RegExp(`did not check out on ${yesterday}`));
+    assert.strictEqual(db.allAttendance().find((a) => a.id === stale.id).checkOut, null);
+
+    const list = await call("GET", "/api/v1/attendance/missed-check-outs", { token: admin.token });
+    assert.ok(list.body.rows.some((r) => r.id === stale.id));
+    assert.strictEqual((await call("GET", "/api/v1/attendance/missed-check-outs", { token: mgrS.token })).status, 403);
+
+    const url = `/api/v1/attendance/records/${stale.id}/check-out`;
+    assert.strictEqual((await call("PATCH", url, { token: admin.token, body: { time: "18:30" } })).status, 400, "a reason is required");
+    assert.strictEqual((await call("PATCH", url, { token: admin.token, body: { time: "08:00", reason: "forgot" } })).status, 400,
+      "before the 09:00 IST check-in");
+    const ok = await call("PATCH", url, { token: admin.token, body: { time: "18:30", reason: "forgot to check out" } });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    assert.strictEqual(ok.body.record.checkOut, `${yesterday}T13:00:00.000Z`, "18:30 IST");
+    assert.ok(db.allAudit().some((a) => a.action === "attendance.check_out_corrected" && a.detail.includes("forgot to check out")));
+    const after = await call("GET", "/api/v1/attendance", { token: empS.token });
+    assert.strictEqual(after.body.records.find((r) => r.id === stale.id).minutesWorked, 570);
+  });
+
   await check("the month summary counts a half day as half, and exports a payroll CSV", async () => {
     const month = todayIST().slice(0, 7);
     const r = await call("GET", `/api/v1/attendance/register/month?month=${month}`, { token: admin.token });
