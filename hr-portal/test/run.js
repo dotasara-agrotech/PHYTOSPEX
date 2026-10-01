@@ -405,6 +405,52 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(r.status, 403);
   });
 
+  section("Login ↔ employee linking");
+  const accountLink = require("../lib/accountLink");
+
+  await check("a login links itself to the employee with its work email, and can then check in", async () => {
+    const e = await call("POST", "/api/v1/employees", {
+      token: admin.token, body: { name: "Linky Person", empCode: "E040", workEmail: "Linky@Test.Local" },
+    });
+    makeAccount("linky@test.local", "employee", null);
+    const s = await signIn("linky@test.local", "some-long-password-99");
+    const me = await call("GET", "/api/v1/auth/me", { token: s.token });
+    assert.strictEqual(me.body.account.employeeId, e.body.employee.id, "matched case-insensitively");
+    assert.ok(db.allAudit().some((a) => a.action === "account.employee_linked" && a.subjectId === e.body.employee.id));
+    const ci = await call("POST", "/api/v1/attendance/check-in", { token: s.token });
+    assert.strictEqual(ci.status, 201, JSON.stringify(ci.body));
+  });
+
+  await check("no guessing: two employees on one email, or one already linked, links nothing", async () => {
+    for (const code of ["E041", "E042"])
+      await call("POST", "/api/v1/employees", { token: admin.token, body: { name: `Twin ${code}`, empCode: code, workEmail: "twin@test.local" } });
+    makeAccount("twin@test.local", "employee", null);
+    assert.strictEqual(accountLink.match(db.findAccountByEmail("twin@test.local")).status, "ambiguous");
+
+    makeAccount("second-linky@test.local", "employee", null);
+    const acc = db.findAccountByEmail("second-linky@test.local");
+    const linkyEmp = db.allEmployees().find((x) => x.empCode === "E040");
+    db.updateEmployee(linkyEmp.id, { workEmail: "second-linky@test.local" });
+    assert.strictEqual(accountLink.match(acc).status, "taken", "one employee, one login");
+    db.updateEmployee(linkyEmp.id, { workEmail: "Linky@Test.Local" });
+  });
+
+  await check("an unlinked login is told how to fix it, not just refused", async () => {
+    makeAccount("nobody@test.local", "employee", null);
+    const s = await signIn("nobody@test.local", "some-long-password-99");
+    const r = await call("POST", "/api/v1/attendance/check-in", { token: s.token });
+    assert.strictEqual(r.status, 400);
+    assert.match(r.body.message, /work email/);
+  });
+
+  await check("the Accounts screen shows each login's employee link", async () => {
+    const r = await call("GET", "/api/v1/accounts", { token: admin.token });
+    const by = (email) => r.body.accounts.find((a) => a.email === email);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.match(by("linky@test.local").employeeLink.text, /Linky Person/);
+    assert.strictEqual(by("nobody@test.local").employeeLink.ok, false);
+  });
+
   section("HR attendance register");
   const { todayIST } = require("../routes/attendanceRegister");
 

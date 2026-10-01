@@ -21,6 +21,24 @@
 
 const levels = require("../../shared/identity/levels");
 const { hashPassword } = require("../lib/auth");
+const accountLink = require("../lib/accountLink");
+
+/**
+ * Which employee an HR login is (or will be) linked to, in words for the
+ * Accounts screen. A login links itself at its next sign-in when exactly one
+ * employee has its email as their work email — see lib/accountLink.js.
+ */
+function linkStatus(db, a) {
+  if (!a.grants.hr) return null;
+  const acc = db.findAccountById(a.id);
+  const m = accountLink.match(acc);
+  const emp = (id) => db.findEmployee(id);
+  if (m.status === "linked") { const e = emp(m.employeeId); return { ok: true, text: e ? `${e.name} (${e.empCode || "—"})` : "linked" }; }
+  if (m.status === "match") return { ok: true, text: `${m.employee.name} — links at next sign-in` };
+  if (m.status === "taken") return { ok: false, text: `${(emp(m.employeeId) || {}).name || "That employee"} is already linked to another login` };
+  if (m.status === "ambiguous") return { ok: false, text: `${m.count} employees share this work email` };
+  return { ok: false, text: "No employee has this work email" };
+}
 
 const SERVICES = ["portal", "hr", "sales"];
 const SERVICE_LABEL = {
@@ -83,7 +101,7 @@ function register(app, audit, requireAuth, db) {
     // An admin has no business enumerating people who only exist in sales.
     const scoped = req.canReachAllPortals ? all : all.filter((a) => a.grants.hr);
     audit.record(req, { action: "account.list", detail: `${scoped.length} account(s)` });
-    res.json({ accounts: scoped });
+    res.json({ accounts: scoped.map((a) => ({ ...a, employeeLink: linkStatus(db, a) })) });
   });
 
   app.post("/api/v1/accounts", requireAuth, requireAccountAdmin, (req, res) => {
