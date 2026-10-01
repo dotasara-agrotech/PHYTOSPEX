@@ -416,7 +416,10 @@
             "date": "internal",
             "checkIn": "internal",
             "checkOut": "internal",
-            "source": "internal"
+            "source": "internal",
+            "checkOutSetBy": "sensitive",
+            "checkOutReason": "sensitive",
+            "checkOutSetAt": "internal"
           }
         },
         "attendanceMarks": {

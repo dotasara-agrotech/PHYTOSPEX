@@ -62,8 +62,19 @@ function register(app, audit, requireAuth) {
     const employeeId = req.actor.employeeId;
     if (!employeeId) return res.status(400).json({ error: "no_employee" });
 
-    const open = db.attendanceFor(employeeId).find((a) => !a.checkOut);
-    if (!open) return res.status(409).json({ error: "not_open", message: "You are not checked in." });
+    // Today's record only. This used to close the FIRST open record, so a
+    // check-out missed yesterday was closed by today's — a thirty-hour shift.
+    // A missed one is left open for HR to correct with the real time.
+    const open = db.attendanceFor(employeeId, today()).find((a) => !a.checkOut);
+    if (!open) {
+      const missed = db.attendanceFor(employeeId).find((a) => !a.checkOut);
+      return res.status(409).json({
+        error: "not_open",
+        message: missed
+          ? `You are not checked in today. You did not check out on ${missed.date}; HR can correct that.`
+          : "You are not checked in.",
+      });
+    }
 
     const rec = db.updateAttendance(open.id, { checkOut: db.nowIso() });
     audit.record(req, { action: "attendance.check_out", subjectType: "attendance", subjectId: rec.id, detail: rec.date });
@@ -92,7 +103,14 @@ function register(app, audit, requireAuth) {
     res.json({
       employeeId,
       records: decorated,
-      summary: { days: new Set(rows.map((r) => r.date)).size, totalMinutes, openRecord: rows.some((r) => !r.checkOut) },
+      summary: {
+        days: new Set(rows.map((r) => r.date)).size,
+        totalMinutes,
+        // "Checked in" means today. An earlier day left open is a missed
+        // check-out for HR to correct, not a reason to offer "Check out".
+        openRecord: rows.some((r) => !r.checkOut && r.date === today()),
+        missedCheckOuts: rows.filter((r) => !r.checkOut && r.date < today()).length,
+      },
     });
   });
 
@@ -123,4 +141,4 @@ function register(app, audit, requireAuth) {
   });
 }
 
-module.exports = { register, minutesWorked };
+module.exports = { register, minutesWorked, today };

@@ -84,6 +84,12 @@ function monthSheet(month) {
   return { month, from, to, dates, rows };
 }
 
+/** "18:30" on `date`, in India, as an ISO instant — or null if it is not a time. */
+function istInstant(date, hhmm) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(hhmm || ""))) return null;
+  return new Date(`${date}T${hhmm}:00+05:30`).toISOString();
+}
+
 const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 
 function register(app, audit, requireAuth) {
@@ -149,6 +155,47 @@ function register(app, audit, requireAuth) {
       });
     }
     res.json({ date, saved: rows.length, changed });
+  });
+
+  // --- check-ins from earlier days that were never closed ---
+  app.get("/api/v1/attendance/missed-check-outs", requireAuth, rbac.require("attendance:mark.others"), (req, res) => {
+    const today = todayIST();
+    const byId = Object.fromEntries(db.allEmployees().map((e) => [e.id, e]));
+    const rows = db.allAttendance()
+      .filter((a) => !a.checkOut && a.date < today)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .map((a) => ({
+        id: a.id, date: a.date, checkIn: a.checkIn,
+        employeeId: a.employeeId, name: (byId[a.employeeId] || {}).name || "—", empCode: (byId[a.employeeId] || {}).empCode || null,
+      }));
+    res.json({ rows });
+  });
+
+  // --- HR sets the check-out time somebody forgot ---
+  app.patch("/api/v1/attendance/records/:id/check-out", requireAuth, rbac.require("attendance:mark.others"), (req, res) => {
+    const rec = db.allAttendance().find((a) => a.id === req.params.id);
+    if (!rec) return res.status(404).json({ error: "not_found", message: "No such attendance record." });
+    const b = req.body || {};
+    const reason = clean(b.reason).slice(0, 200);
+    if (reason.length < 3)
+      return res.status(400).json({ error: "reason_required", message: "Say why the time is being set, e.g. \"forgot to check out\"." });
+    const at = istInstant(rec.date, b.time);
+    if (!at) return res.status(400).json({ error: "invalid", message: "time must be HH:MM, 24-hour." });
+    if (Date.parse(at) <= Date.parse(rec.checkIn))
+      return res.status(400).json({ error: "invalid", message: "The check-out must be after the check-in." });
+    if (Date.parse(at) > Date.now())
+      return res.status(400).json({ error: "invalid", message: "The check-out cannot be in the future." });
+
+    const before = rec.checkOut;
+    const updated = db.updateAttendance(rec.id, {
+      checkOut: at, checkOutSetBy: req.actor.email || null, checkOutReason: reason, checkOutSetAt: db.nowIso(),
+    });
+    audit.record(req, {
+      action: "attendance.check_out_corrected",
+      subjectType: "employee", subjectId: rec.employeeId,
+      detail: `${rec.date}: ${before || "open"} → ${at} — ${reason}`,
+    });
+    res.json({ record: updated });
   });
 
   // --- a month, for review and for payroll ---

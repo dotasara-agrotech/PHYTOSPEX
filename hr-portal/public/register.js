@@ -1,9 +1,8 @@
-/* HR's daily attendance register and the monthly summary.
+/* HR's attendance: missed check-outs, the daily register, the month summary.
  *
- * Loaded by renderAttendance() in app.js, only for attendance:mark.others
- * (hr_admin). Pick a day, set each person's status, save. Approved leave,
- * weekly offs and holidays are pre-filled, and so is anybody who checked in
- * themselves — but nothing is recorded until HR presses Save.
+ * Loaded by app.js for attendance:mark.others (hr_admin) only. Leave, offs,
+ * holidays and self check-ins pre-fill the register; nothing is recorded
+ * until HR presses Save.
  */
 /* global api, el, UI, TOKEN */
 (function (global) {
@@ -94,7 +93,35 @@
         el("span", { className: x.unmarked ? "tag warn" : "muted", textContent: String(x.unmarked) }),
       ]), { searchable: false, pageSize: 0 }));
     card.append(el("p", { className: "muted small", textContent:
-      "Present days count a half day as 0.5. The CSV has the day-by-day grid (P, H, A, L, O) for payroll." }));
+      "A half day counts as 0.5. The CSV has the daily grid (P, H, A, L, O) for payroll." }));
+    return card;
+  }
+
+  /** Check-ins from earlier days that were never closed. HR sets the real time. */
+  async function missedCard(redraw) {
+    const { rows } = await api("GET", "/api/v1/attendance/missed-check-outs");
+    if (!rows.length) return null;
+    const card = el("div", { className: "card" });
+    card.append(el("h2", { textContent: `Missed check-outs (${rows.length})` }),
+      el("p", { className: "muted small", textContent: "Set when they actually left. The change and reason are audited." }));
+    for (const r of rows) {
+      const time = el("input", { type: "time", value: "18:00" });
+      const reason = el("input", { type: "text", maxLength: 200, value: "Forgot to check out" });
+      const save = el("button", { className: "btn small", type: "button", textContent: "Set" });
+      save.onclick = async () => {
+        try {
+          await api("PATCH", `/api/v1/attendance/records/${r.id}/check-out`, { time: time.value, reason: reason.value });
+          UI.toast(`Check-out set for ${r.name} on ${r.date}.`, "good");
+          redraw();
+        } catch (e) { UI.toast(e.message, "bad"); }
+      };
+      const inAt = new Date(r.checkIn).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      card.append(el("div", { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.5rem;align-items:center;border-bottom:1px solid var(--line,#ddd);padding:.4rem 0" }, [
+        el("div", {}, [el("div", { textContent: `${r.name}${r.empCode ? ` (${r.empCode})` : ""}` }),
+          el("div", { className: "muted small", textContent: `${r.date} · in at ${inAt}` })]),
+        time, reason, save,
+      ]));
+    }
     return card;
   }
 
@@ -104,7 +131,8 @@
     const draw = async (date, month) => {
       if (date) state.date = date;
       if (month) state.month = month;
-      box.replaceChildren(await dayCard(state.date, draw), await monthCard(state.month, draw));
+      const missed = await missedCard(() => draw(null, null));
+      box.replaceChildren(...[missed, await dayCard(state.date, draw), await monthCard(state.month, draw)].filter(Boolean));
     };
     await draw(null, null);
   }
