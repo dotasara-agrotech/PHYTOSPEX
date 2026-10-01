@@ -11,6 +11,7 @@
 // A first sign-in with no TOTP enrolled is forced into enrolment; there is no
 // path that reaches employee data with one factor.
 const db = require("../lib/db");
+const accountLink = require("../lib/accountLink");
 const { hashPassword, verifyPassword, newToken } = require("../lib/auth");
 const guard = require("../lib/ratelimit");
 const totp = require("../lib/totp");
@@ -256,9 +257,13 @@ function register(app, audit) {
   });
 
   // --- session ---
-  app.get("/api/v1/auth/me", requireAuth, (req, res) =>
-    res.json({ account: publicAccount(req.actor), permissions: Object.keys(rbac.MATRIX).filter((p) => rbac.can(req.actor, p)) }),
-  );
+  app.get("/api/v1/auth/me", requireAuth, (req, res) => {
+    // Every sign-in lands here first, so this is where an unlinked login finds
+    // its employee record (lib/accountLink.js) — before the UI decides whether
+    // to show "Check in".
+    req.actor = accountLink.ensureLinked(req.actor, audit, req);
+    res.json({ account: publicAccount(req.actor), permissions: Object.keys(rbac.MATRIX).filter((p) => rbac.can(req.actor, p)) });
+  });
 
   app.post("/api/v1/auth/logout", requireAuth, (req, res) => {
     audit.record(req, { action: "auth.signed_out", subjectType: "account", subjectId: req.actor.id });

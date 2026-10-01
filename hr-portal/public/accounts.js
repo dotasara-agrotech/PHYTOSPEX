@@ -79,11 +79,12 @@
 
     p.append(el("h2", { textContent: "Existing accounts" }));
     p.append(table(
-      ["Name", "Email", "Access", "2FA", "Status"],
+      ["Name", "Email", "Access", "Employee record", "2FA", "Status"],
       accounts.map((a) => [
         esc(a.name),
         el("span", { className: "mono", textContent: esc(a.email) }),
         el("span", { className: "small", textContent: describe(a.grants) }),
+        a.employeeLink ? el("span", { className: `small${a.employeeLink.ok ? "" : " tag warn"}`, textContent: a.employeeLink.text }) : "—",
         el("span", { className: `tag ${a.totpEnabled ? "good" : "warn"}`,
                      textContent: a.totpEnabled ? "enrolled" : "not yet" }),
         el("span", { className: `tag ${a.disabledAt ? "bad" : "good"}`,

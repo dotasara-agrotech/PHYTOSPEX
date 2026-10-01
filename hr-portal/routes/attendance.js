@@ -9,6 +9,7 @@
 // for the least benefit at this stage, and DPDP says collect the minimum.
 const db = require("../lib/db");
 const rbac = require("../lib/rbac");
+const accountLink = require("../lib/accountLink");
 
 // The working day in India. Plain UTC put a check-in made before 05:30 IST on
 // the previous date, and out of step with HR's register for the same day.
@@ -29,9 +30,14 @@ const decorate = (rec) => ({ ...rec, minutesWorked: minutesWorked(rec) });
 function register(app, audit, requireAuth) {
   // --- check in ---
   app.post("/api/v1/attendance/check-in", requireAuth, rbac.require("attendance:mark.self"), (req, res) => {
+    req.actor = accountLink.ensureLinked(req.actor, audit, req);
     const employeeId = req.actor.employeeId;
     if (!employeeId)
-      return res.status(400).json({ error: "no_employee", message: "This account is not linked to an employee record." });
+      return res.status(400).json({
+        error: "no_employee",
+        message: "This login is not linked to an employee record. Ask HR to set your work email on your employee record "
+          + "to the email you sign in with.",
+      });
 
     const date = today();
     const open = db.attendanceFor(employeeId, date).find((a) => !a.checkOut);
