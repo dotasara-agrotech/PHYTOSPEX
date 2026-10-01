@@ -22,6 +22,11 @@ const EMPTY = {
   leaveTypes: [],
   leaveRequests: [],
   attendance: [],
+  // HR-marked attendance, one entry per employee per day — present, half day,
+  // absent, leave or off. Kept apart from the self check-ins above because the
+  // two are different evidence. A correction replaces the entry; the audit
+  // trail keeps what it said before.
+  attendanceMarks: [],
   assets: [],
   lifecycle: [],
   // J23 — letter copy, one entry per VERSION. Never updated in place and never
@@ -422,6 +427,18 @@ module.exports = {
     Object.assign(a, patch);
     write(d);
     return a;
+  },
+
+  // ---------- HR-marked attendance ----------
+  marksBetween: (from, to) => read().attendanceMarks.filter((m) => m.date >= from && m.date <= to),
+  /** Set one person's mark for one day. Returns the entry it replaced, or null. */
+  upsertMark(mark) {
+    const d = read();
+    const i = d.attendanceMarks.findIndex((m) => m.employeeId === mark.employeeId && m.date === mark.date);
+    const previous = i === -1 ? null : d.attendanceMarks[i];
+    if (i === -1) d.attendanceMarks.push(mark); else d.attendanceMarks[i] = mark;
+    write(d);
+    return previous;
   },
 
   // ---------- assets ----------

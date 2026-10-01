@@ -405,6 +405,80 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(r.status, 403);
   });
 
+  section("HR attendance register");
+  const { todayIST } = require("../routes/attendanceRegister");
+
+  await check("only hr_admin can mark the register", async () => {
+    assert.strictEqual((await call("GET", "/api/v1/attendance/register", { token: mgrS.token })).status, 403);
+    const r = await call("PUT", "/api/v1/attendance/register", {
+      token: empS.token, body: { date: todayIST(), marks: [{ employeeId: rep.body.employee.id, status: "present" }] },
+    });
+    assert.strictEqual(r.status, 403, "nobody marks their own attendance as HR");
+  });
+
+  await check("the day's register lists staff and pre-fills a self check-in as present", async () => {
+    const r = await call("GET", "/api/v1/attendance/register", { token: admin.token });
+    assert.strictEqual(r.status, 200);
+    const row = r.body.rows.find((x) => x.employeeId === rep.body.employee.id);
+    assert.ok(row, "the employee who checked in is on the register");
+    assert.strictEqual(row.mark, null, "a suggestion is not a saved mark");
+    if (r.body.day.working) assert.strictEqual(row.suggestion, "present");
+  });
+
+  await check("HR marks a day, and a correction is audited with the old value", async () => {
+    const date = todayIST();
+    const first = await call("PUT", "/api/v1/attendance/register", {
+      token: admin.token,
+      body: { date, marks: [{ employeeId: rep.body.employee.id, status: "present" }, { employeeId: other.body.employee.id, status: "absent", note: "no call" }] },
+    });
+    assert.strictEqual(first.status, 200, JSON.stringify(first.body));
+    assert.strictEqual(first.body.changed, 2);
+    const fix = await call("PUT", "/api/v1/attendance/register", {
+      token: admin.token, body: { date, marks: [{ employeeId: other.body.employee.id, status: "half_day" }] },
+    });
+    assert.strictEqual(fix.body.changed, 1);
+    assert.ok(db.allAudit().some((a) => a.action === "attendance.mark_changed" && a.detail === `${date}: absent → half_day`));
+    const again = await call("GET", `/api/v1/attendance/register?date=${date}`, { token: admin.token });
+    assert.strictEqual(again.body.rows.find((x) => x.employeeId === other.body.employee.id).mark.status, "half_day");
+  });
+
+  await check("a future day, an unknown status or a half-valid batch saves nothing", async () => {
+    const tomorrow = new Date(Date.parse(`${todayIST()}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    const fut = await call("PUT", "/api/v1/attendance/register", {
+      token: admin.token, body: { date: tomorrow, marks: [{ employeeId: rep.body.employee.id, status: "present" }] },
+    });
+    assert.strictEqual(fut.status, 400);
+    const before = db.marksBetween("0000-01-01", "9999-12-31").length;
+    const bad = await call("PUT", "/api/v1/attendance/register", {
+      token: admin.token,
+      body: { date: "2026-01-05", marks: [{ employeeId: rep.body.employee.id, status: "present" }, { employeeId: rep.body.employee.id, status: "on_strike" }] },
+    });
+    assert.strictEqual(bad.status, 400);
+    assert.strictEqual(db.marksBetween("0000-01-01", "9999-12-31").length, before, "all or nothing");
+  });
+
+  await check("managers' team view shows HR's mark over the check-in", async () => {
+    const r = await call("GET", "/api/v1/attendance/today", { token: admin.token });
+    const row = r.body.rows.find((x) => x.employeeId === other.body.employee.id);
+    assert.ok(row, `not in the team view: ${JSON.stringify(r.body.rows.map((x) => x.name))}`);
+    assert.strictEqual(row.status, "half_day");
+  });
+
+  await check("the month summary counts a half day as half, and exports a payroll CSV", async () => {
+    const month = todayIST().slice(0, 7);
+    const r = await call("GET", `/api/v1/attendance/register/month?month=${month}`, { token: admin.token });
+    const row = r.body.rows.find((x) => x.employeeId === other.body.employee.id);
+    assert.strictEqual(row.presentDays, 0.5);
+    assert.strictEqual(row.counts.half_day, 1);
+    // Days after today are not gaps: only the days so far, less the one marked.
+    assert.strictEqual(row.unmarked, Number(todayIST().slice(8)) - 1);
+    const res = await fetch(`${base}/api/v1/attendance/register/month?month=${month}&format=csv`, { headers: { authorization: `Bearer ${admin.token}` } });
+    const csv = await res.text();
+    assert.match(res.headers.get("content-type"), /text\/csv/);
+    assert.match(csv, /^\uFEFF?Employee code,Name,01,/); // fetch strips the BOM Excel needs
+    assert.match(csv, /E003,Unrelated,.*H/);
+  });
+
   // --------------------------------------------------------------- assets
   section("Assets (J11)");
   const asset = await call("POST", "/api/v1/assets", {

@@ -98,7 +98,8 @@
     if (can("attendance:read.team")) {
       const rows = attendance.rows || [];
       const absent = rows.filter((r) => r.status === "absent");
-      const inToday = rows.filter((r) => r.status !== "absent");
+      // Leave and off (HR's register) are neither in nor missing.
+      const inToday = rows.filter((r) => ["present", "half_day", "checked_in", "complete"].includes(r.status));
       const att = card("Attendance today", null, "attendance", "All attendance");
       att.append(el("p", { className: "small", textContent:
         `${plural(inToday.length, "person", "people")} marked in, ${absent.length} not yet.` }));

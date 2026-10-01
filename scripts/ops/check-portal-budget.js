@@ -223,6 +223,8 @@ const LAZY_BUDGETS = {
   // J08 — one employee's edit form and document vault. hr_admin only, opened
   // from a person's page.
   "hr-portal/public/employee.js": 12 * 1024,
+  // HR's daily attendance register and month summary. hr_admin only.
+  "hr-portal/public/register.js": 8 * 1024,
   "hr-portal/public/accounts.js": 6 * 1024,
   // J09 — the recruitment screen: the applicant pipeline, the form builder
   // behind it, and the hire panel that turns an application into an employee
