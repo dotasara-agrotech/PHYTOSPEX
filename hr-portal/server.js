@@ -32,6 +32,7 @@ const letterCopyRoutes = require("./routes/letterCopy");
 const letterBatchRoutes = require("./routes/lettersBatch");
 const mailRoutes = require("./routes/mail");
 const vaultRoutes = require("./routes/vault");
+const attendanceRegisterRoutes = require("./routes/attendanceRegister");
 const vault = require("./lib/vault");
 // J25 — signed company notices, recorded with the file and a checked signature.
 const noticeRoutes = require("./routes/notices");
@@ -187,6 +188,7 @@ const requireAuth = authRoutes.requireAuth;
 employeeRoutes.register(app, audit, requireAuth);
 leaveRoutes.register(app, audit, requireAuth);
 attendanceRoutes.register(app, audit, requireAuth);
+attendanceRegisterRoutes.register(app, audit, requireAuth);
 assetRoutes.register(app, audit, requireAuth);
 lifecycleRoutes.register(app, audit, requireAuth);
 // J17 — letters & certificates. Note the path: /api/v1/letters, kept clear of

@@ -741,6 +741,7 @@ async function renderLeave() {
 }
 
 // ───────────────────────────── attendance ─────────────────────────────
+let regJs = null;
 async function renderAttendance() {
   const p = $("panel"); p.innerHTML = "";
   p.append(el("h1", { textContent: "Attendance" }));
@@ -768,7 +769,13 @@ async function renderAttendance() {
     p.append(card);
   }
 
-  if (can("attendance:read.team")) {
+  // HR marks everybody's day; register.js is fetched only for that role.
+  if (can("attendance:mark.others")) {
+    await (regJs = regJs || new Promise((ok, no) => document.head.append(el("script", { src: "/register.js", onload: ok, onerror: no }))));
+    const box = el("div");
+    p.append(box);
+    await HRRegister.mount(box);
+  } else if (can("attendance:read.team")) {
     const t = await api("GET", "/api/v1/attendance/today");
     const card = el("div", { className: "card" });
     card.append(el("h2", { textContent: `Team — ${t.date}` }));

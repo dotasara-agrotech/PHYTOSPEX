@@ -419,6 +419,19 @@
             "source": "internal"
           }
         },
+        "attendanceMarks": {
+          "note": "HR-marked daily attendance (routes/attendanceRegister.js), one entry per employee per day: present, half_day, absent, leave or off. A payroll input, so every change is audited with the value it replaced. note is free text HR types and can carry a reason for an absence, which may be health-related, so it is sensitive. markedByEmail names the staff member who marked it.",
+          "fields": {
+            "id": "internal",
+            "employeeId": "internal",
+            "date": "internal",
+            "status": "internal",
+            "note": "sensitive",
+            "markedById": "internal",
+            "markedByEmail": "sensitive",
+            "markedAt": "internal"
+          }
+        },
         "assets": {
           "fields": {
             "*": "internal"

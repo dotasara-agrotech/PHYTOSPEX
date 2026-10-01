@@ -38,6 +38,10 @@ const MATRIX = {
   "attendance:read.self": ["hr_admin", "hr_manager", "employee"],
   "attendance:read.team": ["hr_admin", "hr_manager"],
   "attendance:read.all": ["hr_admin"],
+  // HR marks the day's register for everybody (routes/attendanceRegister.js).
+  // hr_admin only: it is a payroll input, and with no maker-checker yet (J15)
+  // the audit trail of every change is what stands in for one.
+  "attendance:mark.others": ["hr_admin"],
 
   // Assets
   "asset:read.self": ["hr_admin", "hr_manager", "employee"],

@@ -10,7 +10,9 @@
 const db = require("../lib/db");
 const rbac = require("../lib/rbac");
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The working day in India. Plain UTC put a check-in made before 05:30 IST on
+// the previous date, and out of step with HR's register for the same day.
+const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
 
 /** Worked minutes for a completed record, else null. */
@@ -91,16 +93,22 @@ function register(app, audit, requireAuth) {
   // --- today, across the team (managers/HR) ---
   app.get("/api/v1/attendance/today", requireAuth, rbac.require("attendance:read.team"), (req, res) => {
     const date = isDate(req.query.date) ? req.query.date : today();
-    const visible = rbac.visibleList(req.actor, db.allEmployees()).filter((e) => e.status === "active");
+    // Everyone on the books, as HR's register lists them: somebody still
+    // "onboarding" who has started is at work, and was missing from this view.
+    const visible = rbac.visibleList(req.actor, db.allEmployees())
+      .filter((e) => e.status !== "exited" && (!e.joinedOn || e.joinedOn <= date));
     const all = db.allAttendance().filter((a) => a.date === date);
+    // Where HR has marked the register, that is the day's answer.
+    const marks = db.marksBetween(date, date);
 
     const rows = visible.map((e) => {
       const rec = all.find((a) => a.employeeId === e.id) || null;
+      const mark = marks.find((m) => m.employeeId === e.id) || null;
       return {
         employeeId: e.id,
         name: e.name,
         empCode: e.empCode,
-        status: rec ? (rec.checkOut ? "complete" : "checked_in") : "absent",
+        status: mark ? mark.status : rec ? (rec.checkOut ? "complete" : "checked_in") : "absent",
         record: rec ? decorate(rec) : null,
       };
     });
