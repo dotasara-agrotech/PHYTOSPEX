@@ -56,7 +56,7 @@
 
     <!-- Auth -->
     <string name="login_title">Welcome</string>
-    <string name="login_subtitle">Sign in to sync your fields, or continue as a guest.</string>
+    <string name="login_subtitle">Sign in to sync your fields across phones.</string>
     <string name="login_email_hint">Email or phone</string>
     <string name="login_button">Log in</string>
     <string name="signup_button">Create account</string>
