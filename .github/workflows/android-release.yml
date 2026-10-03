@@ -124,6 +124,29 @@ jobs:
           # Never print the key or its fingerprint; size alone proves it decoded.
           test -s upload.jks || { echo "::error::keystore decoded to nothing"; exit 1; }
 
+      # Firebase client config. Not in the repo — it carries an AIza key and
+      # check-secrets.js matches that pattern, so it is handled exactly like the
+      # keystore. app/build.gradle.kts applies the google-services plugin only
+      # when this file is present, which is what keeps pull-request builds green
+      # for anyone without Firebase access.
+      #
+      # A release build WITHOUT it would compile and install and then fail every
+      # registration on the farmer's phone, because phone verification would be
+      # unavailable. Fail here instead, where somebody is watching.
+      - name: Write google-services.json
+        working-directory: android-app
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GS" ]; then
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 is not set — the build would ship without phone verification"
+            exit 1
+          fi
+          echo "$GS" | base64 --decode > app/google-services.json
+          test -s app/google-services.json || { echo "::error::google-services.json decoded to nothing"; exit 1; }
+          # Prove it is the right app without printing the file, which holds a key.
+          python3 -c "import json;d=json.load(open('app/google-services.json'));print('firebase project:', d['project_info']['project_id']);print('package:', d['client'][0]['client_info']['android_client_info']['package_name'])"
+
       - name: Write local.properties
         working-directory: android-app
         env:
@@ -300,5 +323,5 @@ jobs:
         if: always()
         working-directory: android-app
         run: |
-          rm -f upload.jks local.properties
+          rm -f upload.jks local.properties app/google-services.json
           echo "removed keystore and local.properties"
