@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,11 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import android.app.Activity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,7 +82,10 @@ fun LoginScreen(
         (!signUp || (name.isNotBlank() && consent && PhoneVerifier.toE164(phone) != null))
 
     // Firebase needs a real Activity for the reCAPTCHA fallback — see PhoneVerifier.
-    val activity = LocalContext.current as? Activity
+    // LocalActivity, not a cast from LocalContext: the context in a Compose
+    // tree is not guaranteed to BE the Activity, and lint rejects the cast
+    // (ContextCastToActivity) for that reason.
+    val activity = LocalActivity.current
     // Google localises its SMS from this. A farmer reading the app in Hindi
     // should not get the one message in the flow that is only in English.
     val languageTag = LocalConfiguration.current.locales[0].language

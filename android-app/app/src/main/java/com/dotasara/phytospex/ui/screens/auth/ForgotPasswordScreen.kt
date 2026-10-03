@@ -1,6 +1,6 @@
 package com.dotasara.phytospex.ui.screens.auth
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -48,7 +47,10 @@ fun ForgotPasswordScreen(
     var code by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
 
-    val activity = LocalContext.current as? Activity
+    // LocalActivity, not a cast from LocalContext: the context in a Compose
+    // tree is not guaranteed to BE the Activity, and lint rejects the cast
+    // (ContextCastToActivity) for that reason.
+    val activity = LocalActivity.current
     val languageTag = LocalConfiguration.current.locales[0].language
 
     ScreenScaffold(contentAlignment = Alignment.CenterHorizontally) {
