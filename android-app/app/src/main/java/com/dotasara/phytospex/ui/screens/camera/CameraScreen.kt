@@ -33,7 +33,9 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -55,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.dotasara.phytospex.presentation.CameraViewModel
+import com.dotasara.phytospex.data.ai.GeminiClient
 import com.dotasara.phytospex.ui.components.PhytoTopBar
 import com.dotasara.phytospex.ui.components.PrimaryButton
 import com.dotasara.phytospex.ui.navigation.AppNavigator
@@ -83,6 +87,12 @@ fun CameraScreen(
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         PhytoTopBar(title = "AI camera", onBack = nav::back)
+
+        // Say which engine will read the photo. The leaf check always produces
+        // something, so without this a guest got an on-device colour heuristic
+        // that looked exactly like an AI finding and had no way to tell, nor any
+        // hint that signing in would give them the real thing.
+        AiNotice(ui.ai, onSignIn = nav::toLogin)
 
         Box(
             Modifier
@@ -273,4 +283,45 @@ private fun capture(context: Context, imageCapture: ImageCapture, onCaptured: (S
             override fun onError(exception: ImageCaptureException) { /* ignored; user can retry */ }
         },
     )
+}
+
+/**
+ * A quiet line above the viewfinder when the photo will NOT reach the model.
+ * Renders nothing while availability is still resolving, and nothing when AI is
+ * ready — the good case needs no announcement.
+ */
+@Composable
+private fun AiNotice(
+    availability: GeminiClient.AiAvailability?,
+    onSignIn: () -> Unit,
+) {
+    val message = when (availability) {
+        GeminiClient.AiAvailability.NEEDS_ACCOUNT -> stringResource(R.string.ai_needs_account)
+        GeminiClient.AiAvailability.OFFLINE -> stringResource(R.string.ai_offline)
+        // NOT_CONFIGURED is a build without a portal URL. A farmer cannot act on
+        // that and it is not their problem, so it says nothing.
+        else -> null
+    } ?: return
+
+    Surface(
+        color = AppTheme.colors.surfaceMuted,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppTheme.dimens.md, vertical = AppTheme.dimens.sm),
+        shape = RoundedCornerShape(AppTheme.dimens.sm),
+    ) {
+        Column(Modifier.padding(AppTheme.dimens.md)) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = AppTheme.colors.textMuted,
+            )
+            if (availability == GeminiClient.AiAvailability.NEEDS_ACCOUNT) {
+                Spacer(Modifier.height(AppTheme.dimens.sm))
+                TextButton(onClick = onSignIn, contentPadding = PaddingValues(0.dp)) {
+                    Text(stringResource(R.string.ai_sign_in))
+                }
+            }
+        }
+    }
 }

@@ -61,6 +61,13 @@
     <string name="login_button">Log in</string>
     <string name="signup_button">Create account</string>
     <string name="guest_button">Continue as guest</string>
+    <!-- AI availability. The leaf check always produces something: Gemini when
+         it can, an on-device colour heuristic otherwise. These lines exist so a
+         farmer knows which one they are reading, because the fallback used to be
+         completely silent and looked identical to the real thing. -->
+    <string name="ai_needs_account">AI leaf analysis needs an account. As a guest you\'ll still get an on-device colour check.</string>
+    <string name="ai_offline">No internet, so the leaf photo can\'t be analysed. You\'ll get an on-device colour check instead.</string>
+    <string name="ai_sign_in">Sign in</string>
     <string name="guest_banner">You\'re a guest. Create an account to back up and sync your scans.</string>
 
     <!-- Home -->

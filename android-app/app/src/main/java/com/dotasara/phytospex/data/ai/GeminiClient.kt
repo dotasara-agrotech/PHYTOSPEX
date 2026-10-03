@@ -79,6 +79,29 @@ class GeminiClient @Inject constructor(
 
     val canUseAi: Boolean get() = isConfigured && isOnline()
 
+    /**
+     * Why AI is or is not available, for screens that offer it.
+     *
+     * Every failure here already degrades to the on-device engine, which is the
+     * right behaviour and the reason this was invisible for so long: a guest
+     * tapping "AI camera" got a colour heuristic presented exactly like an AI
+     * finding, with nothing anywhere saying otherwise. Silent fallback is good
+     * engineering and bad product — the result is honest only if the screen can
+     * say which one produced it.
+     *
+     * NEEDS_ACCOUNT is the common case and the least guessable: signInAsGuest()
+     * deliberately clears the auth token, and the portal attributes and rate
+     * limits AI spend per caller, so there is nothing to send a request as.
+     */
+    enum class AiAvailability { READY, NOT_CONFIGURED, OFFLINE, NEEDS_ACCOUNT }
+
+    suspend fun availability(): AiAvailability = when {
+        !isConfigured -> AiAvailability.NOT_CONFIGURED
+        session.token() == null -> AiAvailability.NEEDS_ACCOUNT
+        !isOnline() -> AiAvailability.OFFLINE
+        else -> AiAvailability.READY
+    }
+
     // --- Soil advice from measured values ---
     /**
      * @param grounding optional `promptContext` from the portal's advisory corpus

@@ -2,6 +2,7 @@ package com.dotasara.phytospex.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dotasara.phytospex.data.ai.GeminiClient
 import com.dotasara.phytospex.data.ai.SoilAdvisor
 import com.dotasara.phytospex.data.analyzer.CaptureSession
 import com.dotasara.phytospex.data.analyzer.LeafAnalyzer
@@ -23,6 +24,9 @@ data class CameraUiState(
     val combine: Boolean = false,
     val analyzing: Boolean = false,
     val resultId: String? = null,
+    // Null until resolved. The screen says which engine will read the photo, so
+    // a guest is not shown a colour heuristic dressed up as an AI finding.
+    val ai: GeminiClient.AiAvailability? = null,
 )
 
 /**
@@ -32,6 +36,7 @@ data class CameraUiState(
 @HiltViewModel
 class CameraViewModel @Inject constructor(
     private val leaf: LeafAnalyzer,
+    private val gemini: GeminiClient,
     private val analyzer: SoilAnalyzer,
     private val advisor: SoilAdvisor,
     private val results: ResultsRepository,
@@ -45,6 +50,10 @@ class CameraViewModel @Inject constructor(
         ),
     )
     val ui: StateFlow<CameraUiState> = _ui.asStateFlow()
+
+    init {
+        viewModelScope.launch { _ui.update { it.copy(ai = gemini.availability()) } }
+    }
 
     fun addPhoto(path: String) = _ui.update { it.copy(photos = it.photos + path) }
     fun removePhoto(path: String) = _ui.update { it.copy(photos = it.photos - path) }

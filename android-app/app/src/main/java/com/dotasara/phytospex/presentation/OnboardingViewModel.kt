@@ -11,8 +11,13 @@ import javax.inject.Inject
 
 /**
  * Backs the first-run walkthrough. Marks onboarding complete (so it never shows
- * again) and reports where to go next — the same session routing splash uses, so
- * a signed-in user lands on Home and everyone else on Login.
+ * again) and reports where to go next.
+ *
+ * The walkthrough now runs AFTER the device chooser, which is itself after
+ * sign-in, so in practice the answer is always Home. The Login branch stays as
+ * the honest fallback for a session that has gone away underneath us — landing
+ * a user on Home with no session would give them a panel that 401s on every
+ * action, which is the failure this routing exists to avoid.
  */
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(

@@ -33,6 +33,9 @@
     <string name="login_button">लॉग इन करें</string>
     <string name="signup_button">खाता बनाएँ</string>
     <string name="guest_button">अतिथि के रूप में जारी रखें</string>
+    <string name="ai_needs_account">AI पत्ती जाँच के लिए खाता चाहिए। अतिथि के रूप में आपको फ़ोन पर ही रंग-जाँच मिलेगी।</string>
+    <string name="ai_offline">इंटरनेट नहीं है, इसलिए पत्ती की फ़ोटो जाँची नहीं जा सकती। इसकी जगह फ़ोन पर ही रंग-जाँच होगी।</string>
+    <string name="ai_sign_in">साइन इन करें</string>
     <string name="guest_banner">आप अतिथि हैं। अपने स्कैन सहेजने और सिंक करने के लिए खाता बनाएँ।</string>
 
     <string name="home_greeting">आपका खेत</string>
