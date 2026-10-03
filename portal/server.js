@@ -12,6 +12,7 @@ const crypto = require("crypto");
 const db = require("./db");
 const { hashPassword, verifyPassword, newToken } = require("./auth");
 const staff = require("./staff");
+const firebaseAuth = require("./firebase-auth");
 const fleet = require("./fleet");
 const firmware = require("./firmware");
 const advisory = require("./advisory");
@@ -86,7 +87,13 @@ function anyAuth(req, res, next) {
 }
 const requireStaff = staff.requireStaff;
 const requireAdmin = staff.requireAdmin;
-const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email });
+// phoneVerified is published because the app has to know whether password reset
+// is available to this account: reset is gated on a proven phone, and an account
+// created before phones existed has none.
+const publicUser = (u) => ({
+  id: u.id, name: u.name, email: u.email,
+  phone: u.phone || null, phoneVerified: !!u.phoneVerified,
+});
 
 // Scope a list to the signed-in staff's org. Superadmin (HQ) sees everything, or
 // a single org via ?org=<slug|id>; org admin/staff see only their own org.
@@ -153,12 +160,47 @@ staff.seedStaff();
 staff.registerStaffRoutes(app);
 
 // --- grower auth API ---
-app.post("/api/v1/auth/register", (req, res) => {
-  const { name, email, password, orgCode, consent } = req.body || {};
+/**
+ * Register a grower: name, email, phone, password.
+ *
+ * The email is NOT verified and is not meant to be. A farmer signing up at the
+ * edge of a field may not have mail on the phone in their hand, and blocking the
+ * account on a link they cannot click would lose the sign-up for nothing — it is
+ * a contact address, not a credential.
+ *
+ * The PHONE is verified, because it is the one that has to be. It identifies the
+ * account, it is what support asks for, and it is the only thing password reset
+ * trusts. Proof arrives as a Firebase ID token: the app completes Phone Auth,
+ * Google sends the SMS and signs the result, and firebase-auth.js decides
+ * whether to believe it. Nothing here takes the app's word for a phone number.
+ */
+app.post("/api/v1/auth/register", async (req, res) => {
+  const { name, email, password, orgCode, consent, firebaseIdToken } = req.body || {};
   if (!email || !password || password.length < 6)
     return res.status(400).json({ error: "invalid", message: "Email and a 6+ char password are required." });
   if (db.findUserByEmail(email))
     return res.status(409).json({ error: "exists", message: "An account with this email already exists." });
+
+  // Verified phone, or no account. Degrading to "sign up without a phone" when
+  // Firebase is unconfigured would mean the gate silently disappears the moment
+  // a deployment forgets an environment variable — so an unconfigured server
+  // refuses to register rather than registering more weakly.
+  if (!firebaseAuth.isConfigured())
+    return res.status(503).json({ error: "phone_unavailable", message: "Phone verification is not configured on this server." });
+
+  let phone;
+  try {
+    ({ phoneNumber: phone } = await firebaseAuth.verifyIdToken(firebaseIdToken));
+  } catch {
+    // Deliberately not echoing the verifier's reason. It distinguishes expired
+    // from forged from wrong-project, which helps an attacker shape the next
+    // attempt and tells an honest user nothing they can act on.
+    return res.status(401).json({ error: "phone_unverified", message: "That phone number could not be verified. Request a new code and try again." });
+  }
+
+  const existingPhone = db.findUserByPhone(phone);
+  if (existingPhone)
+    return res.status(409).json({ error: "phone_exists", message: "An account already uses this phone number." });
   // Join an org via its code (slug); otherwise land in the default org.
   const org = (orgCode && db.findOrgBySlug(orgCode)) || db.defaultOrg();
   const user = db.addUser({
@@ -166,6 +208,8 @@ app.post("/api/v1/auth/register", (req, res) => {
     name: (name || String(email).split("@")[0]).trim(),
     email: String(email).trim(),
     orgId: org ? org.id : null,
+    phone,
+    phoneVerified: true,
     passwordHash: hashPassword(password),
     createdAt: new Date().toISOString(),
     // DPDP: record consent given at signup (the app shows the notice + version).
@@ -201,6 +245,47 @@ app.post("/api/v1/auth/login", (req, res) => {
   const token = newToken();
   db.setToken(token, user.id);
   res.json({ token, user: publicUser(user) });
+});
+
+/**
+ * Forgot password: prove the phone, set a new one.
+ *
+ * No "reset link", no emailed token, no secret question. The grower completes
+ * Phone Auth again and the resulting Firebase ID token IS the proof — the same
+ * check registration used, so there is one way to prove a phone in this service
+ * rather than two that can drift apart.
+ *
+ * WHAT THIS DELIBERATELY DOES NOT DO: tell an anonymous caller whether a phone
+ * number has an account. Both outcomes answer ok, because the alternative turns
+ * this endpoint into a way to ask "is this farmer a customer?" of any number in
+ * the state. The caller already had to hold the SIM to get this far, so the
+ * silence costs a real user nothing — they will find out at sign-in.
+ *
+ * Every other session is dropped. A password is usually reset because the old
+ * one is believed compromised, and leaving the attacker's existing session alive
+ * would make the reset theatre.
+ */
+app.post("/api/v1/auth/password/reset", async (req, res) => {
+  const { firebaseIdToken, newPassword } = req.body || {};
+  if (!newPassword || newPassword.length < 6)
+    return res.status(400).json({ error: "invalid", message: "A 6+ character password is required." });
+  if (!firebaseAuth.isConfigured())
+    return res.status(503).json({ error: "phone_unavailable", message: "Phone verification is not configured on this server." });
+
+  let phone;
+  try {
+    ({ phoneNumber: phone } = await firebaseAuth.verifyIdToken(firebaseIdToken));
+  } catch {
+    return res.status(401).json({ error: "phone_unverified", message: "That phone number could not be verified. Request a new code and try again." });
+  }
+
+  const user = db.findUserByPhone(phone);
+  if (user) {
+    db.updateUser(user.id, { passwordHash: hashPassword(newPassword) });
+    db.clearTokensForUser(user.id);
+    db.logEvent("grower.password_reset", `${user.name} reset their password by phone`, user.orgId);
+  }
+  res.json({ ok: true });
 });
 
 app.get("/api/v1/auth/me", requireAuth, (req, res) => {
