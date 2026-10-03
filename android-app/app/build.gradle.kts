@@ -49,8 +49,8 @@ android {
         //
         // versionName is what a person sees and is unrelated to this — it stays
         // on its own track.
-        versionCode = 1001
-        versionName = "0.1.2"
+        versionCode = 1002
+        versionName = "0.1.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
