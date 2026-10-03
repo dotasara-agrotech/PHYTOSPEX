@@ -9,6 +9,30 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// google-services.json is NOT committed, and the plugin is applied only when it
+// is actually there.
+//
+// Firebase says the file is safe to commit. This repo's secret scanner
+// disagrees: it carries an AIza key and check-secrets.js matches that pattern
+// exactly — the same rule that caught a live Gemini key baked into a committed
+// BuildConfig.java on its first run. Rather than carve an exception into the
+// gate, the file is treated like the signing keystore: gitignored locally,
+// written from a secret in the release workflow.
+//
+// Applying the plugin unconditionally would then break every pull request
+// build, because the plugin fails hard when the file is missing. So a checkout
+// without it still compiles, and PhoneVerifier reports that verification is
+// unavailable instead of the app crashing on a missing FirebaseApp.
+val googleServicesJson = file("google-services.json")
+if (googleServicesJson.exists()) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.warn(
+        "PHYTOSPEX: no app/google-services.json — building WITHOUT Firebase. " +
+            "Phone verification will be unavailable, so registration and password reset cannot complete.",
+    )
+}
+
 // Machine-local configuration read from local.properties — never committed.
 //
 // NOTE (F23): this must not carry API keys any more. Anything put in a
@@ -167,6 +191,10 @@ dependencies {
 
     // Navigation
     implementation(libs.androidx.navigation.compose)
+
+    // Firebase — Phone Auth only, pinned below 24.0.0 for Kotlin metadata
+    // compatibility. The version catalog explains why.
+    implementation(libs.firebase.auth)
 
     // Hilt
     implementation(libs.hilt.android)

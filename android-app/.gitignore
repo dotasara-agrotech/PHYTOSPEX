@@ -25,3 +25,11 @@ local.properties
 *.keystore
 !debug.keystore
 app/release/
+
+# Firebase client config. NOT committed: it carries an AIza key, and
+# scripts/ops/check-secrets.js matches that pattern — the same rule that caught
+# a live Gemini key in a committed BuildConfig.java. Treated like the signing
+# keystore: written from a secret in the release workflow. app/build.gradle.kts
+# applies the google-services plugin only when this file exists, so a checkout
+# without it still builds.
+google-services.json
