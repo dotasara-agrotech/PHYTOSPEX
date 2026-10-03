@@ -120,7 +120,12 @@ if [ -z "$sextra" ]; then ok "pg only"; else bad "sales-portal gained non-pg dep
 step "Lockfiles (reproducible installs)"
 for svc in portal hr-portal sales-portal website; do
   [ -f "$svc/package.json" ] || continue
-  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length")
+  # Counts BOTH kinds. A reproducible build is not only about what ships: the
+  # website declares nothing but build tools, and an unpinned compiler produces
+  # a different site tomorrow just as surely as an unpinned runtime dependency
+  # produces a different server.
+  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length \
+    + Object.keys(require('./$svc/package.json').devDependencies||{}).length")
   if [ "$ndeps" = "0" ]; then ok "$svc — no dependencies, no lockfile needed"; continue; fi
   # Present on disk is NOT the question. CI builds from a checkout, so a
   # lockfile git does not know about exists here and does not exist there —
@@ -141,6 +146,13 @@ if [ "$SBOM" = "1" ]; then
   mkdir -p build/sbom
   for svc in portal hr-portal sales-portal website; do
     [ -f "$svc/package.json" ] || continue
+    # An SBOM answers "what was running when the incident happened". For a
+    # service that ships no npm packages at all — the website is static files in
+    # nginx, its compiler is a devDependency and CI installs with --omit=dev —
+    # the honest answer is "none", and npm sbom cannot enumerate a tree that was
+    # deliberately not installed. Saying so beats failing the build over it.
+    nprod=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length")
+    if [ "$nprod" = "0" ]; then ok "$svc — ships no npm packages, nothing to enumerate"; continue; fi
     if (cd "$svc" && npm sbom --sbom-format cyclonedx >"../build/sbom/$svc.cdx.json" 2>/tmp/b16-sbom-$svc.log); then
       n=$(node -pe "((require('./build/sbom/$svc.cdx.json').components)||[]).length")
       ok "$svc — $n component(s) → build/sbom/$svc.cdx.json"
