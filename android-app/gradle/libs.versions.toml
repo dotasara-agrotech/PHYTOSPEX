@@ -22,7 +22,24 @@ hilt = "2.53.1"
 # Firebase Phone Auth: Google sends the OTP SMS. Chosen because transactional
 # SMS in India needs DLT registration with the operators and Google already has
 # it — see portal/firebase-auth.js for the server half.
-firebaseBom = "34.19.0"
+#
+# PINNED BELOW 24.0.0, AND NOT VIA THE BoM. firebase-auth 24.x is compiled with
+# a Kotlin whose binary metadata this project's compiler cannot read:
+#
+#   Module was compiled with an incompatible version of Kotlin.
+#   The binary version of its metadata is 2.3.0, expected version is 2.1.0.
+#
+# The fix is not to chase it. Kotlin here is pinned at 2.1.0 and ksp must stay in
+# lockstep with it (see the note at the top of this file); moving Kotlin would
+# drag ksp, the Compose compiler and Hilt along, which is not a thing to attempt
+# inside a feature branch. 23.2.1 is the last release before the bump and has
+# every Phone Auth API this app uses — PhoneAuthOptions, verifyPhoneNumber and
+# FirebaseAuthMissingActivityForRecaptchaException all predate it.
+#
+# The BoM is skipped deliberately: it exists to keep MULTIPLE Firebase libraries
+# in step, and auth is the only one here. Carrying it would only mean a second
+# place where the version is decided.
+firebaseAuth = "23.2.1"
 googleServices = "4.4.2"
 hiltNavigationCompose = "1.3.0"
 room = "2.8.4"
@@ -63,9 +80,7 @@ androidx-compose-material-icons = { group = "androidx.compose.material", name = 
 
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 
-firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
-# No version: the BoM above pins it, so auth cannot drift from the rest of Firebase.
-firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth", version.ref = "firebaseAuth" }
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
 hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hiltNavigationCompose" }

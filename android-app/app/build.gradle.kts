@@ -192,9 +192,8 @@ dependencies {
     // Navigation
     implementation(libs.androidx.navigation.compose)
 
-    // Firebase — Phone Auth only. The BoM pins the versions so auth cannot drift
-    // away from the rest of the platform.
-    implementation(platform(libs.firebase.bom))
+    // Firebase — Phone Auth only, pinned below 24.0.0 for Kotlin metadata
+    // compatibility. The version catalog explains why.
     implementation(libs.firebase.auth)
 
     // Hilt
