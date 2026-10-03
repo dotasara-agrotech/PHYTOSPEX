@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.dotasara.phytospex.presentation.CameraViewModel
+import com.dotasara.phytospex.R
 import com.dotasara.phytospex.data.ai.GeminiClient
 import com.dotasara.phytospex.ui.components.PhytoTopBar
 import com.dotasara.phytospex.ui.components.PrimaryButton
