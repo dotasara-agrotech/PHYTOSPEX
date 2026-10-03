@@ -230,12 +230,31 @@ jobs:
           set -euo pipefail
           AAB=$(find app/build/outputs/bundle/release -name '*.aab' | head -1)
           TOKEN=$(gcloud auth print-access-token)
+          test -n "$TOKEN" || { echo "::error::no access token — the WIF exchange produced nothing"; exit 1; }
           API="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG"
           auth=(-H "Authorization: Bearer $TOKEN")
 
+          # Report what Play actually said. The first version of this guessed a
+          # single cause ("is it linked?") and printed that whatever went wrong,
+          # which is a worse failure than no message: it sends you to check the
+          # one thing you may already have done. The status code distinguishes
+          # the three real possibilities, so read it out.
           echo "::group::Open edit"
-          EDIT=$(curl -sS -X POST "${auth[@]}" -H "Content-Length: 0" "$API/edits" | jq -r .id)
-          test "$EDIT" != "null" -a -n "$EDIT" || { echo "::error::could not open an edit — is play-publisher linked in Play Console?"; exit 1; }
+          RESP=$(curl -sS -w '\n%{http_code}' -X POST "${auth[@]}" -H "Content-Length: 0" "$API/edits")
+          CODE=$(printf '%s' "$RESP" | tail -1)
+          BODY=$(printf '%s' "$RESP" | sed '$d')
+          if [ "$CODE" != "200" ]; then
+            echo "::error::opening an edit returned HTTP $CODE"
+            printf '%s\n' "$BODY" | head -20
+            case "$CODE" in
+              401) echo "401 — the token was rejected. The WIF exchange or the impersonation binding is wrong." ;;
+              403) echo "403 — authenticated, not authorised. Invite ${{ vars.GCP_PUBLISHER_SA }} in Play Console -> Users and permissions and give it 'Release to testing tracks' on this app. A fresh invite can take a few minutes to apply." ;;
+              404) echo "404 — Play has no app with package $PKG visible to this account. The first bundle must be uploaded through the console by hand before the API will accept one." ;;
+            esac
+            exit 1
+          fi
+          EDIT=$(printf '%s' "$BODY" | jq -r .id)
+          test -n "$EDIT" -a "$EDIT" != "null" || { echo "::error::no edit id in a 200 response"; printf '%s\n' "$BODY"; exit 1; }
           echo "edit $EDIT"; echo "::endgroup::"
 
           echo "::group::Upload bundle"
