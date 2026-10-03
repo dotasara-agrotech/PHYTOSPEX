@@ -13,7 +13,19 @@ import javax.inject.Inject
 
 enum class StartDestination { Onboarding, Login, Home }
 
-/** Decides the post-splash destination: first-run walkthrough, else the saved session. */
+/**
+ * Decides the post-splash destination from the saved session alone.
+ *
+ * THE WALKTHROUGH IS NOT DECIDED HERE ANY MORE. It used to be the first thing a
+ * new user saw, before they had been asked anything — and every slide of it is
+ * about PHYTOSPEX: joining its Wi-Fi, seating the white and dark caps, filling
+ * the soil cup. The company sells two instruments, so an ENTOVE owner was being
+ * walked through a product they do not have, as their introduction to the app.
+ *
+ * It now runs after the device chooser, and only for the instrument it
+ * describes — see DeviceChoiceViewModel. The chooser earns its place twice over
+ * that way: it routes the farmer AND it decides which tutorial is true for them.
+ */
 @HiltViewModel
 class SplashViewModel @Inject constructor(
     private val session: SessionManager,
@@ -26,7 +38,6 @@ class SplashViewModel @Inject constructor(
     fun resolve() {
         viewModelScope.launch {
             _destination.value = when {
-                !settings.onboardingComplete.first() -> StartDestination.Onboarding
                 session.session.first().signedIn -> StartDestination.Home
                 else -> StartDestination.Login
             }

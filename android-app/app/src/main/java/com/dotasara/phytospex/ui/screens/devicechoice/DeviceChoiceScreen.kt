@@ -23,7 +23,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.dotasara.phytospex.R
+import com.dotasara.phytospex.presentation.DeviceChoiceViewModel
 import com.dotasara.phytospex.ui.components.PhytoCard
 import com.dotasara.phytospex.ui.components.ScreenScaffold
 import com.dotasara.phytospex.ui.navigation.AppNavigator
@@ -46,7 +48,10 @@ import com.dotasara.phytospex.ui.theme.AppTheme
  * would be state to migrate later for no behaviour today.
  */
 @Composable
-fun DeviceChoiceScreen(nav: AppNavigator) {
+fun DeviceChoiceScreen(
+    nav: AppNavigator,
+    vm: DeviceChoiceViewModel = hiltViewModel(),
+) {
     val dimens = AppTheme.dimens
 
     ScreenScaffold(title = null) {
@@ -77,7 +82,14 @@ fun DeviceChoiceScreen(nav: AppNavigator) {
             photo = R.drawable.device_phytospex,
             photoDescription = stringResource(R.string.device_choice_cd_phytospex),
             badge = null,
-            onClick = nav::toHomeReplacingDeviceChoice,
+            // First run goes through the walkthrough, which is written for this
+            // instrument and now only reaches the people who said they own it.
+            onClick = {
+                vm.onPhytospexChosen(
+                    toOnboarding = nav::toOnboardingReplacingDeviceChoice,
+                    toHome = nav::toHomeReplacingDeviceChoice,
+                )
+            },
         )
 
         Spacer(Modifier.height(dimens.cardGap))
