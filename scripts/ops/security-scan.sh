@@ -27,6 +27,7 @@ done
 FAILED=()
 step() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
 ok()   { printf '   ok   %s\n' "$1"; }
+note() { printf '   note %s\n' "$1"; }
 bad()  { printf '   FAIL %s\n' "$1"; FAILED+=("$1"); }
 
 # ── 1. the scanner must be able to fail ──────────────────────────────────────
@@ -57,20 +58,44 @@ fi
 # Only `high` and `critical` fail the build. Moderate advisories in a build-time
 # dependency are not worth blocking a deploy that fixes something real; they are
 # printed so they are still seen.
-step "Dependency audit (fails on high/critical)"
+# Shipped and build-time dependencies are judged differently, because they fail
+# differently. A vulnerable express reaches a user; a vulnerable bundler reaches
+# a CI runner. Both matter and only one should stop a deploy.
+#
+# What forced the split: http-cache-semantics, affected range `*`, no patched
+# version in existence, reachable only through Astro's build. The website ships
+# as static files in nginx:alpine — no Node, no node_modules — so nothing that
+# advisory describes can happen in production. It still blocked every pull
+# request in this repo, including ones touching no JavaScript, and the only
+# remedies npm offered were a five-major downgrade or silence.
+#
+# So: what ships must be clean, and what builds must be visible. Going quiet on
+# build-time advisories would have traded a false blocker for a real blind spot,
+# since those packages execute on a runner holding repo credentials.
+step "Dependency audit (shipped deps fail, build-time deps are reported)"
 for svc in portal hr-portal sales-portal website; do
   [ -f "$svc/package.json" ] || continue
-  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length")
+  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length \
+    + Object.keys(require('./$svc/package.json').devDependencies||{}).length")
   if [ "$ndeps" = "0" ]; then ok "$svc — no dependencies to audit"; continue; fi
-  if (cd "$svc" && npm audit --audit-level=high >/tmp/b16-audit-$svc.log 2>&1); then
-    ok "$svc — $(grep -oE '[0-9]+ vulnerabilities' /tmp/b16-audit-$svc.log | head -1 || echo 'no high/critical')"
+
+  if (cd "$svc" && npm audit --omit=dev --audit-level=high >/tmp/b16-audit-$svc.log 2>&1); then
+    ok "$svc — $(grep -oE '[0-9]+ vulnerabilities' /tmp/b16-audit-$svc.log | head -1 || echo 'nothing high/critical ships')"
   elif grep -q ENOLOCK /tmp/b16-audit-$svc.log; then
     # Distinguish "could not audit" from "audited and found something". Reporting
     # a missing lockfile as a high-severity advisory sends you looking for a CVE
     # that does not exist — the lockfile check below names the real problem.
     bad "$svc — could not audit: no lockfile (see the lockfile check)"
   else
-    bad "$svc — high or critical advisory"; tail -20 /tmp/b16-audit-$svc.log
+    bad "$svc — high or critical advisory in a shipped dependency"; tail -20 /tmp/b16-audit-$svc.log
+  fi
+
+  # Reported, never fatal. Read these — "not fatal" is not "not real".
+  if ! (cd "$svc" && npm audit --audit-level=high >/tmp/b16-audit-dev-$svc.log 2>&1); then
+    if ! grep -q ENOLOCK /tmp/b16-audit-dev-$svc.log; then
+      note "$svc — high/critical in a BUILD-TIME dependency (does not ship):"
+      grep -E '^[^ ].*  *[<*]|^Severity:' /tmp/b16-audit-dev-$svc.log | head -6 | sed 's/^/          /'
+    fi
   fi
 done
 
@@ -95,7 +120,12 @@ if [ -z "$sextra" ]; then ok "pg only"; else bad "sales-portal gained non-pg dep
 step "Lockfiles (reproducible installs)"
 for svc in portal hr-portal sales-portal website; do
   [ -f "$svc/package.json" ] || continue
-  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length")
+  # Counts BOTH kinds. A reproducible build is not only about what ships: the
+  # website declares nothing but build tools, and an unpinned compiler produces
+  # a different site tomorrow just as surely as an unpinned runtime dependency
+  # produces a different server.
+  ndeps=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length \
+    + Object.keys(require('./$svc/package.json').devDependencies||{}).length")
   if [ "$ndeps" = "0" ]; then ok "$svc — no dependencies, no lockfile needed"; continue; fi
   # Present on disk is NOT the question. CI builds from a checkout, so a
   # lockfile git does not know about exists here and does not exist there —
@@ -116,6 +146,13 @@ if [ "$SBOM" = "1" ]; then
   mkdir -p build/sbom
   for svc in portal hr-portal sales-portal website; do
     [ -f "$svc/package.json" ] || continue
+    # An SBOM answers "what was running when the incident happened". For a
+    # service that ships no npm packages at all — the website is static files in
+    # nginx, its compiler is a devDependency and CI installs with --omit=dev —
+    # the honest answer is "none", and npm sbom cannot enumerate a tree that was
+    # deliberately not installed. Saying so beats failing the build over it.
+    nprod=$(node -pe "Object.keys(require('./$svc/package.json').dependencies||{}).length")
+    if [ "$nprod" = "0" ]; then ok "$svc — ships no npm packages, nothing to enumerate"; continue; fi
     if (cd "$svc" && npm sbom --sbom-format cyclonedx >"../build/sbom/$svc.cdx.json" 2>/tmp/b16-sbom-$svc.log); then
       n=$(node -pe "((require('./build/sbom/$svc.cdx.json').components)||[]).length")
       ok "$svc — $n component(s) → build/sbom/$svc.cdx.json"

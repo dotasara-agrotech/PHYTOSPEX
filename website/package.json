@@ -12,9 +12,9 @@
   "author": "",
   "license": "ISC",
   "type": "module",
-  "dependencies": {
+  "private": true,
+  "devDependencies": {
     "@astrojs/sitemap": "^3.7.3",
     "astro": "^7.3.2"
-  },
-  "private": true
+  }
 }
