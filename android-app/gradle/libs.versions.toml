@@ -19,6 +19,11 @@ activityCompose = "1.13.0"
 composeBom = "2026.06.01"
 navigationCompose = "2.9.8"
 hilt = "2.53.1"
+# Firebase Phone Auth: Google sends the OTP SMS. Chosen because transactional
+# SMS in India needs DLT registration with the operators and Google already has
+# it — see portal/firebase-auth.js for the server half.
+firebaseBom = "34.19.0"
+googleServices = "4.4.2"
 hiltNavigationCompose = "1.3.0"
 room = "2.8.4"
 retrofit = "2.11.0"
@@ -58,6 +63,9 @@ androidx-compose-material-icons = { group = "androidx.compose.material", name = 
 
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+# No version: the BoM above pins it, so auth cannot drift from the rest of Firebase.
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
 hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hiltNavigationCompose" }
@@ -100,6 +108,7 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
