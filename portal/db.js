@@ -88,6 +88,15 @@ module.exports = {
   findUserByEmail(email) {
     return read().users.find((u) => u.email.toLowerCase() === String(email).toLowerCase());
   },
+  // Phone numbers are stored E.164 (+91...), which Firebase already normalises
+  // to, so an exact match is a correct match. Comparing loosely here — stripping
+  // spaces, ignoring the country code — would let two growers collide on one
+  // number, and a number is what password reset trusts.
+  findUserByPhone(phone) {
+    const p = String(phone || "").trim();
+    if (!p) return undefined;
+    return read().users.find((u) => u.phone === p);
+  },
   findUserById(id) {
     return read().users.find((u) => u.id === id);
   },
@@ -128,6 +137,19 @@ module.exports = {
     const d = read();
     delete d.tokens[token];
     write(d);
+  },
+  /**
+   * Drop every session a user holds. Used after a password reset, where leaving
+   * the old sessions alive would make the reset theatre: a password is reset
+   * because it is believed compromised, and whoever had it is still signed in.
+   * Returns how many went, so the event log can say.
+   */
+  clearTokensForUser(userId) {
+    const d = read();
+    let n = 0;
+    Object.keys(d.tokens).forEach((t) => { if (d.tokens[t] === userId) { delete d.tokens[t]; n++; } });
+    if (n) write(d);
+    return n;
   },
   // --- staff (portal operators) — B04, backed by the SHARED identity store ---
   // The function names and shapes are unchanged on purpose: staff.js and the
