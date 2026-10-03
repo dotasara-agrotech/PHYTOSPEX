@@ -48,7 +48,13 @@ private const val PRIVACY_SUMMARY =
         "Aggregate, anonymised soil data may help improve regional recommendations. We never sell your data."
 
 /** Auth entry, co-branded for Dotasara Agrotech. Real login / create-account
- *  against the grower portal (AuthViewModel), with a guest option. */
+ *  against the grower portal (AuthViewModel).
+ *
+ *  GUEST SIGN-IN IS GONE. It let somebody use the app without an account, which
+ *  also meant without a verified phone — and a phone is now what identifies a
+ *  grower, what support asks for, and the only thing password reset trusts. A
+ *  guest had none of that, so their scans could not be recovered on a new
+ *  handset and their account could not be returned to them if they lost it. */
 @Composable
 fun LoginScreen(
     nav: AppNavigator,
@@ -169,12 +175,6 @@ fun LoginScreen(
         ThinTextButton(
             text = if (signUp) "Have an account? Log in" else "New here? Create an account",
             onClick = { signUp = !signUp; vm.clearError() },
-        )
-        ThinTextButton(
-            text = stringResource(R.string.guest_button),
-            // Guests included: somebody trying the app without an account is
-            // exactly who might be holding the wrong device for it.
-            onClick = { vm.continueAsGuest { nav.toDeviceChoiceReplacingLogin() } },
         )
 
         Spacer(Modifier.height(AppTheme.dimens.xl))

@@ -33,8 +33,6 @@ class AuthViewModel @Inject constructor(
 
     fun clearError() = _ui.update { it.copy(error = null) }
 
-    fun continueAsGuest(onDone: () -> Unit) = run(onDone) { session.signInAsGuest(); Result.success(Unit) }
-
     fun login(email: String, password: String, onDone: () -> Unit) =
         run(onDone) { auth.login(email, password) }
 
