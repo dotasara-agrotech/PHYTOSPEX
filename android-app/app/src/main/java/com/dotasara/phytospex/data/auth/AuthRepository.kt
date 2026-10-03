@@ -36,10 +36,62 @@ class AuthRepository @Inject constructor(
     suspend fun login(email: String, password: String): Result<Unit> =
         auth("/api/v1/auth/login", null, email, password, null)
 
-    suspend fun register(name: String, email: String, password: String, consent: Boolean): Result<Unit> =
-        auth("/api/v1/auth/register", name, email, password, consent)
+    /**
+     * Register. [firebaseIdToken] is the proof of phone ownership — the portal
+     * verifies it against Google's public keys and takes the number from the
+     * token, never from us, so there is nothing here worth lying about.
+     */
+    suspend fun register(
+        name: String,
+        email: String,
+        password: String,
+        consent: Boolean,
+        firebaseIdToken: String,
+    ): Result<Unit> =
+        auth("/api/v1/auth/register", name, email, password, consent, firebaseIdToken)
 
-    private suspend fun auth(path: String, name: String?, email: String, password: String, consent: Boolean?): Result<Unit> =
+    /**
+     * Replace the password on whatever account owns the proven phone.
+     *
+     * Returns success even when no account has that number. The portal answers
+     * the same either way on purpose — telling an anonymous caller whether a
+     * number is a customer would turn this into a way to ask that of any number
+     * in the state — and the app must not undo that by reporting the difference.
+     */
+    suspend fun resetPassword(firebaseIdToken: String, newPassword: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!portalConfigured) return@withContext Result.failure(AuthException("No portal configured."))
+            runCatching {
+                val payload = buildJsonObject {
+                    put("firebaseIdToken", firebaseIdToken)
+                    put("newPassword", newPassword)
+                }.toString()
+                val request = Request.Builder()
+                    .url(BuildConfig.PORTAL_BASE_URL.trimEnd('/') + "/api/v1/auth/password/reset")
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val msg = runCatching {
+                            json.parseToJsonElement(resp.body?.string() ?: "").jsonObject["message"]?.jsonPrimitive?.content
+                        }.getOrNull()
+                        throw AuthException(msg ?: "Couldn't reset the password. Please try again.")
+                    }
+                }
+            }.recoverCatching { e ->
+                if (e is AuthException) throw e
+                throw AuthException("Couldn't reach the server. Check your connection.")
+            }
+        }
+
+    private suspend fun auth(
+        path: String,
+        name: String?,
+        email: String,
+        password: String,
+        consent: Boolean?,
+        firebaseIdToken: String? = null,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!portalConfigured) {
                 // Local-only account — no server to verify against.
@@ -52,6 +104,7 @@ class AuthRepository @Inject constructor(
                     put("email", email.trim())
                     put("password", password)
                     if (consent != null) put("consent", consent)
+                    if (firebaseIdToken != null) put("firebaseIdToken", firebaseIdToken)
                 }.toString()
                 val request = Request.Builder()
                     .url(BuildConfig.PORTAL_BASE_URL.trimEnd('/') + path)

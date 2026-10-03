@@ -13,6 +13,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.dotasara.phytospex.ui.screens.analyzing.AnalyzingScreen
+import com.dotasara.phytospex.ui.screens.auth.ForgotPasswordScreen
 import com.dotasara.phytospex.ui.screens.auth.LoginScreen
 import com.dotasara.phytospex.ui.screens.calibrate.CalibrateScreen
 import com.dotasara.phytospex.ui.screens.camera.CameraScreen
@@ -60,6 +61,7 @@ private fun NavGraphBuilder.appDestinations(nav: AppNavigator) {
     composable(Routes.SPLASH) { SplashScreen(nav) }
     composable(Routes.ONBOARDING) { OnboardingScreen(nav) }
     composable(Routes.LOGIN) { LoginScreen(nav) }
+    composable(Routes.FORGOT_PASSWORD) { ForgotPasswordScreen(nav) }
     composable(Routes.DEVICE_CHOICE) { DeviceChoiceScreen(nav) }
     composable(Routes.ENTOVE_SOON) { EntoveSoonScreen(nav) }
     composable(Routes.HOME) { HomeScreen(nav) }

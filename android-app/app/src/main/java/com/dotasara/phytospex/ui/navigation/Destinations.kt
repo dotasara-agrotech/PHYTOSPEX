@@ -8,6 +8,7 @@ object Routes {
     const val SPLASH = "splash"
     const val ONBOARDING = "onboarding"            // first-run walkthrough
     const val LOGIN = "login"
+    const val FORGOT_PASSWORD = "forgot_password"
     const val DEVICE_CHOICE = "device_choice"      // which instrument, after sign-in
     const val ENTOVE_SOON = "entove_soon"          // ENTOVE is not pairable yet
     const val HOME = "home"
