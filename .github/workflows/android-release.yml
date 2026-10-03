@@ -210,11 +210,21 @@ jobs:
       # service account email are not credentials; filing them as secrets would
       # only make them harder to audit.
       - name: Authenticate to Google
+        id: auth
         if: inputs.upload
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_PUBLISHER_SA }}
+          # MINT THE TOKEN HERE, WITH THE PLAY SCOPE ON IT. The first version of
+          # this used `gcloud auth print-access-token`, which hands back whatever
+          # the credential already carries — cloud-platform — and the Play API
+          # answered 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT. That reads exactly like
+          # a missing Play Console invitation and is not one: androidpublisher is
+          # simply not part of cloud-platform, so no amount of granting in the
+          # console would ever have fixed it.
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
 
       # Four REST calls rather than a third-party action: every action that
       # publishes to Play wants a JSON key, which is the thing we deliberately do
@@ -229,7 +239,7 @@ jobs:
         run: |
           set -euo pipefail
           AAB=$(find app/build/outputs/bundle/release -name '*.aab' | head -1)
-          TOKEN=$(gcloud auth print-access-token)
+          TOKEN='${{ steps.auth.outputs.access_token }}'
           test -n "$TOKEN" || { echo "::error::no access token — the WIF exchange produced nothing"; exit 1; }
           API="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG"
           auth=(-H "Authorization: Bearer $TOKEN")
@@ -248,7 +258,13 @@ jobs:
             printf '%s\n' "$BODY" | head -20
             case "$CODE" in
               401) echo "401 — the token was rejected. The WIF exchange or the impersonation binding is wrong." ;;
-              403) echo "403 — authenticated, not authorised. Invite ${{ vars.GCP_PUBLISHER_SA }} in Play Console -> Users and permissions and give it 'Release to testing tracks' on this app. A fresh invite can take a few minutes to apply." ;;
+              403)
+                if printf '%s' "$BODY" | grep -q ACCESS_TOKEN_SCOPE_INSUFFICIENT; then
+                  echo "403 ACCESS_TOKEN_SCOPE_INSUFFICIENT — the token lacks the androidpublisher scope. This is a workflow bug, NOT a Play Console permission: no grant in the console can widen an OAuth scope."
+                else
+                  echo "403 — authenticated, not authorised. Invite ${{ vars.GCP_PUBLISHER_SA }} in Play Console -> Users and permissions and give it 'Release to testing tracks' on this app. A fresh invite can take a few minutes to apply."
+                fi
+                ;;
               404) echo "404 — Play has no app with package $PKG visible to this account. The first bundle must be uploaded through the console by hand before the API will accept one." ;;
             esac
             exit 1
