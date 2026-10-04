@@ -27,17 +27,37 @@ class LocationProvider @Inject constructor(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Where the phone is now.
+     *
+     * lastLocation is tried first because it is instant and free, but it is only
+     * accepted while it is still RECENT. It is the last fix the phone happens to
+     * hold, which may be from this morning and thirty kilometres away — fine for
+     * "roughly where am I" and wrong for stamping a soil reading, where the
+     * answer becomes a point on a regional baseline other farmers are judged
+     * against. Past the cutoff, pay for a real fix.
+     */
     @SuppressLint("MissingPermission")
-    suspend fun current(): LatLon? {
+    suspend fun current(maxAgeMs: Long = FRESH_ENOUGH_MS): LatLon? {
         if (!hasPermission()) return null
         val client = LocationServices.getFusedLocationProviderClient(context)
         return runCatching {
             val last = client.lastLocation.await()
-            val loc = last ?: client.getCurrentLocation(
+            val fresh = last?.takeIf { System.currentTimeMillis() - it.time <= maxAgeMs }
+            val loc = fresh ?: client.getCurrentLocation(
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY,
                 CancellationTokenSource().token,
             ).await()
             loc?.let { LatLon(it.latitude, it.longitude) }
         }.getOrNull()
+    }
+
+    private companion object {
+        /**
+         * Two minutes. A farmer walks between sample points in a field, so a fix
+         * from a couple of minutes ago is the same field; one from an hour ago
+         * may be the drive over.
+         */
+        const val FRESH_ENOUGH_MS = 2 * 60 * 1000L
     }
 }

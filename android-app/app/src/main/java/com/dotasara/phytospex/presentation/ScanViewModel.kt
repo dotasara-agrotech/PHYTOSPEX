@@ -8,6 +8,7 @@ import com.dotasara.phytospex.data.analyzer.SpectrumQuality
 import com.dotasara.phytospex.data.device.DeviceEvent
 import com.dotasara.phytospex.data.device.DeviceRepository
 import com.dotasara.phytospex.data.local.PlotsRepository
+import com.dotasara.phytospex.data.internet.LocationProvider
 import com.dotasara.phytospex.data.local.ResultsRepository
 import com.dotasara.phytospex.domain.analyzer.SoilAnalyzer
 import com.dotasara.phytospex.domain.model.AnalysisInput
@@ -54,6 +55,7 @@ class ScanViewModel @Inject constructor(
     private val results: ResultsRepository,
     private val session: CaptureSession,
     private val plots: PlotsRepository,
+    private val location: LocationProvider,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(ScanUiState())
@@ -126,11 +128,32 @@ class ScanViewModel @Inject constructor(
         val serial = (device.connection.value as? ConnectionState.Connected)?.info?.serialNumber
         val selected = _ui.value.selectedPlot
         val plot = (selected?.name ?: _ui.value.plot).trim().ifBlank { null }
+        // WHERE THE READING WAS TAKEN, not where the plot is recorded.
+        //
+        // This used to copy the selected plot's coordinates, which made two
+        // things quietly wrong. A scan was located only if the grower had picked
+        // a plot that happened to carry GPS — so a farmer who never created one
+        // produced readings with no position at all, and they fell out of the
+        // regional baselines entirely. And when a plot DID have coordinates, the
+        // scan claimed the plot's position rather than the sample's, which is the
+        // same thing only if the plot is a point.
+        //
+        // Both matter beyond this screen: these coordinates are what the portal
+        // groups into geo cells for the baseline the NEXT grower's reading is
+        // judged against, and what the fleet view means by where a device works.
+        //
+        // The plot stays as the fallback, for a scan taken with location off or
+        // under a canopy with no fix — a plot's position is a worse answer than
+        // the real one and a much better answer than none.
+        val fix = location.current()
         val base = analyzer
             .analyze(AnalysisInput(spectrum = spectrum, crop = _ui.value.crop))
-            // Tag the scan to its field + inherit the plot's GPS (so it lands on the
-            // portal + geo baselines, and groups into per-plot history).
-            .copy(deviceSerial = serial, plot = plot, lat = selected?.lat, lon = selected?.lon)
+            .copy(
+                deviceSerial = serial,
+                plot = plot,
+                lat = fix?.lat ?: selected?.lat,
+                lon = fix?.lon ?: selected?.lon,
+            )
         // Online: enrich advice with Gemini in the app language. Offline: unchanged.
         val result = advisor.enrich(base, java.util.Locale.getDefault().language)
         results.save(result)
