@@ -89,9 +89,11 @@ class GeminiClient @Inject constructor(
      * engineering and bad product — the result is honest only if the screen can
      * say which one produced it.
      *
-     * NEEDS_ACCOUNT is the common case and the least guessable: signInAsGuest()
-     * deliberately clears the auth token, and the portal attributes and rate
-     * limits AI spend per caller, so there is nothing to send a request as.
+     * NEEDS_ACCOUNT should now be rare — guest sign-in is gone, so a session
+     * normally carries a token. It stays because a token can still be absent:
+     * a retired guest session from an older install, or one the portal has
+     * dropped, and the portal attributes and rate limits AI spend per caller, so
+     * there is nothing to send such a request as.
      */
     enum class AiAvailability { READY, NOT_CONFIGURED, OFFLINE, NEEDS_ACCOUNT }
 

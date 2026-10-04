@@ -25,9 +25,17 @@ data class Session(
 private val Context.sessionStore by preferencesDataStore(name = "phytospex_session")
 
 /**
- * Persists a lightweight session in DataStore. Guest = local-only profile.
- * Real portal authentication (tokens) will replace [signIn] later; the app's
- * surface (guest vs. account) stays the same.
+ * Persists a lightweight session in DataStore.
+ *
+ * GUEST SESSIONS ARE RETIRED, not merely unreachable. The button is gone, but
+ * phones that already took it still hold `signed_in=true, is_guest=true` with no
+ * token — and those would otherwise sail past the splash into Home and 401 on
+ * every call that needs an account, which looks like a broken app rather than a
+ * sign-out.
+ *
+ * [session] reports such a session as signed OUT, so the holder is routed to
+ * Login and registers properly. The key is still read, because it is the only
+ * way to recognise one of these; it is simply never written again.
  */
 @Singleton
 class SessionManager @Inject constructor(
@@ -42,9 +50,11 @@ class SessionManager @Inject constructor(
     }
 
     val session: Flow<Session> = context.sessionStore.data.map { p ->
+        val legacyGuest = p[Keys.IS_GUEST] ?: false
         Session(
-            signedIn = p[Keys.SIGNED_IN] ?: false,
-            isGuest = p[Keys.IS_GUEST] ?: false,
+            // A legacy guest counts as signed out — see the note on this class.
+            signedIn = (p[Keys.SIGNED_IN] ?: false) && !legacyGuest,
+            isGuest = legacyGuest,
             displayName = p[Keys.DISPLAY_NAME],
             identifier = p[Keys.IDENTIFIER],
             authToken = p[Keys.AUTH_TOKEN],
@@ -53,16 +63,6 @@ class SessionManager @Inject constructor(
 
     /** Current bearer token (null if guest/local). */
     suspend fun token(): String? = context.sessionStore.data.map { it[Keys.AUTH_TOKEN] }.first()
-
-    suspend fun signInAsGuest() {
-        context.sessionStore.edit { p ->
-            p[Keys.SIGNED_IN] = true
-            p[Keys.IS_GUEST] = true
-            p.remove(Keys.DISPLAY_NAME)
-            p.remove(Keys.IDENTIFIER)
-            p.remove(Keys.AUTH_TOKEN)
-        }
-    }
 
     /** Sign in with a real account (portal token) or a local-only account (token null). */
     suspend fun signInWithAccount(name: String, email: String, token: String?) {

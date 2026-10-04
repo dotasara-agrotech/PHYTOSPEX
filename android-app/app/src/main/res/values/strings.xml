@@ -56,11 +56,10 @@
 
     <!-- Auth -->
     <string name="login_title">Welcome</string>
-    <string name="login_subtitle">Sign in to sync your fields, or continue as a guest.</string>
+    <string name="login_subtitle">Sign in to sync your fields across phones.</string>
     <string name="login_email_hint">Email or phone</string>
     <string name="login_button">Log in</string>
     <string name="signup_button">Create account</string>
-    <string name="guest_button">Continue as guest</string>
     <!-- AI availability. The leaf check always produces something: Gemini when
          it can, an on-device colour heuristic otherwise. These lines exist so a
          farmer knows which one they are reading, because the fallback used to be
@@ -68,7 +67,6 @@
     <string name="ai_needs_account">AI leaf analysis needs an account. As a guest you\'ll still get an on-device colour check.</string>
     <string name="ai_offline">No internet, so the leaf photo can\'t be analysed. You\'ll get an on-device colour check instead.</string>
     <string name="ai_sign_in">Sign in</string>
-    <string name="guest_banner">You\'re a guest. Create an account to back up and sync your scans.</string>
 
     <!-- Home -->
     <string name="home_greeting">Your field</string>
@@ -425,7 +423,6 @@
 
     <!-- Home -->
     <string name="home_greeting_named">Hello, %1$s</string>
-    <string name="home_guest_session">Guest session</string>
     <string name="home_device_connected">Connected</string>
     <string name="home_device_battery">Connected · battery %1$d%%</string>
     <string name="home_device_none_title">No device connected</string>

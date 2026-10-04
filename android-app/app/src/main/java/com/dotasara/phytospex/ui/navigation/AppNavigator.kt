@@ -81,6 +81,9 @@ class AppNavigator(private val controller: NavHostController) {
      * returning afterwards to a half-finished guest screen would be returning to
      * a different account's context.
      */
+    /** Forgot password. Kept ON the stack so Back returns to sign-in. */
+    fun toForgotPassword() = go(Routes.FORGOT_PASSWORD) { launchSingleTop = true }
+
     fun toLogin() = go(Routes.LOGIN) {
         clearBackStack()
         launchSingleTop = true

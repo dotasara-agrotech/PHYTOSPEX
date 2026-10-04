@@ -19,7 +19,6 @@ import javax.inject.Inject
 data class HomeUiState(
     val greeting: String = "Your field",
     val subtitle: String = "",
-    val isGuest: Boolean = true,
     val deviceConnected: Boolean = false,
     val deviceName: String? = null,
     val batteryPercent: Int? = null,
@@ -42,10 +41,9 @@ class HomeViewModel @Inject constructor(
     ) { s, conn, tel, savedResults ->
         val connected = conn as? ConnectionState.Connected
         HomeUiState(
-            greeting = if (!s.isGuest && s.displayName != null) strings.get(R.string.home_greeting_named, s.displayName)
+            greeting = if (s.displayName != null) strings.get(R.string.home_greeting_named, s.displayName)
                 else strings.get(R.string.home_greeting),
-            subtitle = if (s.isGuest) strings.get(R.string.home_guest_session) else (s.identifier ?: ""),
-            isGuest = s.isGuest,
+            subtitle = s.identifier ?: "",
             deviceConnected = connected != null,
             deviceName = connected?.info?.serialNumber?.let { "PHYTOSPEX-${it.substringAfterLast('-', it)}" },
             batteryPercent = tel?.battery?.percent,
