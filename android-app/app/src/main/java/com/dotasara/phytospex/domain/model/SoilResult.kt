@@ -57,6 +57,7 @@ data class Recommendation(
     val dose: String?,
     val reason: String,
     val priority: Int, // lower = more important
+    val fromDiagnosis: Boolean = false, // added by the diagnosis engine; replaced on re-diagnosis
 )
 
 /** An authority the AI advice was grounded in (ICAR PoP, Soil Health Card, …).
@@ -84,6 +85,7 @@ data class AnalysisInput(
     val photos: List<PlantPhoto> = emptyList(),
     val crop: Crop = Crop.None,
     val context: FieldContext? = null,
+    val repeatability: Repeatability? = null, // agreement of repeated soil reads
 )
 
 /** Reference context from the internet (weather/soil) — used for advice tuning. */
@@ -112,6 +114,10 @@ data class SoilResult(
     val lon: Double? = null,
     val plot: String? = null,           // optional field/plot label for trends
     val advisorySources: List<AdvisorySource> = emptyList(), // grounding citations (online path only)
+    val repeatability: Repeatability? = null,       // agreement of the repeated reads
+    val leafEvidence: LeafEvidence? = null,         // structured leaf photo check
+    val yellowPattern: YellowPattern = YellowPattern.Unknown, // farmer's answer, if asked
+    val diagnosis: DiagnosisReport? = null,         // ranked likely causes
 ) {
     val hasSoil: Boolean get() = spectrum != null
 }

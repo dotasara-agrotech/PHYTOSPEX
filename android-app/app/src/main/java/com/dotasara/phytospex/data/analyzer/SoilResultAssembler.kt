@@ -22,6 +22,10 @@ import kotlin.math.roundToInt
  *
  * Used by [BaselineSoilAnalyzer] (values from transfer functions) so
  * classification and advice live in exactly one place.
+ *
+ * Thresholds that depend on the crop (pH, salinity) come from [CropProfiles];
+ * the finished result is then run through [DiagnosisEngine] by [withDiagnosis],
+ * which callers repeat whenever new evidence arrives (a leaf photo, an answer).
  */
 @Singleton
 class SoilResultAssembler @Inject constructor(
@@ -42,8 +46,9 @@ class SoilResultAssembler @Inject constructor(
         leafFindings: List<String>,
         confidence: Map<ParamKey, Float>? = null,
     ): SoilResult {
+        val profile = CropProfiles.of(input.crop)
         val params = order.mapNotNull { key ->
-            rawValues[key]?.let { v -> buildParam(key, v, confidence?.get(key)) }
+            rawValues[key]?.let { v -> buildParam(key, v, confidence?.get(key), profile) }
         }
         val score = if (params.isEmpty()) 0 else scoreOf(params)
         val recs = if (params.isNotEmpty()) {
@@ -59,7 +64,7 @@ class SoilResultAssembler @Inject constructor(
                 ),
             )
         }
-        return SoilResult(
+        val result = SoilResult(
             id = UUID.randomUUID().toString(),
             createdAtMs = System.currentTimeMillis(),
             score = score,
@@ -72,11 +77,41 @@ class SoilResultAssembler @Inject constructor(
             leafFindings = leafFindings,
             lat = input.context?.lat,
             lon = input.context?.lon,
+            repeatability = input.repeatability,
+        )
+        return withDiagnosis(result)
+    }
+
+    /**
+     * (Re)runs the diagnosis on everything the result now holds — soil values,
+     * read agreement, leaf evidence, the farmer's answer — and swaps in the
+     * actions it suggests. Recommendations from the soil rules or the online AI
+     * are kept; only earlier diagnosis-made ones are replaced.
+     */
+    fun withDiagnosis(result: SoilResult): SoilResult {
+        if (result.parameters.isEmpty() && result.leafEvidence == null) {
+            return result.copy(diagnosis = null, recommendations = result.recommendations.filterNot { it.fromDiagnosis })
+        }
+        val report = DiagnosisEngine.diagnose(
+            params = result.parameters,
+            crop = result.crop,
+            leaf = result.leafEvidence,
+            pattern = result.yellowPattern,
+            repeatability = result.repeatability,
+        )
+        val base = result.recommendations.filterNot { it.fromDiagnosis }
+        val extra = RecommendationEngine.fromDiagnosis(report, base, result.crop, strings)
+        val maintain = strings.get(R.string.rec_maintain_title)
+        val kept = if (extra.isEmpty()) base else base.filterNot { it.title == maintain }
+        val recs = DoseGuard.sanitize(extra, strings) + kept
+        return result.copy(
+            diagnosis = report,
+            recommendations = recs.sortedWith(compareBy({ it.priority }, { it.kind.ordinal })),
         )
     }
 
-    private fun buildParam(key: ParamKey, value: Float, confidence: Float?): SoilParameter {
-        val level = levelFor(key, value)
+    private fun buildParam(key: ParamKey, value: Float, confidence: Float?, profile: CropProfile): SoilParameter {
+        val level = levelFor(key, value, profile)
         val band = bandFor(key, value, confidence)
         return SoilParameter(key, value, unitFor(key), level, noteFor(key, level, value), band.first, band.second)
     }
@@ -118,7 +153,7 @@ class SoilResultAssembler @Inject constructor(
     private fun absBand(v: Float, d: Float, min: Float) = (v - d).coerceAtLeast(min) to (v + d)
 
     // --- Classification ---
-    private fun levelFor(key: ParamKey, v: Float): ParamLevel = when (key) {
+    private fun levelFor(key: ParamKey, v: Float, p: CropProfile): ParamLevel = when (key) {
         ParamKey.Clay -> ParamLevel.Optimal // texture, not scored
         ParamKey.OrganicCarbon -> range(v, 0.4f, 0.75f, 1.5f)
         ParamKey.Moisture -> range(v, 8f, 15f, 32f)
@@ -128,15 +163,15 @@ class SoilResultAssembler @Inject constructor(
         ParamKey.Phosphorus -> lowMidHigh(v, 22f, 56f)
         ParamKey.Potassium -> lowMidHigh(v, 108f, 280f)
         ParamKey.Ph -> when {
-            v < 5.5f -> ParamLevel.Low
-            v < 6.0f -> ParamLevel.Marginal
-            v <= 7.5f -> ParamLevel.Optimal
-            v <= 8.2f -> ParamLevel.Marginal
+            v < p.phLow -> ParamLevel.Low
+            v < p.phOptLow -> ParamLevel.Marginal
+            v <= p.phOptHigh -> ParamLevel.Optimal
+            v <= p.phHigh -> ParamLevel.Marginal
             else -> ParamLevel.High
         }
         ParamKey.Salinity -> when {
-            v < 1f -> ParamLevel.Optimal
-            v <= 2f -> ParamLevel.Marginal
+            v < p.ecThreshold -> ParamLevel.Optimal
+            v <= p.ecThreshold * 2f -> ParamLevel.Marginal
             else -> ParamLevel.High
         }
     }
@@ -235,8 +270,8 @@ class SoilResultAssembler @Inject constructor(
         ParamKey.Potassium -> nutrientNote(R.string.nutrient_name_potassium, level)
         ParamKey.Ph -> strings.get(
             when {
-                value < 5.5f -> R.string.note_ph_acidic
-                value > 8.2f -> R.string.note_ph_alkaline
+                level == ParamLevel.Low -> R.string.note_ph_acidic  // crop-specific limits
+                level == ParamLevel.High -> R.string.note_ph_alkaline
                 else -> R.string.note_ph_ok
             },
         )

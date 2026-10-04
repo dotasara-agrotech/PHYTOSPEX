@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Biotech
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -39,6 +40,7 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.dotasara.phytospex.ui.components.PrimaryButton
+import com.dotasara.phytospex.ui.components.SecondaryButton
 import com.dotasara.phytospex.ui.components.ScreenScaffold
 import com.dotasara.phytospex.ui.components.SectionHeader
 import com.dotasara.phytospex.ui.components.SpectrumChart
@@ -87,14 +89,31 @@ fun ScanScreen(
             when (ui.phase) {
                 ScanPhase.Idle -> PrimaryButton(stringResource(R.string.scan_start), icon = Icons.Rounded.Biotech, onClick = vm::start)
                 ScanPhase.Error -> PrimaryButton(stringResource(R.string.action_try_again), onClick = vm::start)
+                ScanPhase.Reposition -> Column(verticalArrangement = Arrangement.spacedBy(AppTheme.dimens.sm)) {
+                    PrimaryButton(
+                        stringResource(R.string.scan_next_read, ui.readsDone + 1, ui.readsTarget),
+                        icon = Icons.Rounded.Biotech,
+                        onClick = vm::nextRead,
+                    )
+                    if (ui.canFinishEarly) {
+                        SecondaryButton(stringResource(R.string.scan_finish_now, ui.readsDone), onClick = vm::finishNow)
+                    }
+                }
                 else -> Unit
             }
         },
     ) {
         Spacer(Modifier.height(AppTheme.dimens.sm))
         when (ui.phase) {
-            ScanPhase.Idle -> IdleBody(ui.crop, vm::setCrop, ui.plot, vm::setPlot, savedPlots, ui.selectedPlot, vm::selectPlot)
-            ScanPhase.Scanning -> ScanningBody(ui.samples.map { it.nm to it.reflectance }, ui.samples.size, ui.expectedChannels)
+            ScanPhase.Idle -> IdleBody(
+                ui.crop, vm::setCrop, ui.plot, vm::setPlot, savedPlots, ui.selectedPlot, vm::selectPlot,
+                ui.readsTarget, vm::setReadsTarget,
+            )
+            ScanPhase.Scanning -> ScanningBody(
+                ui.samples.map { it.nm to it.reflectance }, ui.samples.size, ui.expectedChannels,
+                read = ui.readsDone + 1, reads = ui.readsTarget,
+            )
+            ScanPhase.Reposition -> RepositionBody(ui.readsDone, ui.readsTarget, ui.lastReadRejected)
             ScanPhase.Analyzing -> Centered(stringResource(R.string.analyzing_title), stringResource(R.string.analyzing_body))
             ScanPhase.Done -> Centered(stringResource(R.string.action_done), stringResource(R.string.scan_done_body))
             ScanPhase.Error -> ErrorBody(ui.error ?: stringResource(R.string.scan_failed_default))
@@ -112,6 +131,8 @@ private fun IdleBody(
     savedPlots: List<Plot>,
     selectedPlot: Plot?,
     onSelectPlot: (Plot?) -> Unit,
+    readsTarget: Int,
+    onReadsTarget: (Int) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AppTheme.dimens.md)) {
         PhytoCard {
@@ -138,6 +159,31 @@ private fun IdleBody(
                 )
             }
         }
+        SectionHeader(stringResource(R.string.scan_reads_section))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(AppTheme.dimens.sm)) {
+            listOf(1, 3, 5).forEach { n ->
+                FilterChip(
+                    selected = readsTarget == n,
+                    onClick = { onReadsTarget(n) },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (n) {
+                                    1 -> R.string.scan_reads_quick
+                                    3 -> R.string.scan_reads_three
+                                    else -> R.string.scan_reads_five
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.scan_reads_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = AppTheme.colors.textMuted,
+        )
         SectionHeader(stringResource(R.string.scan_plot_section))
         if (savedPlots.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(AppTheme.dimens.sm)) {
@@ -171,13 +217,16 @@ private fun IdleBody(
 }
 
 @Composable
-private fun ScanningBody(points: List<Pair<Int, Float>>, done: Int, total: Int) {
+private fun ScanningBody(points: List<Pair<Int, Float>>, done: Int, total: Int, read: Int, reads: Int) {
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AppTheme.dimens.md),
     ) {
         Text(stringResource(R.string.scan_scanning), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
+        if (reads > 1) {
+            Text(stringResource(R.string.scan_read_of, read, reads), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
         Text(stringResource(R.string.scan_wavelength, done, total), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.textMuted)
         PhytoCard {
             SpectrumChart(points = points, expectedCount = total)
@@ -188,6 +237,38 @@ private fun ScanningBody(points: List<Pair<Int, Float>>, done: Int, total: Int) 
             color = AppTheme.colors.textMuted,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun RepositionBody(done: Int, total: Int, rejected: String?) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AppTheme.dimens.md),
+    ) {
+        Spacer(Modifier.height(AppTheme.dimens.lg))
+        Icon(Icons.Rounded.OpenWith, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(52.dp))
+        Text(
+            stringResource(R.string.scan_reads_done, done, total),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            stringResource(R.string.scan_move_sensor),
+            style = MaterialTheme.typography.bodyMedium,
+            color = AppTheme.colors.textMuted,
+            textAlign = TextAlign.Center,
+        )
+        rejected?.let {
+            PhytoCard {
+                Text(
+                    stringResource(R.string.scan_read_rejected, it),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppTheme.colors.statusBad,
+                )
+            }
+        }
     }
 }
 

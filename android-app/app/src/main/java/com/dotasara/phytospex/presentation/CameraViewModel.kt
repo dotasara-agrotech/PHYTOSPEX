@@ -6,6 +6,7 @@ import com.dotasara.phytospex.data.ai.GeminiClient
 import com.dotasara.phytospex.data.ai.SoilAdvisor
 import com.dotasara.phytospex.data.analyzer.CaptureSession
 import com.dotasara.phytospex.data.analyzer.LeafAnalyzer
+import com.dotasara.phytospex.data.analyzer.SoilResultAssembler
 import com.dotasara.phytospex.data.local.ResultsRepository
 import com.dotasara.phytospex.domain.analyzer.SoilAnalyzer
 import com.dotasara.phytospex.domain.model.AnalysisInput
@@ -41,6 +42,7 @@ class CameraViewModel @Inject constructor(
     private val advisor: SoilAdvisor,
     private val results: ResultsRepository,
     private val session: CaptureSession,
+    private val assembler: SoilResultAssembler,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(
@@ -65,20 +67,41 @@ class CameraViewModel @Inject constructor(
         _ui.update { it.copy(analyzing = true) }
         viewModelScope.launch {
             val lang = java.util.Locale.getDefault().language
-            val findings = leaf.analyze(state.photos, lang) // Gemini online, colour heuristic offline
+            val report = leaf.analyze(state.photos, lang) // AI online, colour classifier offline
+            val findings = report.findings
             val useSpectrum = state.combine && session.lastSpectrum != null
+
+            // Combining with the scan just taken: add the leaf evidence to THAT
+            // result and re-run the diagnosis, instead of creating a second,
+            // disconnected result. The soil values and their advice stay as they
+            // were; only the diagnosis (and its actions) can change.
+            val scanned = if (useSpectrum) session.lastResultId?.let { results.get(it) } else null
+            if (scanned != null) {
+                val updated = assembler.withDiagnosis(
+                    scanned.copy(leafFindings = findings, leafEvidence = report.evidence),
+                )
+                results.save(updated)
+                _ui.update { it.copy(analyzing = false, resultId = updated.id) }
+                return@launch
+            }
+
             val input = AnalysisInput(
                 spectrum = if (useSpectrum) session.lastSpectrum else null,
                 photos = state.photos.map { PlantPhoto(uri = it, capturedAtMs = System.currentTimeMillis()) },
                 crop = session.lastCrop,
             )
-            val base = analyzer.analyze(input).copy(
-                leafFindings = findings,
-                deviceSerial = if (useSpectrum) session.lastDeviceSerial else null,
-                plot = if (useSpectrum) session.lastPlot else null,
+            val base = assembler.withDiagnosis(
+                analyzer.analyze(input).copy(
+                    leafFindings = findings,
+                    leafEvidence = report.evidence,
+                    deviceSerial = if (useSpectrum) session.lastDeviceSerial else null,
+                    plot = if (useSpectrum) session.lastPlot else null,
+                ),
             )
             // Enrich soil advice when combined + online; keeps leaf findings.
-            val result = if (useSpectrum) advisor.enrich(base, lang).copy(leafFindings = findings) else base
+            val result = if (useSpectrum) {
+                assembler.withDiagnosis(advisor.enrich(base, lang).copy(leafFindings = findings))
+            } else base
             results.save(result)
             _ui.update { it.copy(analyzing = false, resultId = result.id) }
         }

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Diagnosis engine, repeated-read scan and leaf colour check. Hindi in values-hi/. -->
+<resources>
+    <!-- Repeated reads during a scan -->
+    <string name="scan_reads_section">Readings per scan</string>
+    <string name="scan_reads_quick">1 · quick</string>
+    <string name="scan_reads_three">3 spots</string>
+    <string name="scan_reads_five">5 spots · best</string>
+    <string name="scan_reads_hint">Reading the sample at several spots averages out stones, roots and gaps, and shows whether the readings agree.</string>
+    <string name="scan_read_of">Reading %1$d of %2$d</string>
+    <string name="scan_reads_done">%1$d of %2$d readings done</string>
+    <string name="scan_move_sensor">Lift the sensor and press it flat on a new spot of the same soil sample, then take the next reading.</string>
+    <string name="scan_next_read">Take reading %1$d of %2$d</string>
+    <string name="scan_finish_now">Finish with %1$d readings</string>
+    <string name="scan_read_rejected">The last reading was not used: %1$s Press the sensor flat and try that spot again.</string>
+
+    <!-- Repeatability line under the soil readings -->
+    <string name="rep_line">%1$d readings agreed within %2$.1f%% on average (worst wavelength %3$.1f%%).</string>
+    <string name="rep_single">Single reading: agreement not checked. Use 3 or 5 spots for a more reliable result.</string>
+    <string name="rep_good">Consistent</string>
+    <string name="rep_fair">Some spread</string>
+    <string name="rep_poor">Inconsistent</string>
+
+    <!-- Diagnosis section -->
+    <string name="sec_diagnosis">What is likely wrong</string>
+    <string name="sec_dx_next">To be more sure</string>
+    <string name="dx_healthy">No clear problem stands out from the soil and leaf evidence.</string>
+    <string name="dx_confident">The evidence points clearly to this:</string>
+    <string name="dx_unsure">More than one cause is possible. Most likely first:</string>
+    <string name="dx_likelihood">%1$d%% likely</string>
+    <string name="dx_because">Because: %1$s</string>
+    <string name="dx_you_said">You said: %1$s</string>
+    <string name="dx_next_photo">A photo of the crop\'s leaves would help separate these causes. Take one older (lower) leaf and one young (top) leaf, close up, in daylight.</string>
+    <string name="dx_next_pattern">Which leaves are yellow? This one answer tells nitrogen and potassium apart from iron, zinc and sulphur.</string>
+    <string name="dx_next_lesion">A pest or disease is possible. Take a close-up photo of a spot or damaged area, filling the frame.</string>
+    <string name="dx_next_rescan">The readings disagreed too much to trust. Mix the sample well, press the sensor flat, and scan again.</string>
+    <string name="dx_action_photo">Take a leaf photo</string>
+    <string name="dx_action_rescan">Scan again</string>
+    <string name="dx_pattern_old">Old (lower) leaves</string>
+    <string name="dx_pattern_young">Young (top) leaves</string>
+    <string name="dx_pattern_all">All leaves</string>
+    <string name="dx_pattern_none">No yellowing</string>
+    <string name="dx_pattern_unknown">Not sure</string>
+
+    <!-- Causes -->
+    <string name="dx_cause_nitrogen">Nitrogen deficiency</string>
+    <string name="dx_cause_phosphorus">Phosphorus deficiency</string>
+    <string name="dx_cause_potassium">Potassium deficiency</string>
+    <string name="dx_cause_sulphur">Sulphur deficiency</string>
+    <string name="dx_cause_zinc">Zinc deficiency</string>
+    <string name="dx_cause_iron">Iron deficiency</string>
+    <string name="dx_cause_boron">Boron deficiency</string>
+    <string name="dx_cause_salinity">Salt stress</string>
+    <string name="dx_cause_acidity">Acidic soil</string>
+    <string name="dx_cause_alkalinity">Alkaline soil</string>
+    <string name="dx_cause_water_stress">Water stress (too dry)</string>
+    <string name="dx_cause_waterlogging">Waterlogging</string>
+    <string name="dx_cause_pest_disease">Pest or disease</string>
+
+    <!-- Evidence -->
+    <string name="ev_soil_n_low">soil nitrogen low</string>
+    <string name="ev_soil_p_low">soil phosphorus low</string>
+    <string name="ev_soil_k_low">soil potassium low</string>
+    <string name="ev_soil_oc_low">organic carbon on the low side</string>
+    <string name="ev_soil_oc_very_low">organic carbon low</string>
+    <string name="ev_soil_sandy">light, sandy soil</string>
+    <string name="ev_soil_ph_low">soil acidic for this crop</string>
+    <string name="ev_soil_ph_high">pH a little high for this crop</string>
+    <string name="ev_soil_ph_very_high">pH too high for this crop</string>
+    <string name="ev_soil_ec_high">salts above this crop\'s limit</string>
+    <string name="ev_soil_moisture_low">soil dry</string>
+    <string name="ev_soil_moisture_high">soil waterlogged</string>
+    <string name="ev_leaf_yellow">yellow leaf area</string>
+    <string name="ev_leaf_green">leaves green and healthy</string>
+    <string name="ev_leaf_brown">brown or dead patches</string>
+    <string name="ev_leaf_interveinal">yellow between green veins</string>
+    <string name="ev_leaf_margin">scorched leaf edges</string>
+    <string name="ev_leaf_purple">purple tint</string>
+    <string name="ev_leaf_spots">spots or lesions</string>
+    <string name="ev_leaf_pest">pest damage seen</string>
+    <string name="ev_leaf_wilting">wilting</string>
+    <string name="ev_pattern_old">older leaves affected</string>
+    <string name="ev_pattern_young">young leaves affected</string>
+    <string name="ev_pattern_all">all leaves affected</string>
+    <string name="ev_pattern_none">no yellowing</string>
+    <string name="ev_crop_sensitive">common in this crop</string>
+    <string name="ev_crop_fixes_n">this crop fixes its own nitrogen</string>
+    <string name="ev_flooded">flooded crop</string>
+
+    <!-- Actions the diagnosis adds -->
+    <string name="rec_dx_reason">%1$s is likely (%2$d%%), from your soil scan and leaf signs together.</string>
+    <string name="rec_zn_title">Apply zinc (zinc sulphate)</string>
+    <string name="rec_zn_dose">≈ 10 kg/acre zinc sulphate at sowing, or spray 0.5%% zinc sulphate (5 g per litre) on the standing crop</string>
+    <string name="rec_fe_title">Correct iron deficiency (foliar spray)</string>
+    <string name="rec_fe_dose">Spray 0.5%% ferrous sulphate (5 g per litre) with a pinch of citric acid, 2–3 times, 10 days apart</string>
+    <string name="rec_s_title">Add sulphur (gypsum)</string>
+    <string name="rec_s_dose">≈ 50 kg/acre gypsum at sowing</string>
+    <string name="rec_b_title">Apply boron (borax)</string>
+    <string name="rec_b_dose">2–4 kg/acre borax, once, mixed into the soil; never more</string>
+    <string name="rec_pest_title">Check for pest or disease before spraying</string>
+    <string name="rec_pest_reason">Leaf signs suggest a pest or disease (%1$d%% likely). Look closely at the affected leaves, and confirm with your KVK or a plant-protection expert before buying any pesticide.</string>
+
+    <!-- Offline leaf colour check -->
+    <string name="leaf_off_unclear">Couldn\'t see a leaf clearly. Fill the frame with one leaf in daylight and retake.</string>
+    <string name="leaf_off_yellow">Yellowing on about %1$d%% of the leaf. A nutrient shortage is likely. Check whether old or young leaves are affected.</string>
+    <string name="leaf_off_brown">Brown or dead patches on about %1$d%% of the leaf. Look for spots, scorched edges or insects.</string>
+    <string name="leaf_off_purple">Purple tint seen. This is common with phosphorus shortage in young or cold-stressed crops.</string>
+    <string name="leaf_off_healthy">Leaves look green and healthy in the photos.</string>
+    <string name="leaf_off_pale">Leaves look pale or uneven. There may be some stress; combine with a soil scan to find the cause.</string>
+    <string name="leaf_off_note">Offline colour check. Connect to the internet for a detailed AI leaf diagnosis.</string>
+</resources>

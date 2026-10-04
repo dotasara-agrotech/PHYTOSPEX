@@ -10,6 +10,8 @@ import com.dotasara.phytospex.BuildConfig
 import com.dotasara.phytospex.data.prefs.SessionManager
 import com.dotasara.phytospex.di.InternetClient
 import com.dotasara.phytospex.domain.model.Crop
+import com.dotasara.phytospex.domain.model.LeafSign
+import com.dotasara.phytospex.domain.model.YellowPattern
 import com.dotasara.phytospex.domain.model.Recommendation
 import com.dotasara.phytospex.domain.model.RecommendationKind
 import com.dotasara.phytospex.domain.model.SoilParameter
@@ -149,7 +151,11 @@ class GeminiClient @Inject constructor(
     }
 
     // --- Leaf photo analysis (multimodal) ---
-    suspend fun analyzeLeaf(imagePaths: List<String>, languageTag: String): List<String>? {
+    /** The AI's leaf answer: farmer-facing text plus language-independent codes
+     *  the diagnosis engine can weigh. */
+    data class LeafAi(val findings: List<String>, val signs: Set<LeafSign>, val pattern: YellowPattern)
+
+    suspend fun analyzeLeaf(imagePaths: List<String>, languageTag: String): LeafAi? {
         if (!canUseAi || imagePaths.isEmpty()) return null
         val images = imagePaths.take(3).mapNotNull { imageBase64(it) }
         if (images.isEmpty()) return null
@@ -161,9 +167,38 @@ class GeminiClient @Inject constructor(
         }
 
         val text = post(body) ?: return null
-        return runCatching {
-            json.decodeFromString(LeafDto.serializer(), text).findings.filter { it.isNotBlank() }.take(3)
-        }.getOrNull()?.ifEmpty { null }
+        val dto = runCatching { json.decodeFromString(LeafDto.serializer(), text) }.getOrNull() ?: return null
+        val findings = dto.findings.filter { it.isNotBlank() }.take(3)
+        if (findings.isEmpty()) return null
+        return LeafAi(
+            findings = findings,
+            signs = dto.signs.mapNotNull { leafSignOf(it) }.toSet(),
+            pattern = patternOf(dto.affected),
+        )
+    }
+
+    // Codes are a fixed vocabulary the portal asks the model for (portal/ai.js);
+    // anything else is ignored rather than guessed at.
+    private fun leafSignOf(code: String): LeafSign? = when (code.trim().lowercase()) {
+        "healthy" -> LeafSign.Healthy
+        "uniform_yellowing" -> LeafSign.UniformYellowing
+        "interveinal_chlorosis" -> LeafSign.InterveinalChlorosis
+        "margin_scorch" -> LeafSign.MarginScorch
+        "purple_tint" -> LeafSign.PurpleTint
+        "spots" -> LeafSign.Spots
+        "lesions" -> LeafSign.Lesions
+        "necrosis" -> LeafSign.Necrosis
+        "wilting" -> LeafSign.Wilting
+        "pest_damage" -> LeafSign.PestDamage
+        else -> null
+    }
+
+    private fun patternOf(code: String?): YellowPattern = when (code?.trim()?.lowercase()) {
+        "old" -> YellowPattern.OldLeaves
+        "young" -> YellowPattern.YoungLeaves
+        "all" -> YellowPattern.AllLeaves
+        "none" -> YellowPattern.NoYellowing
+        else -> YellowPattern.Unknown
     }
 
     // --- Low-level call ---
@@ -249,5 +284,9 @@ class GeminiClient @Inject constructor(
     private data class RecDto(val kind: String = "practice", val title: String = "", val dose: String? = null, val reason: String = "")
 
     @Serializable
-    private data class LeafDto(val findings: List<String> = emptyList())
+    private data class LeafDto(
+        val findings: List<String> = emptyList(),
+        val signs: List<String> = emptyList(),
+        val affected: String? = null,
+    )
 }

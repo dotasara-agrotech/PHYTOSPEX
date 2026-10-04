@@ -16,11 +16,14 @@ class CaptureSession @Inject constructor() {
     @Volatile var lastCrop: Crop = Crop.None
     @Volatile var lastDeviceSerial: String? = null
     @Volatile var lastPlot: String? = null
+    /** The saved result of that scan, so a leaf photo can be added to it. */
+    @Volatile var lastResultId: String? = null
 
-    fun recordScan(spectrum: Spectrum, crop: Crop, deviceSerial: String?, plot: String?) {
+    fun recordScan(spectrum: Spectrum, crop: Crop, deviceSerial: String?, plot: String?, resultId: String? = null) {
         lastSpectrum = spectrum
         lastCrop = crop
         lastDeviceSerial = deviceSerial
         lastPlot = plot
+        lastResultId = resultId
     }
 }
