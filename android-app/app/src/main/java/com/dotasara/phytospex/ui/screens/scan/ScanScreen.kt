@@ -34,6 +34,10 @@ import com.dotasara.phytospex.domain.model.Plot
 import com.dotasara.phytospex.presentation.ScanPhase
 import com.dotasara.phytospex.presentation.ScanViewModel
 import com.dotasara.phytospex.ui.components.PhytoCard
+import androidx.compose.runtime.LaunchedEffect
+import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.isGranted
+import com.google.accompanist.permissions.rememberPermissionState
 import com.dotasara.phytospex.ui.components.PrimaryButton
 import com.dotasara.phytospex.ui.components.ScreenScaffold
 import com.dotasara.phytospex.ui.components.SectionHeader
@@ -44,6 +48,7 @@ import com.dotasara.phytospex.util.cropNameRes
 
 /** Soil scan: pick a crop, press the sensor to the soil, watch the spectrum
  *  build live, then hand off to the result. */
+@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun ScanScreen(
     nav: AppNavigator,
@@ -52,7 +57,23 @@ fun ScanScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
     val savedPlots by vm.savedPlots.collectAsStateWithLifecycle()
 
-    androidx.compose.runtime.LaunchedEffect(ui.phase, ui.resultId) {
+    // Ask here, once, where the answer is about to be used.
+    //
+    // Location was only ever requested on Field info and Plots, so a farmer who
+    // went straight to scanning never granted it — and every reading they took
+    // was stamped with no position and dropped out of the regional baselines
+    // without anything saying so. Asking on arrival, rather than at the moment
+    // the button is pressed, keeps the permission dialog away from the half
+    // second where somebody is holding a probe in the soil.
+    //
+    // A refusal costs nothing visible: the scan still runs, and the plot's
+    // coordinates are used if it has any.
+    val locationPerm = rememberPermissionState(android.Manifest.permission.ACCESS_FINE_LOCATION)
+    LaunchedEffect(Unit) {
+        if (!locationPerm.status.isGranted) locationPerm.launchPermissionRequest()
+    }
+
+    LaunchedEffect(ui.phase, ui.resultId) {
         if (ui.phase == ScanPhase.Done && ui.resultId != null) {
             nav.toResult(ui.resultId!!)
             vm.reset()
