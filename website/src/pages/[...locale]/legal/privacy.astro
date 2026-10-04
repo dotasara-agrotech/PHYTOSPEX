@@ -28,6 +28,9 @@ const t = useTranslations(locale);
 
 const sections = [
   { title: t("privacy.s1.title"), body: t("privacy.s1.body") },
+  // Phone verification sits immediately after "what we collect" because it is
+  // the one item on that list a third party receives before we do.
+  { title: t("privacy.s1b.title"), body: t("privacy.s1b.body") },
   { title: t("privacy.s2.title"), body: t("privacy.s2.body") },
   { title: t("privacy.s3.title"), body: t("privacy.s3.body") },
   { title: t("privacy.s4.title"), body: t("privacy.s4.body") },

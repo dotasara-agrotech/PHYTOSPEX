@@ -965,10 +965,18 @@ async function renderDevices() {
     <div id="dev-table"></div></div>`;
 
   const tbl = UI.table(
-    [{ label: "Serial" }, { label: "Sync status" }, { label: "Last seen" }, { label: "Scans", num: true },
-     { label: "Avg score", num: true }, { label: "30d trend", num: true }, { label: "Crops" }],
+    [{ label: "Name" }, { label: "Serial" }, { label: "Where" }, { label: "Sync status" }, { label: "Last seen" },
+     { label: "Scans", num: true }, { label: "Avg score", num: true }, { label: "30d trend", num: true }, { label: "Crops" }],
     shown.map((x) => [
+      // Name first. A serial answers "which unit"; a name answers "whose field",
+      // and that is the question somebody opening this screen actually has.
+      x.name || { text: "—", value: "zzz" },
       x.serial,
+      // Where it WORKS, not where it was sold: the modal geo cell of its own
+      // located scans. Blank when none of them carried a position.
+      x.region
+        ? { text: `${x.region.lat.toFixed(2)}, ${x.region.lon.toFixed(2)}`, value: x.region.cell, title: `${x.region.scans} of ${x.region.located} located scans in this cell` }
+        : { text: "—", value: "" },
       { node: UI.tag(x.status, DEV_TONE[x.status]), text: x.status, value: x.status },
       { text: x.lastSeenAgo, value: x.lastSeen },
       x.scans,

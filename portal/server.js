@@ -827,8 +827,21 @@ app.post("/api/v1/growers/import", requireStaff, (req, res) => {
 // there is one answer to "what is a device" instead of the two that had already
 // drifted apart. What these routes add is presentation the API owes a caller:
 // the org's NAME rather than its id, and a human "3d ago" beside the timestamp.
+/**
+ * The grower's own name for an instrument, or null.
+ *
+ * Devices have no record of their own in this store — they are derived from the
+ * scans that carry their serial — so a name has nowhere to live but settings,
+ * keyed by serial. That is also why a renamed device with no scans does not
+ * appear anywhere: there is no device to appear.
+ */
+const deviceNameKey = (serial) => `deviceName:${serial}`;
+const deviceNameOf = (serial) => db.getSetting(deviceNameKey(serial), null);
+
 const devicePublic = (d, now) => ({
   serial: d.serial,
+  // A serial identifies a unit; a name tells you which field it is standing in.
+  name: deviceNameOf(d.serial),
   org: orgName(d.orgId),
   scans: d.scans,
   crops: d.crops,
@@ -850,6 +863,26 @@ app.get("/api/v1/devices", requireStaff, (req, res) => {
 
 // One device in depth. Everything is derived from that device's own scans — see
 // the note in fleet.js for why there is no battery or calibration state here.
+/**
+ * Name an instrument, or clear the name by sending an empty string.
+ *
+ * Staff-only and org-scoped by the same visibility rule as everything else: the
+ * serial must appear in a scan this caller can already see. Without that check
+ * the endpoint would let any signed-in staff member discover whether a serial
+ * exists by whether naming it succeeded.
+ */
+app.put("/api/v1/devices/:serial/name", requireStaff, (req, res) => {
+  const serial = String(req.params.serial || "");
+  const known = visibleScans(req).some((s) => s.deviceSerial === serial);
+  if (!known) return res.status(404).json({ error: "not_found", message: "No device with that serial has synced a scan you can see." });
+
+  const name = String((req.body || {}).name ?? "").trim().slice(0, 60);
+  if (name) db.setSetting(deviceNameKey(serial), name);
+  else db.setSetting(deviceNameKey(serial), null);
+  db.logEvent("device.renamed", name ? `${serial} is now "${name}"` : `${serial} lost its name`, req.staff && req.staff.orgId);
+  res.json({ serial, name: name || null });
+});
+
 app.get("/api/v1/devices/:serial", requireStaff, (req, res) => {
   const now = Date.now();
   const d = fleet.deviceRollup(visibleScans(req), { now }).find((x) => x.serial === req.params.serial);

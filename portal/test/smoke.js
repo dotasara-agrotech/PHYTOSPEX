@@ -454,6 +454,23 @@ const call = async (method, url, { token, body, headers } = {}) => {
     assert.ok(r.status === 401 || r.status === 403, `expected a refusal, got ${r.status}`);
   });
 
+  console.log("\nNaming a device");
+
+  await check("naming a serial nobody has synced is 404, not a silent write", async () => {
+    // The 404 is the point. Without it a staff member could discover whether any
+    // serial exists by whether naming it succeeded — and serials are guessable
+    // in a way account ids are not.
+    const r = await call("PUT", "/api/v1/devices/NO-SUCH-SERIAL/name", {
+      token: staffTok, body: { name: "north field" },
+    });
+    assert.strictEqual(r.status, 404, JSON.stringify(r.body));
+  });
+
+  await check("an anonymous caller cannot name a device", async () => {
+    const r = await call("PUT", "/api/v1/devices/ANY/name", { body: { name: "mine now" } });
+    assert.ok(r.status === 401 || r.status === 403, `expected a refusal, got ${r.status}`);
+  });
+
   console.log("\nTransport hardening");
   await check("security headers are set", async () => {
     const r = await call("GET", "/healthz");

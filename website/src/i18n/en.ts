@@ -292,7 +292,13 @@ export const en = {
      camera, precise location and third-party model disclosures below are here
      because the app genuinely does all three and the notice did not say so. */
   "privacy.s1.body":
-    "From this website: only what you type into an enquiry form — your name, phone number, optional email, the type of organisation you represent, your district and your message. From the PHYTOSPEX app, if you use it: your account identifier, the soil readings you take, and the plot labels you choose to attach to them. The app also asks for two permissions when a feature needs them, and only then — your camera, to photograph a leaf for the AI plant check, and your precise location, to tag a reading to the plot it came from and to find the PHYTOSPEX instrument over Wi-Fi.",
+    "From this website: only what you type into an enquiry form — your name, phone number, optional email, the type of organisation you represent, your district and your message. From the PHYTOSPEX app: your name, your email address, your mobile number, the soil readings you take, and the plot labels you choose to attach to them. The app also asks for two permissions when a feature needs them, and only then — your camera, to photograph a leaf for the AI plant check, and your precise location, to tag a reading to the plot it came from and to find the PHYTOSPEX instrument over Wi-Fi.",
+  /* Phone verification. Its own section because it is the one place a third
+     party receives a number BEFORE we do, and because Google requires that the
+     disclosure be made — see the Firebase Phone Auth terms. */
+  "privacy.s1b.title": "Your mobile number, and who sees it",
+  "privacy.s1b.body":
+    "An account needs a mobile number, and we confirm it with a code by SMS. Your email is not confirmed — it is how we reach you, not how we know you — but the number is, because it is what identifies your account to us, what our support team asks for, and the only way to get back in if you forget your password. The code is sent by Google's Firebase service on our behalf, so your number reaches Google as part of sending it, and Google also uses numbers submitted this way to detect abuse across its own services. By creating an account you agree to that. We store the number ourselves to identify your account, and we do not use it for marketing.",
   "privacy.s2.title": "Why we collect it",
   "privacy.s2.body":
     "Enquiry details are used to reply to you and to arrange a pilot or demonstration. App data is used to give you your results, keep your history, and — in aggregate and without identifying you — to improve the accuracy of our advisory. A leaf photograph is sent to Google's Gemini model to be read, because we do not run a vision model of our own. It is sent for that one request and we do not store it: what comes back, and all we keep, is a line of text describing what the model saw.",
@@ -360,8 +366,8 @@ export const en = {
     "Your account is removed outright. Your soil readings are not deleted — they are detached from you: your account link and the GPS coordinates are stripped, and what remains is an unattributed soil measurement that continues to inform the regional baselines other farmers see. This is deliberate, and it is the one thing on this page worth reading twice.",
   "deletion.table.colWhat": "Data",
   "deletion.table.colWhen": "What happens on deletion",
-  "deletion.table.account": "Account — your name, email address and password",
-  "deletion.table.accountWhen": "Deleted immediately. It cannot be recovered and signing in again creates a new, empty account.",
+  "deletion.table.account": "Account — your name, email address, mobile number and password",
+  "deletion.table.accountWhen": "Deleted immediately, mobile number included. It cannot be recovered, and the number is freed for a new account. Note that Google keeps its own record of numbers used for verification, for abuse detection across its services; that is theirs, not ours, and deleting your account here does not reach it.",
   "deletion.table.scans": "Soil readings, plot labels and their GPS coordinates",
   "deletion.table.scansWhen":
     "The account link and the GPS coordinates are deleted. The measurement itself is kept, anonymously, for regional baselines. Note that a plot label you typed yourself stays attached to the reading, so avoid putting a person's name in one.",
