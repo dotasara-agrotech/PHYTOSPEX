@@ -221,16 +221,36 @@ app.post("/api/v1/auth/register", async (req, res) => {
   res.status(201).json({ token, user: publicUser(user) });
 });
 
+/**
+ * Sign in with EITHER the email or the mobile number, and a password.
+ *
+ * Both identify the same account and a farmer should not have to remember which
+ * one they typed into a form months ago. The password is still the credential —
+ * a number alone signs nobody in; OTP is reserved for the two cases where there
+ * is no password to use yet: creating the account, and replacing a forgotten
+ * one.
+ *
+ * The field is still called `email` on the wire so older builds keep working;
+ * `identifier` is accepted as the honest name for new ones.
+ */
 app.post("/api/v1/auth/login", (req, res) => {
-  const { email, password } = req.body || {};
-  // Same brute-force gate as staff login (in-memory, per-email lockout).
-  const gate = loginGuard.status(email);
+  const body = req.body || {};
+  const identifier = body.identifier ?? body.email;
+  const password = body.password;
+  // Brute-force gate keyed on the NORMALISED identifier, so "9876543210" and
+  // "+91 98765 43210" share one lockout counter rather than handing an attacker
+  // a fresh allowance per spelling of the same account.
+  const gateKey = String(identifier || "").includes("@")
+    ? String(identifier).trim().toLowerCase()
+    : (toE164(identifier) || String(identifier || "").trim().toLowerCase());
+  const email = gateKey;
+  const gate = loginGuard.status(gateKey);
   if (gate.locked) {
     res.setHeader("Retry-After", String(gate.retryAfterSec));
     const mins = Math.max(1, Math.ceil(gate.retryAfterSec / 60));
     return res.status(429).json({ error: "too_many_attempts", message: `Too many failed sign-in attempts. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`, retryAfterSec: gate.retryAfterSec });
   }
-  const user = email && db.findUserByEmail(email);
+  const user = findByIdentifier(identifier);
   if (!user || !verifyPassword(password || "", user.passwordHash)) {
     const after = loginGuard.recordFailure(email);
     if (after.locked) {
@@ -239,7 +259,7 @@ app.post("/api/v1/auth/login", (req, res) => {
       return res.status(429).json({ error: "too_many_attempts", message: `Too many failed sign-in attempts. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`, retryAfterSec: after.retryAfterSec });
     }
     const tail = after.remaining <= 2 ? ` ${after.remaining} attempt${after.remaining === 1 ? "" : "s"} left before a temporary lock.` : "";
-    return res.status(401).json({ error: "bad_credentials", message: `Wrong email or password.${tail}` });
+    return res.status(401).json({ error: "bad_credentials", message: `Wrong email, mobile number or password.${tail}` });
   }
   loginGuard.reset(email);
   const token = newToken();
@@ -835,6 +855,38 @@ app.post("/api/v1/growers/import", requireStaff, (req, res) => {
  * keyed by serial. That is also why a renamed device with no scans does not
  * appear anywhere: there is no device to appear.
  */
+/**
+ * Turn what somebody typed into the E.164 form the store holds, or null.
+ *
+ * Phones are stored exactly as Firebase returned them (+91...), so a lookup has
+ * to match exactly. The app normalises before sending; this exists because the
+ * server must not depend on a client having done so, and because sign-in now
+ * accepts a number where it used to accept only an email.
+ *
+ * It refuses rather than guesses. A ten-digit Indian mobile cannot start below
+ * 6 — prefixing +91 onto a landline range would produce a well-formed number
+ * belonging to nobody, and sign-in would fail with "wrong password" for a
+ * reason the user could never work out.
+ */
+function toE164(input) {
+  const digits = String(input || "").replace(/[^\d+]/g, "");
+  if (digits.startsWith("+") && digits.length >= 11 && digits.length <= 16) return digits;
+  if (digits.length === 10 && /^[6-9]/.test(digits)) return `+91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0") && /^[6-9]/.test(digits.slice(1))) return `+91${digits.slice(1)}`;
+  if (digits.length === 12 && digits.startsWith("91")) return `+${digits}`;
+  return null;
+}
+
+/** Find a grower by whatever they signed in with. */
+function findByIdentifier(raw) {
+  const v = String(raw || "").trim();
+  if (!v) return undefined;
+  // An "@" means they meant an email, even if it somehow parses as digits.
+  if (v.includes("@")) return db.findUserByEmail(v);
+  const phone = toE164(v);
+  return phone ? db.findUserByPhone(phone) : db.findUserByEmail(v);
+}
+
 const deviceNameKey = (serial) => `deviceName:${serial}`;
 const deviceNameOf = (serial) => db.getSetting(deviceNameKey(serial), null);
 

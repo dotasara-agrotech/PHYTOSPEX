@@ -33,8 +33,21 @@ class AuthRepository @Inject constructor(
 ) {
     val portalConfigured: Boolean get() = BuildConfig.PORTAL_BASE_URL.isNotBlank()
 
-    suspend fun login(email: String, password: String): Result<Unit> =
-        auth("/api/v1/auth/login", null, email, password, null)
+    /**
+     * Sign in with EITHER the email or the mobile number.
+     *
+     * A number is normalised to E.164 before it is sent, because that is how the
+     * portal stores it and the match is exact. The server normalises too — it
+     * cannot trust a client to have done so — but doing it here means the
+     * failure for a malformed number is "that does not look like a number"
+     * rather than "wrong password", which is the wrong thing to tell somebody
+     * whose password is fine.
+     */
+    suspend fun login(identifier: String, password: String): Result<Unit> {
+        val typed = identifier.trim()
+        val sent = if (typed.contains("@")) typed else PhoneVerifier.toE164(typed) ?: typed
+        return auth("/api/v1/auth/login", null, sent, password, null)
+    }
 
     /**
      * Register. [firebaseIdToken] is the proof of phone ownership — the portal
