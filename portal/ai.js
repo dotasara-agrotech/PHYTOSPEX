@@ -71,13 +71,35 @@ function soilPrompt({ readings, cropLabel, languageTag, grounding }) {
   );
 }
 
+// Fixed, language-independent vocabulary the app's diagnosis engine weighs
+// (android DiagnosisEngine). Findings are prose for the farmer; signs/affected
+// are codes, so a Hindi answer and an English one feed the engine the same way.
+const LEAF_SIGNS = [
+  "healthy", "uniform_yellowing", "interveinal_chlorosis", "margin_scorch", "purple_tint",
+  "spots", "lesions", "necrosis", "wilting", "pest_damage",
+];
+const LEAF_AFFECTED = ["old", "young", "all", "none", "unknown"];
+
 function leafPrompt({ languageTag }) {
   return (
     "You are a crop-health assistant. These are leaf photos of a farmer's crop. " +
     "Identify likely nutrient deficiency, pest, or disease signs, or confirm the plant looks " +
-    'healthy. Respond ONLY as JSON: {"findings":["short finding","..."]}. ' +
-    `Give 1-3 plain findings a farmer can act on. Write in ${languageName(languageTag)}.`
+    "healthy. Respond ONLY as JSON: " +
+    '{"findings":["short finding","..."],"signs":["code","..."],"affected":"code"}. ' +
+    `Give 1-3 plain findings a farmer can act on. Write the findings in ${languageName(languageTag)}. ` +
+    `"signs" lists every visible sign using ONLY these codes: ${LEAF_SIGNS.join(", ")}. ` +
+    `"affected" says which leaves show yellowing, using ONLY one of: ${LEAF_AFFECTED.join(", ")} ` +
+    '(old = lower/older leaves, young = new top leaves; "unknown" if the photos do not show it).'
   );
+}
+
+/** Keep only codes from the fixed vocabulary — never pass model free text on as a code. */
+function cleanLeafCodes(parsed) {
+  const signs = (parsed && Array.isArray(parsed.signs) ? parsed.signs : [])
+    .map((x) => String(x).trim().toLowerCase())
+    .filter((x, i, a) => LEAF_SIGNS.includes(x) && a.indexOf(x) === i);
+  const a = parsed && String(parsed.affected || "").trim().toLowerCase();
+  return { signs, affected: LEAF_AFFECTED.includes(a) ? a : "unknown" };
 }
 
 async function callGemini({ parts, maxTokens }) {
@@ -118,7 +140,7 @@ function registerAiRoutes(app, { anyAuth, db }) {
    *         readings?: [{display, value, unit, level}], images?: [base64 jpeg] }
    *
    * → soil: { summary, recommendations:[{kind,title,dose,reason}] }
-   * → leaf: { findings: [string] }
+   * → leaf: { findings: [string], signs: [code], affected: code }  (codes: LEAF_SIGNS / LEAF_AFFECTED)
    *
    * 503 ai_unavailable when no key is configured — the app then uses its local
    * rule engine, so this degrades rather than fails.
@@ -179,7 +201,7 @@ function registerAiRoutes(app, { anyAuth, db }) {
           return res.status(502).json({ error: "unusable_response", message: "AI returned nothing usable." });
         }
         logUsage(db, req, "leaf", out.usage);
-        return res.json({ findings });
+        return res.json({ findings, ...cleanLeafCodes(parsed) });
       }
 
       return res.status(400).json({ error: "bad_request", message: 'kind must be "soil" or "leaf".' });
@@ -205,4 +227,4 @@ function logUsage(db, req, kind, usage) {
   });
 }
 
-module.exports = { registerAiRoutes, _internals: { soilPrompt, leafPrompt, readingsLine, rateLimited, MAX_PER_WINDOW } };
+module.exports = { registerAiRoutes, _internals: { soilPrompt, leafPrompt, cleanLeafCodes, readingsLine, rateLimited, MAX_PER_WINDOW } };

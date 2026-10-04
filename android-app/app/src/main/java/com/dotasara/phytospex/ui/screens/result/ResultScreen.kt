@@ -129,6 +129,11 @@ fun ResultScreen(
                 onArea = vm::setArea,
                 stage = ui.stage,
                 onStage = vm::setStage,
+                dxActions = DiagnosisActions(
+                    onLeafPhoto = { vm.prepareLeafPhoto(); nav.toCamera() },
+                    onRescan = nav::toScan,
+                    onPattern = vm::answerYellowPattern,
+                ),
             )
         }
     }
@@ -203,9 +208,12 @@ private fun ResultContent(
     onArea: (Double) -> Unit,
     stage: CropStage?,
     onStage: (CropStage?) -> Unit,
+    dxActions: DiagnosisActions,
 ) {
     Spacer(Modifier.height(AppTheme.dimens.sm))
     ScoreHeader(result.score, result.headline)
+
+    result.diagnosis?.let { DiagnosisSection(it, result.yellowPattern, dxActions) }
 
     if (result.parameters.isNotEmpty()) {
         SectionHeader(stringResource(R.string.sec_soil_readings))
@@ -215,6 +223,7 @@ private fun ResultContent(
                     if (i > 0) ThinDivider()
                     ParameterRow(p)
                 }
+                result.repeatability?.let { RepeatabilityLine(it) }
             }
         }
     }

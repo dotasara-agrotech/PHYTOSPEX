@@ -2,7 +2,9 @@ package com.dotasara.phytospex.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dotasara.phytospex.data.analyzer.CaptureSession
 import com.dotasara.phytospex.data.analyzer.FertilizerCalculator
+import com.dotasara.phytospex.data.analyzer.SoilResultAssembler
 import com.dotasara.phytospex.data.export.ReportExporter
 import com.dotasara.phytospex.data.fleet.FleetBaseline
 import com.dotasara.phytospex.data.fleet.FleetBaselineRepository
@@ -10,6 +12,7 @@ import com.dotasara.phytospex.data.local.ResultsRepository
 import com.dotasara.phytospex.domain.model.CropStage
 import com.dotasara.phytospex.domain.model.FertilizerPlan
 import com.dotasara.phytospex.domain.model.SoilResult
+import com.dotasara.phytospex.domain.model.YellowPattern
 import com.dotasara.phytospex.ui.navigation.Routes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +37,8 @@ class ResultViewModel @Inject constructor(
     private val results: ResultsRepository,
     private val exporter: ReportExporter,
     private val fleet: FleetBaselineRepository,
+    private val assembler: SoilResultAssembler,
+    private val session: CaptureSession,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(ResultUiState())
@@ -92,6 +97,29 @@ class ResultViewModel @Inject constructor(
                 plan = s.result?.let { FertilizerCalculator.plan(it.recommendations, a) },
             )
         }
+    }
+
+    /**
+     * The grower answered "which leaves are yellow?". Re-run the diagnosis with
+     * the answer and save it, so the result and its actions update in place.
+     */
+    fun answerYellowPattern(pattern: YellowPattern) {
+        val r = _ui.value.result ?: return
+        viewModelScope.launch {
+            val updated = assembler.withDiagnosis(r.copy(yellowPattern = pattern))
+            results.save(updated)
+            _ui.update { s ->
+                s.copy(result = updated, plan = FertilizerCalculator.plan(updated.recommendations, s.areaAcres))
+            }
+        }
+    }
+
+    /** Points the camera at THIS result, so the leaf photo is added to it
+     *  rather than to whichever scan happened to be taken last. */
+    fun prepareLeafPhoto() {
+        val r = _ui.value.result ?: return
+        val spectrum = r.spectrum ?: return
+        session.recordScan(spectrum, r.crop, r.deviceSerial, r.plot, r.id)
     }
 
     fun delete(onDone: () -> Unit) {

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- स्कैन के दौरान कई रीडिंग -->
+    <string name="scan_reads_section">हर स्कैन में रीडिंग</string>
+    <string name="scan_reads_quick">1 · जल्दी</string>
+    <string name="scan_reads_three">3 जगह</string>
+    <string name="scan_reads_five">5 जगह · सबसे अच्छा</string>
+    <string name="scan_reads_hint">नमूने को कई जगह से पढ़ने पर कंकड़, जड़ और खाली जगह का असर बराबर हो जाता है, और पता चलता है कि रीडिंग आपस में मेल खाती हैं या नहीं।</string>
+    <string name="scan_read_of">रीडिंग %1$d / %2$d</string>
+    <string name="scan_reads_done">%2$d में से %1$d रीडिंग पूरी</string>
+    <string name="scan_move_sensor">सेंसर उठाएँ और उसी मिट्टी के नमूने में नई जगह पर समतल दबाएँ, फिर अगली रीडिंग लें।</string>
+    <string name="scan_next_read">रीडिंग %1$d / %2$d लें</string>
+    <string name="scan_finish_now">%1$d रीडिंग के साथ पूरा करें</string>
+    <string name="scan_read_rejected">पिछली रीडिंग इस्तेमाल नहीं हुई: %1$s सेंसर समतल दबाकर उस जगह को फिर पढ़ें।</string>
+
+    <string name="rep_line">%1$d रीडिंग औसतन %2$.1f%% के भीतर मेल खाईं (सबसे ज़्यादा अंतर %3$.1f%%)।</string>
+    <string name="rep_single">एक ही रीडिंग: मेल की जाँच नहीं हुई। ज़्यादा भरोसेमंद नतीजे के लिए 3 या 5 जगह चुनें।</string>
+    <string name="rep_good">एकसमान</string>
+    <string name="rep_fair">थोड़ा अंतर</string>
+    <string name="rep_poor">असमान</string>
+
+    <string name="sec_diagnosis">संभावित समस्या</string>
+    <string name="sec_dx_next">और पक्का करने के लिए</string>
+    <string name="dx_healthy">मिट्टी और पत्ती के संकेतों से कोई साफ़ समस्या नहीं दिखती।</string>
+    <string name="dx_confident">संकेत साफ़ तौर पर इस ओर हैं:</string>
+    <string name="dx_unsure">एक से ज़्यादा कारण हो सकते हैं। सबसे संभावित पहले:</string>
+    <string name="dx_likelihood">%1$d%% संभावना</string>
+    <string name="dx_because">कारण: %1$s</string>
+    <string name="dx_you_said">आपने बताया: %1$s</string>
+    <string name="dx_next_photo">पत्तियों की फ़ोटो से इन कारणों में फ़र्क करना आसान होगा। एक पुरानी (नीचे की) और एक नई (ऊपर की) पत्ती की पास से, दिन की रोशनी में फ़ोटो लें।</string>
+    <string name="dx_next_pattern">कौन सी पत्तियाँ पीली हैं? इस एक जवाब से नाइट्रोजन और पोटाश को आयरन, ज़िंक और सल्फ़र से अलग किया जा सकता है।</string>
+    <string name="dx_next_lesion">कीट या रोग हो सकता है। किसी धब्बे या खराब हिस्से की पास से फ़ोटो लें, जिससे वह पूरी फ़ोटो में दिखे।</string>
+    <string name="dx_next_rescan">रीडिंग आपस में बहुत अलग थीं, इन पर भरोसा नहीं किया जा सकता। नमूना अच्छी तरह मिलाएँ, सेंसर समतल दबाएँ और फिर से स्कैन करें।</string>
+    <string name="dx_action_photo">पत्ती की फ़ोटो लें</string>
+    <string name="dx_action_rescan">फिर से स्कैन करें</string>
+    <string name="dx_pattern_old">पुरानी (नीचे की) पत्तियाँ</string>
+    <string name="dx_pattern_young">नई (ऊपर की) पत्तियाँ</string>
+    <string name="dx_pattern_all">सभी पत्तियाँ</string>
+    <string name="dx_pattern_none">पीलापन नहीं</string>
+    <string name="dx_pattern_unknown">पता नहीं</string>
+
+    <string name="dx_cause_nitrogen">नाइट्रोजन की कमी</string>
+    <string name="dx_cause_phosphorus">फ़ॉस्फ़ोरस की कमी</string>
+    <string name="dx_cause_potassium">पोटाश की कमी</string>
+    <string name="dx_cause_sulphur">सल्फ़र की कमी</string>
+    <string name="dx_cause_zinc">ज़िंक की कमी</string>
+    <string name="dx_cause_iron">आयरन की कमी</string>
+    <string name="dx_cause_boron">बोरॉन की कमी</string>
+    <string name="dx_cause_salinity">लवण (खारापन) का असर</string>
+    <string name="dx_cause_acidity">अम्लीय मिट्टी</string>
+    <string name="dx_cause_alkalinity">क्षारीय मिट्टी</string>
+    <string name="dx_cause_water_stress">पानी की कमी</string>
+    <string name="dx_cause_waterlogging">जलभराव</string>
+    <string name="dx_cause_pest_disease">कीट या रोग</string>
+
+    <string name="ev_soil_n_low">मिट्टी में नाइट्रोजन कम</string>
+    <string name="ev_soil_p_low">मिट्टी में फ़ॉस्फ़ोरस कम</string>
+    <string name="ev_soil_k_low">मिट्टी में पोटाश कम</string>
+    <string name="ev_soil_oc_low">जैविक कार्बन कुछ कम</string>
+    <string name="ev_soil_oc_very_low">जैविक कार्बन कम</string>
+    <string name="ev_soil_sandy">हल्की, रेतीली मिट्टी</string>
+    <string name="ev_soil_ph_low">इस फ़सल के लिए मिट्टी अम्लीय</string>
+    <string name="ev_soil_ph_high">इस फ़सल के लिए pH थोड़ा ज़्यादा</string>
+    <string name="ev_soil_ph_very_high">इस फ़सल के लिए pH बहुत ज़्यादा</string>
+    <string name="ev_soil_ec_high">लवण इस फ़सल की सीमा से ज़्यादा</string>
+    <string name="ev_soil_moisture_low">मिट्टी सूखी</string>
+    <string name="ev_soil_moisture_high">मिट्टी में पानी भरा</string>
+    <string name="ev_leaf_yellow">पत्ती पर पीलापन</string>
+    <string name="ev_leaf_green">पत्तियाँ हरी और स्वस्थ</string>
+    <string name="ev_leaf_brown">भूरे या सूखे धब्बे</string>
+    <string name="ev_leaf_interveinal">हरी नसों के बीच पीलापन</string>
+    <string name="ev_leaf_margin">पत्ती के किनारे झुलसे</string>
+    <string name="ev_leaf_purple">बैंगनी रंगत</string>
+    <string name="ev_leaf_spots">धब्बे या घाव</string>
+    <string name="ev_leaf_pest">कीट का नुकसान दिखा</string>
+    <string name="ev_leaf_wilting">मुरझाना</string>
+    <string name="ev_pattern_old">पुरानी पत्तियों पर असर</string>
+    <string name="ev_pattern_young">नई पत्तियों पर असर</string>
+    <string name="ev_pattern_all">सभी पत्तियों पर असर</string>
+    <string name="ev_pattern_none">पीलापन नहीं</string>
+    <string name="ev_crop_sensitive">इस फ़सल में आम</string>
+    <string name="ev_crop_fixes_n">यह फ़सल खुद नाइट्रोजन बनाती है</string>
+    <string name="ev_flooded">पानी भरी फ़सल</string>
+
+    <string name="rec_dx_reason">मिट्टी स्कैन और पत्ती के संकेतों को मिलाकर, %1$s की संभावना है (%2$d%%)।</string>
+    <string name="rec_zn_title">ज़िंक डालें (ज़िंक सल्फ़ेट)</string>
+    <string name="rec_zn_dose">बुवाई पर ≈ 10 किग्रा/एकड़ ज़िंक सल्फ़ेट, या खड़ी फ़सल पर 0.5%% ज़िंक सल्फ़ेट (5 ग्राम प्रति लीटर) का छिड़काव</string>
+    <string name="rec_fe_title">आयरन की कमी दूर करें (पत्तियों पर छिड़काव)</string>
+    <string name="rec_fe_dose">0.5%% फ़ेरस सल्फ़ेट (5 ग्राम प्रति लीटर) में एक चुटकी साइट्रिक एसिड मिलाकर, 10 दिन के अंतर पर 2–3 बार छिड़काव</string>
+    <string name="rec_s_title">सल्फ़र डालें (जिप्सम)</string>
+    <string name="rec_s_dose">बुवाई पर ≈ 50 किग्रा/एकड़ जिप्सम</string>
+    <string name="rec_b_title">बोरॉन डालें (बोरेक्स)</string>
+    <string name="rec_b_dose">2–4 किग्रा/एकड़ बोरेक्स, एक बार, मिट्टी में मिलाकर; इससे ज़्यादा कभी नहीं</string>
+    <string name="rec_pest_title">छिड़काव से पहले कीट या रोग की जाँच करें</string>
+    <string name="rec_pest_reason">पत्ती के संकेत कीट या रोग की ओर इशारा करते हैं (%1$d%% संभावना)। प्रभावित पत्तियों को ध्यान से देखें, और कोई भी कीटनाशक खरीदने से पहले अपने KVK या पौध-संरक्षण विशेषज्ञ से पुष्टि करें।</string>
+
+    <string name="leaf_off_unclear">पत्ती साफ़ नहीं दिखी। दिन की रोशनी में एक पत्ती से पूरी फ़ोटो भरकर फिर लें।</string>
+    <string name="leaf_off_yellow">पत्ती के लगभग %1$d%% हिस्से पर पीलापन है। पोषक तत्व की कमी की संभावना है। देखें कि पुरानी या नई पत्तियों पर असर है।</string>
+    <string name="leaf_off_brown">पत्ती के लगभग %1$d%% हिस्से पर भूरे या सूखे धब्बे हैं। धब्बे, झुलसे किनारे या कीड़े देखें।</string>
+    <string name="leaf_off_purple">बैंगनी रंगत दिखी। यह छोटी या ठंड से प्रभावित फ़सल में फ़ॉस्फ़ोरस की कमी में आम है।</string>
+    <string name="leaf_off_healthy">फ़ोटो में पत्तियाँ हरी और स्वस्थ दिखती हैं।</string>
+    <string name="leaf_off_pale">पत्तियाँ फीकी या असमान दिखती हैं। कुछ तनाव हो सकता है; कारण जानने के लिए मिट्टी स्कैन भी करें।</string>
+    <string name="leaf_off_note">ऑफ़लाइन रंग जाँच। पत्ती की विस्तृत AI जाँच के लिए इंटरनेट से जुड़ें।</string>
+</resources>
