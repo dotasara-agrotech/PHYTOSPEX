@@ -142,6 +142,44 @@ const call = async (method, url, body) => {
     assert.strictEqual(r.body.error, "phone_exists");
   });
 
+  console.log("Signing in by email OR mobile, both with the password");
+
+  await check("★ the mobile number signs in, with the password", async () => {
+    const r = await call("POST", "/api/v1/auth/login", { identifier: PHONE, password: "field-pass-1" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  });
+
+  await check("a locally-typed number works too, not just E.164", async () => {
+    // A farmer types what is printed on their SIM pack, not what Firebase
+    // returned. "9876500001" and "+919876500001" are the same account.
+    const r = await call("POST", "/api/v1/auth/login", { identifier: "9876500001", password: "field-pass-1" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  });
+
+  await check("spaces in the number do not stop it", async () => {
+    const r = await call("POST", "/api/v1/auth/login", { identifier: "98765 00001", password: "field-pass-1" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  });
+
+  await check("the number alone is NOT a way in", async () => {
+    // The whole point: a phone identifies, a password authenticates. OTP is for
+    // the two cases with no usable password — new account, forgotten one.
+    const r = await call("POST", "/api/v1/auth/login", { identifier: PHONE, password: "wrong-password" });
+    assert.strictEqual(r.status, 401, JSON.stringify(r.body));
+  });
+
+  await check("a number nobody has registered is refused", async () => {
+    const r = await call("POST", "/api/v1/auth/login", { identifier: "9000000000", password: "field-pass-1" });
+    assert.strictEqual(r.status, 401, JSON.stringify(r.body));
+  });
+
+  await check("the old `email` field still carries an identifier", async () => {
+    // Builds already on phones send `email`. Breaking them would sign out every
+    // existing tester the moment this deploys.
+    const r = await call("POST", "/api/v1/auth/login", { email: "asha@example.com", password: "field-pass-1" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  });
+
   console.log("Password reset is gated on the same proof");
 
   await check("reset with no token is refused", async () => {

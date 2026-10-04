@@ -78,7 +78,13 @@ fun LoginScreen(
     // A phone is required to sign up because it is what password reset trusts.
     // Checked here only for shape; PhoneVerifier.toE164 is the real judge and
     // refuses anything it cannot be certain of.
-    val valid = email.contains("@") && password.length >= 6 &&
+    // Signing up still needs a real email; signing in accepts either an email or
+    // anything that normalises to a number, so the button is not dead for
+    // somebody typing the thing they are most likely to remember.
+    val identifierOk =
+        if (signUp) email.contains("@")
+        else email.contains("@") || PhoneVerifier.toE164(email) != null
+    val valid = identifierOk && password.length >= 6 &&
         (!signUp || (name.isNotBlank() && consent && PhoneVerifier.toE164(phone) != null))
 
     // Firebase needs a real Activity for the reCAPTCHA fallback — see PhoneVerifier.
@@ -149,9 +155,17 @@ fun LoginScreen(
         }
         OutlinedTextField(
             value = email, onValueChange = { email = it; vm.clearError() },
-            label = { Text("Email") }, singleLine = true, enabled = !busy,
+            // Signing in takes either; registering still asks for both
+            // separately, because both are stored and they do different jobs.
+            label = { Text(if (signUp) "Email" else "Email or mobile number") },
+            singleLine = true, enabled = !busy,
             shape = MaterialTheme.shapes.medium,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            // Not KeyboardType.Email when signing in: that keyboard leads with
+            // "@" and ".com" and buries the digits, on a screen where most
+            // farmers will type a number.
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (signUp) KeyboardType.Email else KeyboardType.Text,
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
         if (signUp) {
