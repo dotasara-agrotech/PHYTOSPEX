@@ -27,3 +27,10 @@
 {"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/di/NetworkModule.kt","timestamp":1785497285020,"sessionId":null}
 {"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/res/values/strings.xml","timestamp":1785497298460,"sessionId":null}
 {"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/res/values-hi/strings.xml","timestamp":1785497311775,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/docs/ENGINE_RND_ROADMAP.md","timestamp":1791117523509,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/domain/model/Diagnosis.kt","timestamp":1791117997292,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/domain/model/SoilResult.kt","timestamp":1791117997429,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/data/analyzer/SpectrumAggregator.kt","timestamp":1791118014569,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/data/analyzer/CropProfiles.kt","timestamp":1791118031695,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/data/analyzer/DiagnosisEngine.kt","timestamp":1791118122608,"sessionId":null}
+{"type":"edit","file":"/Users/ronak/Documents/GitHub/PHYTOSPEX/android-app/app/src/main/java/com/dotasara/phytospex/ui/screens/result/DiagnosisCards.kt","timestamp":1791118408185,"sessionId":null}

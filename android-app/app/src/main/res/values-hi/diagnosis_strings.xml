@@ -100,5 +100,8 @@
     <string name="leaf_off_purple">बैंगनी रंगत दिखी। यह छोटी या ठंड से प्रभावित फ़सल में फ़ॉस्फ़ोरस की कमी में आम है।</string>
     <string name="leaf_off_healthy">फ़ोटो में पत्तियाँ हरी और स्वस्थ दिखती हैं।</string>
     <string name="leaf_off_pale">पत्तियाँ फीकी या असमान दिखती हैं। कुछ तनाव हो सकता है; कारण जानने के लिए मिट्टी स्कैन भी करें।</string>
+    <string name="leaf_off_needs_account">ऑफ़लाइन रंग जाँच। पत्ती की विस्तृत AI जाँच के लिए साइन इन करें।</string>
+    <string name="leaf_off_ai_failed">ऑफ़लाइन रंग जाँच। AI जाँच अभी पूरी नहीं हो सकी — थोड़ी देर बाद फिर कोशिश करें।</string>
+    <string name="leaf_off_plain">ऑफ़लाइन रंग जाँच। इस बिल्ड में पत्ती की विस्तृत AI जाँच उपलब्ध नहीं है।</string>
     <string name="leaf_off_note">ऑफ़लाइन रंग जाँच। पत्ती की विस्तृत AI जाँच के लिए इंटरनेट से जुड़ें।</string>
 </resources>
