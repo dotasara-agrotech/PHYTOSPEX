@@ -48,11 +48,18 @@ class LeafAnalyzer @Inject constructor(
                 )
                 Report(ai.findings, evidence)
             } else {
-                offline(paths.size, colour)
+                // Ask WHY before explaining. The note used to say "connect to the
+                // internet" whatever had happened, so a farmer who was simply not
+                // signed in went and checked a connection that was already fine.
+                offline(paths.size, colour, gemini.availability())
             }
         }
 
-    private fun offline(photos: Int, c: LeafColour.Fractions?): Report {
+    private suspend fun offline(
+        photos: Int,
+        c: LeafColour.Fractions?,
+        why: GeminiClient.AiAvailability,
+    ): Report {
         if (c == null) return Report(listOf(strings.get(R.string.leaf_off_unclear)), null)
         val signs = buildSet {
             if (c.green > 0.75f && c.yellow < 0.1f && c.brown < 0.08f) add(LeafSign.Healthy)
@@ -65,7 +72,19 @@ class LeafAnalyzer @Inject constructor(
         if (out.isEmpty()) {
             out += strings.get(if (LeafSign.Healthy in signs) R.string.leaf_off_healthy else R.string.leaf_off_pale)
         }
-        out += strings.get(R.string.leaf_off_note)
+        out += strings.get(
+            when (why) {
+                // READY means the AI was reachable and the request still came
+                // back empty — rate limit, upstream failure, an unusable answer.
+                // Telling somebody to connect to the internet there is advice
+                // they have already taken.
+                GeminiClient.AiAvailability.READY -> R.string.leaf_off_ai_failed
+                GeminiClient.AiAvailability.NEEDS_ACCOUNT -> R.string.leaf_off_needs_account
+                GeminiClient.AiAvailability.OFFLINE -> R.string.leaf_off_note
+                // Nothing a farmer can act on — a build with no portal URL.
+                GeminiClient.AiAvailability.NOT_CONFIGURED -> R.string.leaf_off_plain
+            },
+        )
         val evidence = LeafEvidence(
             photos = photos,
             source = LeafSource.Offline,

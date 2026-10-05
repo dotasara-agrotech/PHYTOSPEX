@@ -107,5 +107,11 @@
     <string name="leaf_off_purple">Purple tint seen. This is common with phosphorus shortage in young or cold-stressed crops.</string>
     <string name="leaf_off_healthy">Leaves look green and healthy in the photos.</string>
     <string name="leaf_off_pale">Leaves look pale or uneven. There may be some stress; combine with a soil scan to find the cause.</string>
+    <!-- Why the AI did not run. One string per cause, because the single note
+         that used to cover all of them said "connect to the internet" to people
+         whose internet was fine. -->
+    <string name="leaf_off_needs_account">Offline colour check. Sign in to get a detailed AI leaf diagnosis.</string>
+    <string name="leaf_off_ai_failed">Offline colour check. The AI diagnosis could not be completed just now — try again shortly.</string>
+    <string name="leaf_off_plain">Offline colour check. A detailed AI leaf diagnosis is not available in this build.</string>
     <string name="leaf_off_note">Offline colour check. Connect to the internet for a detailed AI leaf diagnosis.</string>
 </resources>
