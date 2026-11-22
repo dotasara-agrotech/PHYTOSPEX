@@ -39,6 +39,27 @@
 # EPHEMERAL: every new revision or scale-to-zero loses it. This image is fine for
 # a gated pilot, but HR data must move to Cloud SQL (D01) — or at minimum a
 # mounted GCS/Filestore volume — before a single real employee record is entered.
+# ── Browser assets, minified ──────────────────────────────────────────────
+# Everything under public/ and shared/ui is sent to every visitor, before
+# sign-in, so it carried the developer comments with it: task codes, design
+# notes, how the store is laid out. None of that is a secret (the server
+# enforces every rule), but none of it belongs on a public page either. This
+# stage strips comments and whitespace from the copies that ship. The repo
+# keeps the readable originals, so the tests and the budgets still measure
+# the source.
+#
+# No --bundle and no --format: each file stays a classic script, and esbuild
+# then leaves top-level names alone, because app.js and the lazily loaded
+# screens share globals ($, el, TOKEN, api, UI, ...) across files.
+FROM node:20-alpine AS assets
+RUN npm install -g esbuild@0.24.2
+WORKDIR /build
+COPY hr-portal/public/ ./public/
+COPY shared/ui/ ./shared-ui/
+RUN find public shared-ui -type f \( -name '*.js' -o -name '*.css' \) | while read -r f; do \
+      esbuild "$f" --minify --legal-comments=none --log-level=warning --outfile="$f" --allow-overwrite || exit 1; \
+    done
+
 FROM node:20-alpine
 
 ENV NODE_ENV=production
@@ -57,6 +78,10 @@ COPY hr-portal/ ./
 # Shared identity spine. Left root-owned deliberately: the runtime user must not
 # be able to rewrite the code that verifies its own second factor.
 COPY shared/ /shared/
+# Swap in the minified browser files from the assets stage. Same paths, so
+# server.js serves them unchanged.
+COPY --from=assets /build/public/ ./public/
+COPY --from=assets /build/shared-ui/ /shared/ui/
 
 # Persisted store lives here; override with HR_DATA_DIR to point at a mount.
 ENV HR_DATA_DIR=/app/data
