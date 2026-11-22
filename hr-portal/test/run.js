@@ -194,6 +194,77 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(b.status, 401, "replayed code should be refused");
   });
 
+  // ------------------------------------------------- second-factor brute force
+  section("Second-factor attempts are capped");
+  const guard = require("../lib/ratelimit");
+  const MFA_PW = "some-long-password-99";
+  /** A 6-digit code that is NOT valid in the current, previous or next window. */
+  const wrongCode = (secret) => {
+    const live = new Set([-30, 0, 30].map((d) => totp.totp(secret, { time: Math.floor(Date.now() / 1000) + d })));
+    for (let n = 0; ; n++) { const c = String(n).padStart(6, "0"); if (!live.has(c)) return c; }
+  };
+  const halfLogin = async (email) =>
+    (await call("POST", "/api/v1/auth/login", { body: { email, password: MFA_PW } })).body.token;
+
+  makeAccount("mfa-lock@test.local", "employee", null);
+  const lockUser = await signIn("mfa-lock@test.local", MFA_PW);
+
+  await check("five wrong 2FA codes lock the account, even against a correct code", async () => {
+    const token = await halfLogin("mfa-lock@test.local");
+    for (let i = 0; i < guard.config.MAX_ATTEMPTS; i++) {
+      const r = await call("POST", "/api/v1/auth/totp/verify", { token, body: { code: wrongCode(lockUser.secret) } });
+      assert.ok([401].includes(r.status), `wrong code ${i + 1} should be refused, got ${r.status}`);
+    }
+    const acct = db.findAccountByEmail("mfa-lock@test.local");
+    db.updateAccount(acct.id, { totpLastStep: null });
+    const fresh = await halfLogin("mfa-lock@test.local");
+    const r = await call("POST", "/api/v1/auth/totp/verify", { token: fresh, body: { code: totp.totp(lockUser.secret) } });
+    assert.strictEqual(r.status, 429, `a locked account must refuse even a correct code: ${JSON.stringify(r.body)}`);
+    assert.strictEqual(r.body.error, "locked");
+  });
+
+  await check("the lock ends the half session and is audited", async () => {
+    const r = await call("POST", "/api/v1/auth/totp/verify", { token: "x", body: { code: "123456" } });
+    assert.strictEqual(r.status, 401);
+    assert.ok(db.allAudit().some((a) => a.action === "auth.mfa_locked"), "the lockout must be audited");
+  });
+
+  await check("recovery codes count toward the same cap", async () => {
+    guard._clearAll();
+    const token = await halfLogin("mfa-lock@test.local");
+    for (let i = 0; i < guard.config.MAX_ATTEMPTS; i++)
+      await call("POST", "/api/v1/auth/totp/recovery", { token: await halfLogin("mfa-lock@test.local"), body: { code: `wrong-${i}` } });
+    const r = await call("POST", "/api/v1/auth/totp/recovery", { token, body: { code: "wrong-again" } });
+    assert.strictEqual(r.status, 429, `recovery guessing must lock too: ${r.status}`);
+  });
+
+  await check("a correct code resets the count", async () => {
+    guard._clearAll();
+    const acct = db.findAccountByEmail("mfa-lock@test.local");
+    const token = await halfLogin("mfa-lock@test.local");
+    for (let i = 0; i < guard.config.MAX_ATTEMPTS - 1; i++)
+      await call("POST", "/api/v1/auth/totp/verify", { token, body: { code: wrongCode(lockUser.secret) } });
+    db.updateAccount(acct.id, { totpLastStep: null });
+    const ok = await call("POST", "/api/v1/auth/totp/verify", { token, body: { code: totp.totp(lockUser.secret) } });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    assert.strictEqual(guard.status(`mfa:${acct.id}`).remaining, guard.config.MAX_ATTEMPTS);
+  });
+
+  await check("a password-only session expires after a few minutes", async () => {
+    guard._clearAll();
+    const token = await halfLogin("mfa-lock@test.local");
+    const raw = JSON.parse(fs.readFileSync(STORE, "utf8"));
+    const key = require("../../shared/identity/session").hashToken(token);
+    raw.sessions[key].createdAt = new Date(Date.now() - 11 * 60_000).toISOString();
+    fs.writeFileSync(STORE, JSON.stringify(raw, null, 2));
+    const acct = db.findAccountByEmail("mfa-lock@test.local");
+    db.updateAccount(acct.id, { totpLastStep: null });
+    const r = await call("POST", "/api/v1/auth/totp/verify", { token, body: { code: totp.totp(lockUser.secret) } });
+    assert.strictEqual(r.status, 401, JSON.stringify(r.body));
+    assert.strictEqual(r.body.error, "session_expired");
+  });
+  guard._clearAll();
+
   // ------------------------------------------------------------ employees
   section("Employee master (J01) + PII boundary (D08)");
   const mgr = await call("POST", "/api/v1/employees", {

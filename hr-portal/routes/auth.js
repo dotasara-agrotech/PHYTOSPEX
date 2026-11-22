@@ -100,17 +100,64 @@ function requireStepUp(req, res, next) {
   next();
 }
 
+// A password-only session exists for one job: presenting the second factor.
+// It used to live as long as a full session, so a stolen password bought an
+// unlimited window for code attempts. Now it lapses after a few minutes.
+const PARTIAL_MAX_MS = Math.max(1, Number(process.env.HR_PARTIAL_SESSION_MINUTES || 10)) * 60_000;
+
 /** Half guard: password verified, MFA not yet — only the enrolment routes use it. */
 function requirePartial(req, res, next) {
   const token = bearer(req);
   const session = token ? db.getSession(token) : null;
   if (!session) return res.status(401).json({ error: "unauthorized", message: "Sign-in required." });
+  if (!session.mfaOk && Date.now() - Date.parse(session.createdAt) > PARTIAL_MAX_MS) {
+    db.clearSession(token);
+    return res.status(401).json({
+      error: "session_expired",
+      message: "Too long since your password was entered. Sign in again.",
+      reason: "partial",
+    });
+  }
   const account = db.findAccountById(session.accountId);
   if (!account || account.disabledAt) return res.status(401).json({ error: "unauthorized" });
   req.actor = account;
   req.token = token;
   req.session = session;
   next();
+}
+
+// Second-factor attempts are capped per ACCOUNT, with the same limiter and the
+// same limits as passwords. Without it, anyone holding a password could try
+// 6-digit codes or recovery codes indefinitely: the lockout only ever covered
+// the password step. The "mfa:" prefix keeps these counters apart from the
+// email-keyed password counters, so one lockout never clears the other.
+const mfaKey = (account) => `mfa:${account.id}`;
+
+/** Refuse before checking a code when the account is locked. Returns true when blocked. */
+function mfaLocked(req, res) {
+  const gate = guard.status(mfaKey(req.actor));
+  if (!gate.locked) return false;
+  res.status(429).json({
+    error: "locked",
+    message: `Too many wrong codes. Try again in ${Math.ceil(gate.retryAfterSec / 60)} minute(s).`,
+    retryAfterSec: gate.retryAfterSec,
+  });
+  return true;
+}
+
+/** Count a wrong code. On the attempt that locks, the half session is ended too. */
+function mfaFailed(req, audit) {
+  const after = guard.recordFailure(mfaKey(req.actor));
+  if (after.justLocked) {
+    if (req.session && !req.session.mfaOk) db.clearSession(req.token);
+    audit.record(req, {
+      action: "auth.mfa_locked",
+      outcome: "denied",
+      subjectType: "account",
+      subjectId: req.actor.id,
+      detail: `Locked after ${guard.config.MAX_ATTEMPTS} wrong second-factor codes`,
+    });
+  }
 }
 
 function register(app, audit) {
@@ -180,13 +227,16 @@ function register(app, audit) {
   app.post("/api/v1/auth/totp/confirm", requirePartial, (req, res) => {
     const pending = req.actor.totpPending ? totp.decryptSecret(req.actor.totpPending) : null;
     if (!pending) return res.status(400).json({ error: "no_pending", message: "Start enrolment first." });
+    if (mfaLocked(req, res)) return;
 
     // verifyTotp returns the matched STEP NUMBER (or null) — not an object.
     const step = totp.verifyTotp(pending, (req.body || {}).code);
     if (step == null) {
       audit.record(req, { action: "auth.totp_enrol_failed", outcome: "denied", subjectId: req.actor.id });
+      mfaFailed(req, audit);
       return res.status(401).json({ error: "bad_code", message: "That code is not valid." });
     }
+    guard.reset(mfaKey(req.actor));
 
     const codes = totp.generateRecoveryCodes();
     db.updateAccount(req.actor.id, {
@@ -220,6 +270,7 @@ function register(app, audit) {
         // have set the wrong variable and stayed broken.
         message: `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.`,
       });
+    if (mfaLocked(req, res)) return;
 
     // afterStep blocks replay of a code already used in this time window.
     // verifyTotp returns the matched STEP NUMBER (or null); storing it is what
@@ -229,9 +280,11 @@ function register(app, audit) {
     });
     if (step == null) {
       audit.record(req, { action: "auth.totp_failed", outcome: "denied", subjectId: req.actor.id });
+      mfaFailed(req, audit);
       return res.status(401).json({ error: "bad_code", message: "That code is not valid or was already used." });
     }
 
+    guard.reset(mfaKey(req.actor));
     db.updateAccount(req.actor.id, { totpLastStep: step });
     db.markSessionMfa(req.token);
     audit.record(req, { action: "auth.signed_in", subjectType: "account", subjectId: req.actor.id });
@@ -240,11 +293,14 @@ function register(app, audit) {
 
   // --- recovery code path ---
   app.post("/api/v1/auth/totp/recovery", requirePartial, (req, res) => {
+    if (mfaLocked(req, res)) return;
     const left = totp.consumeRecoveryCode(req.actor.recoveryCodes, (req.body || {}).code);
     if (!left) {
       audit.record(req, { action: "auth.recovery_failed", outcome: "denied", subjectId: req.actor.id });
+      mfaFailed(req, audit);
       return res.status(401).json({ error: "bad_code", message: "That recovery code is not valid." });
     }
+    guard.reset(mfaKey(req.actor));
     db.updateAccount(req.actor.id, { recoveryCodes: left });
     db.markSessionMfa(req.token);
     audit.record(req, {
@@ -326,11 +382,14 @@ function register(app, audit) {
     const secret = totp.decryptSecret(req.actor.totpSecret);
     if (!secret)
       return res.status(500).json({ error: "totp_key_missing", message: `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.` });
+    if (mfaLocked(req, res)) return;
     const step = totp.verifyTotp(secret, (req.body || {}).code, { afterStep: req.actor.totpLastStep ?? null });
     if (step == null) {
       audit.record(req, { action: "auth.step_up_failed", outcome: "denied", subjectId: req.actor.id });
+      mfaFailed(req, audit);
       return res.status(401).json({ error: "bad_code", message: "That code is not valid or was already used." });
     }
+    guard.reset(mfaKey(req.actor));
     db.updateAccount(req.actor.id, { totpLastStep: step });
     db.markSessionMfa(req.token);
     audit.record(req, { action: "auth.step_up", subjectType: "account", subjectId: req.actor.id });
