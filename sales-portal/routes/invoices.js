@@ -27,7 +27,30 @@ const { json, fail } = require("../lib/http");
 const money = require("../lib/money");
 const { nextNumber, peek } = require("../lib/numbering");
 
+const { STATE_CODES } = require("./customers");
+
 const clean = (s) => String(s ?? "").trim();
+
+// Upper bounds on what one line may say. Far above any real order, low enough
+// that a typo or a crafted request cannot print a crore-rupee line or overflow
+// the totals.
+const MAX_QTY = 100_000;
+const MAX_UNIT_PAISE = 10_000_000_000; // Rs. 10 crore per unit
+
+/** YYYY-MM-DD that is a real calendar date. */
+const isIsoDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+/** Tomorrow in UTC: the furthest date allowed, so an IST morning is not refused. */
+const latestDate = () => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+
+/** A money amount sent by the client: whole paise, finite, within bounds, or null. */
+function clientPaise(paiseVal, inrVal) {
+  if (paiseVal != null) {
+    const n = Number(paiseVal);
+    return Number.isFinite(n) ? Math.round(n) : NaN;
+  }
+  if (inrVal != null) return money.paise(inrVal);
+  return null;
+}
 
 async function loadSeller() {
   const s = await getSetting("company", null);
@@ -106,6 +129,10 @@ async function register(router) {
     // Place of supply: explicit override (e.g. ship-to differs), else the
     // customer's registered state. Never taken from the client without checking.
     const placeOfSupply = clean(b.placeOfSupplyState) || customer.state_code;
+    // It decides CGST+SGST versus IGST, so it must be a real state code. Any
+    // other string used to count as "another state" and silently charge IGST.
+    if (!STATE_CODES[placeOfSupply])
+      return { ok: false, status: 400, error: "invalid", message: "placeOfSupplyState must be a GST state code (01-38, 97)." };
     const intraState = placeOfSupply === seller.stateCode;
 
     // Resolve every line against the catalogue and SNAPSHOT its tax attributes.
@@ -114,14 +141,22 @@ async function register(router) {
       const product = await get("SELECT * FROM product WHERE id = ? OR sku = ?", clean(l.productId), clean(l.productId));
       if (!product) return { ok: false, status: 400, error: "invalid", message: `Unknown product on a line: ${l.productId}` };
       const qty = Number(l.qty);
-      if (!Number.isFinite(qty) || qty <= 0)
-        return { ok: false, status: 400, error: "invalid", message: `qty must be positive for ${product.sku}.` };
+      if (!Number.isFinite(qty) || qty <= 0 || qty > MAX_QTY)
+        return { ok: false, status: 400, error: "invalid", message: `qty must be positive and at most ${MAX_QTY} for ${product.sku}.` };
+      // A device is a counted, serial-numbered thing: half of one cannot be sold.
+      if (product.kind === "device" && !Number.isInteger(qty))
+        return { ok: false, status: 400, error: "invalid", message: `qty must be a whole number for ${product.sku}.` };
 
-      const unit = l.unitPricePaise != null ? Math.round(Number(l.unitPricePaise))
-        : l.unitPriceInr != null ? money.paise(l.unitPriceInr)
-        : product.price_paise;
-      const discount = l.discountPaise != null ? Math.round(Number(l.discountPaise))
-        : l.discountInr != null ? money.paise(l.discountInr) : 0;
+      // The catalogue price unless an issuer types another one. A typed price
+      // must be a real, positive amount: a non-number used to become NaN and
+      // poison every total, and a negative one became a credit on a tax invoice.
+      const typed = clientPaise(l.unitPricePaise, l.unitPriceInr);
+      const unit = typed != null ? typed : Number(product.price_paise);
+      if (!Number.isFinite(unit) || unit <= 0 || unit > MAX_UNIT_PAISE)
+        return { ok: false, status: 400, error: "invalid", message: `unit price must be a positive amount for ${product.sku}.` };
+      const discountTyped = clientPaise(l.discountPaise, l.discountInr);
+      const discount = discountTyped != null ? discountTyped : 0;
+      if (!Number.isFinite(discount)) return { ok: false, status: 400, error: "invalid", message: "discount must be a number." };
       if (discount < 0) return { ok: false, status: 400, error: "invalid", message: "discount cannot be negative." };
       if (discount > qty * unit)
         return { ok: false, status: 400, error: "invalid", message: `Discount exceeds the line value for ${product.sku}.` };
@@ -146,6 +181,9 @@ async function register(router) {
       resolved.push({
         product, qty,
         unitPricePaise: unit, discountPaise: discount,
+        // Recorded in the audit entry: a price other than the catalogue's is a
+        // judgement somebody made, and the trail should say whose.
+        priceOverridden: unit !== Number(product.price_paise),
         gstRatePct: product.gst_rate_pct, // snapshot
         hsn: product.hsn_sac,             // snapshot
         description: clean(l.description) || product.name,
@@ -243,6 +281,10 @@ async function register(router) {
     const { seller, customer, placeOfSupply, intraState, resolved, computed } = draft;
 
     const date = clean(b.date) || new Date().toISOString().slice(0, 10);
+    // The date picks the financial year and the number series, so it must be a
+    // real date and not a future one.
+    if (!isIsoDate(date) || date > latestDate())
+      return fail(res, 400, "invalid", "date must be a real date as YYYY-MM-DD, not in the future.");
 
     // Everything below is one transaction: number, invoice, lines, serials.
     const created = await tx(async () => {
@@ -264,7 +306,11 @@ async function register(router) {
         computed.roundOffPaise, computed.totalPaise, computed.amountWords,
         "unpaid", 0, clean(b.notes) || null, null, nowIso());
 
-      resolved.forEach(async (r, i) => {
+      // A plain loop, awaited. This was `resolved.forEach(async …)`, which does
+      // not wait: the lines and serial updates ran AFTER the transaction had
+      // committed and released its connection, so a failure among them could
+      // leave an issued invoice with missing lines and nothing rolled back.
+      for (const [i, r] of resolved.entries()) {
         const c = computed.lines[i];
         const lineId = uid();
         await run(`INSERT INTO invoice_line(id, invoice_id, product_id, description, hsn_sac, qty,
@@ -283,10 +329,17 @@ async function register(router) {
           const start = date;
           const end = new Date(date);
           end.setMonth(end.getMonth() + months);
-          await run(`UPDATE serial_unit SET status='allocated', customer_id=?, invoice_id=?, warranty_start=?, warranty_end=? WHERE id=?`,
+          // Claimed only if still free. The check in resolveDraft ran before
+          // this transaction, so two invoices issued at once could both pass it
+          // and sell the same unit twice. Zero rows here means someone else got
+          // it first, and the whole invoice rolls back.
+          const claimed = await run(`UPDATE serial_unit SET status='allocated', customer_id=?, invoice_id=?, warranty_start=?, warranty_end=?
+                WHERE id=? AND invoice_id IS NULL AND status IN ('in_stock','allocated')`,
             customer.id, invId, start, end.toISOString().slice(0, 10), s.id);
+          if (!claimed.changes)
+            throw Object.assign(new Error(`Serial ${s.serial_no} was just sold on another invoice. Nothing was issued.`), { status: 409 });
         }
-      });
+      }
 
       return { id: invId, number };
     });
@@ -297,6 +350,8 @@ async function register(router) {
         number: created.number, customer: customer.legal_name,
         totalPaise: computed.totalPaise, intraState,
         placeOfSupply, lines: resolved.length,
+        priceOverrides: resolved.filter((r) => r.priceOverridden)
+          .map((r) => ({ sku: r.product.sku, catalogPaise: Number(r.product.price_paise), unitPaise: r.unitPricePaise })),
       },
     });
 

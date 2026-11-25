@@ -195,6 +195,13 @@ async function addColumns(table, columns) {
     await pool.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${name} ${decl}`);
 }
 
+/** Add a CHECK constraint once. Names and expressions are constants in this file, never input. */
+async function addCheck(table, name, expr) {
+  const exists = await pool.query("SELECT 1 FROM pg_constraint WHERE conname = $1", [name]);
+  if (exists.rowCount) return;
+  await pool.query(`ALTER TABLE ${table} ADD CONSTRAINT ${name} CHECK (${expr}) NOT VALID`);
+}
+
 // B02 — second factor. Secrets are stored encrypted (see lib/totp.js); the
 // pending secret is separate from the live one so an abandoned enrolment can
 // never authenticate. totp_last_step is the replay guard.
@@ -236,6 +243,14 @@ const ensureSchema = () => (schemaReady ||= (async () => {
   // working: the receipt PDF prints them as unnumbered and says so, rather than
   // back-filling numbers that were never issued to anybody.
   await addColumns("payment", { receipt_no: "TEXT" });
+  // Phase 3 — the database refuses impossible money rows itself, so a bug in
+  // any route cannot write one. NOT VALID: enforced on every new or changed
+  // row, without failing the boot over a row written before the rule existed.
+  await addCheck("invoice_line", "invoice_line_qty_positive", "qty > 0");
+  await addCheck("invoice_line", "invoice_line_unit_nonneg", "unit_price_paise >= 0");
+  await addCheck("invoice_line", "invoice_line_discount_nonneg", "discount_paise >= 0");
+  await addCheck("payment", "payment_amount_positive", "amount_paise > 0");
+  await addCheck("product", "product_price_nonneg", "price_paise >= 0");
 })());
 
 // `changes` is kept as the name because ~2 call sites read it and the shape is

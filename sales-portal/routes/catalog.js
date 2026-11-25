@@ -66,6 +66,9 @@ async function register(router) {
     if (!Number.isFinite(price) || price < 0)
       return fail(res, 400, "invalid", "price must be a non-negative amount.");
 
+    if (b.warrantyMonths != null && !(Number.isInteger(Number(b.warrantyMonths)) && Number(b.warrantyMonths) >= 0 && Number(b.warrantyMonths) <= 120))
+      return fail(res, 400, "invalid", "warrantyMonths must be a whole number from 0 to 120.");
+
     const p = {
       id: uid(), sku, name, kind,
       hw_rev: clean(b.hwRev) || null,
@@ -95,6 +98,14 @@ async function register(router) {
       return fail(res, 400, "invalid", `gstRatePct must be a GST slab: ${GST_RATES.join(", ")}.`);
     if (b.hsnSac != null && !/^\d{4,8}$/.test(clean(b.hsnSac)))
       return fail(res, 400, "invalid", "hsnSac must be 4–8 digits.");
+
+    if (b.pricePaise != null || b.priceInr != null) {
+      const np = b.pricePaise != null ? Math.round(Number(b.pricePaise)) : paise(b.priceInr);
+      if (!Number.isFinite(np) || np < 0)
+        return fail(res, 400, "invalid", "price must be a non-negative amount.");
+    }
+    if (b.warrantyMonths != null && !(Number.isInteger(Number(b.warrantyMonths)) && Number(b.warrantyMonths) >= 0 && Number(b.warrantyMonths) <= 120))
+      return fail(res, 400, "invalid", "warrantyMonths must be a whole number from 0 to 120.");
 
     const next = {
       name: b.name != null ? clean(b.name) : p.name,
