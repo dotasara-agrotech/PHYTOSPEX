@@ -324,6 +324,9 @@ const toRow = (a) => (a ? {
   totp_last_step: a.totpLastStep ?? null,
   recovery_json: JSON.stringify(a.recoveryCodes || []),
   must_change_password: a.mustChangePassword ? 1 : 0,
+  // Carried through so a person disabled on the shared Accounts screen is
+  // refused here too. It was dropped, so the guard that reads it never fired.
+  disabled_at: a.disabledAt || null,
 } : null);
 
 /** snake_case patch → shared identity fields. */

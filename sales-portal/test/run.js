@@ -430,6 +430,19 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.strictEqual(r.status, 429, "the lock must hold, whatever the case or spacing of the email");
   });
 
+  await check("an account disabled on the shared Accounts screen is refused here", async () => {
+    makeStaff("gone@test.local", "viewer");
+    const tok = await login("gone@test.local", "staff-password-1234");
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: tok })).status, 200);
+    const who = dbmod.staff.byEmail("gone@test.local");
+    // Disable it the way the HR Accounts screen does: on the shared identity record.
+    require("../../shared/identity/store").createIdentityStore({ file: dbmod.IDENTITY_FILE, service: "hr" })
+      .updateAny(who.id, { disabledAt: new Date().toISOString() });
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: tok })).status, 401, "a live session must stop working");
+    const again = await call("POST", "/api/v1/staff/login", { body: { email: "gone@test.local", password: "staff-password-1234" } });
+    assert.strictEqual(again.status, 401, "and the password must no longer sign in");
+  });
+
   await check("wrong authenticator codes lock the account, and the right code is then refused", async () => {
     makeStaff("guess@test.local", "viewer");
     await login("guess@test.local", "staff-password-1234"); // enrol

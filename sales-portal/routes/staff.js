@@ -74,7 +74,7 @@ async function register(router) {
 
     const staff = email ? staffStore.byEmail(clean(email)) : null;
     const passwordOk = auth.verifyPassword(String(password || ""), staff ? staff.password_hash : DUMMY_HASH);
-    if (!staff || !passwordOk) {
+    if (!staff || !passwordOk || staff.disabled_at) {
       const after = auth.recordFailure(email);
       if (after.justLocked)
         await audit.record(req, { action: "staff.login_locked", subjectType: "staff", meta: { email: clean(email) } });
