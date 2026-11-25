@@ -30,28 +30,40 @@ const nowIso = () => new Date().toISOString();
 // client-controlled, so an IP-keyed limiter is trivially evaded.
 const MAX_ATTEMPTS = Number(process.env.LOGIN_MAX_ATTEMPTS || 5);
 const LOCKOUT_MS = Number(process.env.LOGIN_LOCKOUT_MINUTES || 15) * 60_000;
+// A run of failures older than this, with no lock in effect, is forgiven, so a
+// couple of typos days apart never add up to a lock.
+const WINDOW_MS = Number(process.env.LOGIN_WINDOW_MINUTES || 15) * 60_000;
 const attempts = new Map();
 
+// A record is stale once a lock it triggered has been served, or, with no lock,
+// once the window since its first failure has passed.
+const isStale = (rec, now) => (rec.lockUntil ? rec.lockUntil <= now : now - rec.first > WINDOW_MS);
+
 function loginStatus(email) {
-  const e = String(email || "").toLowerCase();
+  const e = String(email || "").trim().toLowerCase();
   const rec = attempts.get(e);
+  const now = Date.now();
   if (!rec) return { locked: false };
-  if (rec.lockUntil > Date.now())
-    return { locked: true, retryAfterSec: Math.ceil((rec.lockUntil - Date.now()) / 1000) };
-  attempts.delete(e);
+  if (rec.lockUntil > now)
+    return { locked: true, retryAfterSec: Math.ceil((rec.lockUntil - now) / 1000) };
+  // Only a STALE record is dropped. This used to delete every unlocked record,
+  // so the check before each attempt wiped the count and the lock never fired.
+  if (isStale(rec, now)) attempts.delete(e);
   return { locked: false };
 }
 
 function recordFailure(email) {
-  const e = String(email || "").toLowerCase();
-  const rec = attempts.get(e) || { fails: 0, lockUntil: 0 };
+  const e = String(email || "").trim().toLowerCase();
+  const now = Date.now();
+  let rec = attempts.get(e);
+  if (!rec || isStale(rec, now)) rec = { fails: 0, lockUntil: 0, first: now };
   rec.fails += 1;
   if (rec.fails >= MAX_ATTEMPTS) rec.lockUntil = Date.now() + LOCKOUT_MS;
   attempts.set(e, rec);
   return { locked: rec.lockUntil > Date.now(), justLocked: rec.fails === MAX_ATTEMPTS };
 }
 
-const resetFailures = (email) => attempts.delete(String(email || "").toLowerCase());
+const resetFailures = (email) => attempts.delete(String(email || "").trim().toLowerCase());
 
 // --- session (B08) ---
 // The raw bearer token goes to the client and is then forgotten; only its
@@ -180,10 +192,19 @@ async function requireAuth(req, res, next) {
 }
 
 /** Half guard: password verified, MFA not yet — ONLY the enrolment routes use it. */
+// A password-only session exists for one job: presenting the second factor. It
+// used to live as long as a full session, so a stolen password bought an open
+// window for code attempts. Now it lapses after a few minutes, as in HR.
+const PARTIAL_MAX_MS = Math.max(1, Number(process.env.SALES_PARTIAL_SESSION_MINUTES || 10)) * 60_000;
+
 async function requirePartial(req, res, next) {
   const { fail } = require("./http");
   const { token, session, staff } = await resolve(req);
-  if (!session || !staff) return fail(res, 401, "unauthorized", "Sign-in required.");
+  if (!session || !staff || staff.disabled_at) return fail(res, 401, "unauthorized", "Sign-in required.");
+  if (!session.mfa_ok && Date.now() - Date.parse(session.created_at) > PARTIAL_MAX_MS) {
+    await clearSession(token);
+    return fail(res, 401, "session_expired", "Too long since your password was entered. Sign in again.", { reason: "partial" });
+  }
   req.actor = staff;
   req.token = token;
   req.session = session;
@@ -214,7 +235,7 @@ module.exports = {
   createSession, getSession, markSessionMfa, touchSession,
   clearSession, clearSessionsFor, clearOtherSessions,
   listSessions, revokeSessionById, bearer,
-  requireAuth, requirePartial, requireStepUp,
+  requireAuth, requirePartial, requireStepUp, PARTIAL_MAX_MS,
   STEP_UP_MAX_AGE_SEC: sessionPolicy.STEP_UP_MAX_AGE_SEC,
   LIMITS,
 };

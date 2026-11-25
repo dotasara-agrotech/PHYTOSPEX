@@ -30,6 +30,34 @@ const publicStaff = (s) => ({
 });
 const clean = (s) => String(s ?? "").trim();
 
+// A hash nobody's password matches, so an unknown email costs the same work
+// as a real one and response time does not reveal which emails exist.
+const DUMMY_HASH = auth.hashPassword(require("node:crypto").randomBytes(16).toString("hex"));
+
+// Second-factor attempts are capped per ACCOUNT, with the same limiter and
+// limits as passwords. Without it, anyone holding a password could try 6-digit
+// codes or recovery codes indefinitely. The "mfa:" prefix keeps these counters
+// apart from the email-keyed password counters.
+const mfaKey = (staff) => `mfa:${staff.id}`;
+
+/** Refuse before checking a code when the account is locked. Returns true when blocked. */
+function mfaLocked(req, res) {
+  const gate = auth.loginStatus(mfaKey(req.actor));
+  if (!gate.locked) return false;
+  fail(res, 429, "locked", `Too many wrong codes. Try again in ${Math.ceil(gate.retryAfterSec / 60)} minute(s).`,
+    { retryAfterSec: gate.retryAfterSec });
+  return true;
+}
+
+/** Count a wrong code. On the attempt that locks, a half session is ended too. */
+async function mfaFailed(req) {
+  const after = auth.recordFailure(mfaKey(req.actor));
+  if (after.justLocked) {
+    if (req.session && !req.session.mfa_ok) await auth.clearSession(req.token);
+    await audit.record(req, { action: "staff.mfa_locked", subjectType: "staff", subjectId: req.actor.id });
+  }
+}
+
 const recoveryHashes = (s) => {
   try { return JSON.parse(s.recovery_json || "[]"); } catch { return []; }
 };
@@ -45,7 +73,8 @@ async function register(router) {
         { retryAfterSec: gate.retryAfterSec });
 
     const staff = email ? staffStore.byEmail(clean(email)) : null;
-    if (!staff || !auth.verifyPassword(password || "", staff.password_hash)) {
+    const passwordOk = auth.verifyPassword(String(password || ""), staff ? staff.password_hash : DUMMY_HASH);
+    if (!staff || !passwordOk) {
       const after = auth.recordFailure(email);
       if (after.justLocked)
         await audit.record(req, { action: "staff.login_locked", subjectType: "staff", meta: { email: clean(email) } });
@@ -91,13 +120,16 @@ async function register(router) {
     try { pending = req.actor.totp_pending ? totp.decryptSecret(JSON.parse(req.actor.totp_pending)) : null; }
     catch { pending = null; }
     if (!pending) return fail(res, 400, "no_pending", "Start enrolment first.");
+    if (mfaLocked(req, res)) return;
 
     // verifyTotp returns the matched STEP NUMBER (or null), not a boolean.
     const step = totp.verifyTotp(pending, (req.body || {}).code);
     if (step == null) {
       await audit.record(req, { action: "staff.totp_enrol_failed", subjectType: "staff", subjectId: req.actor.id });
+      await mfaFailed(req);
       return fail(res, 401, "bad_code", "That code is not valid.");
     }
+    auth.resetFailures(mfaKey(req.actor));
 
     const codes = totp.generateRecoveryCodes();
     staffStore.update(req.actor.id, {
@@ -123,6 +155,7 @@ async function register(router) {
     if (!secret)
       return fail(res, 500, "totp_key_missing",
         `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.`);
+    if (mfaLocked(req, res)) return;
 
     // afterStep blocks replay of a code already used. Storing the matched step
     // is what makes the guard work on the NEXT attempt.
@@ -131,8 +164,10 @@ async function register(router) {
     });
     if (step == null) {
       await audit.record(req, { action: "staff.totp_failed", subjectType: "staff", subjectId: req.actor.id });
+      await mfaFailed(req);
       return fail(res, 401, "bad_code", "That code is not valid or was already used.");
     }
+    auth.resetFailures(mfaKey(req.actor));
 
     staffStore.update(req.actor.id, { totp_last_step: step });
     await auth.markSessionMfa(req.token);
@@ -142,11 +177,14 @@ async function register(router) {
 
   // ── recovery code path (B03) ───────────────────────────────────────────
   router.post("/api/v1/staff/totp/recovery", auth.requirePartial, async (req, res) => {
+    if (mfaLocked(req, res)) return;
     const left = totp.consumeRecoveryCode(recoveryHashes(req.actor), (req.body || {}).code);
     if (!left) {
       await audit.record(req, { action: "staff.recovery_failed", subjectType: "staff", subjectId: req.actor.id });
+      await mfaFailed(req);
       return fail(res, 401, "bad_code", "That recovery code is not valid.");
     }
+    auth.resetFailures(mfaKey(req.actor));
     staffStore.update(req.actor.id, { recovery_json: JSON.stringify(left) });
     await auth.markSessionMfa(req.token);
     await audit.record(req, {
@@ -163,14 +201,17 @@ async function register(router) {
     let secret = null;
     try { secret = totp.decryptSecret(JSON.parse(req.actor.totp_secret)); } catch { secret = null; }
     if (!secret) return fail(res, 500, "totp_key_missing", `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.`);
+    if (mfaLocked(req, res)) return;
 
     const step = totp.verifyTotp(secret, (req.body || {}).code, {
       afterStep: req.actor.totp_last_step ?? null,
     });
     if (step == null) {
       await audit.record(req, { action: "staff.step_up_failed", subjectType: "staff", subjectId: req.actor.id });
+      await mfaFailed(req);
       return fail(res, 401, "bad_code", "That code is not valid or was already used.");
     }
+    auth.resetFailures(mfaKey(req.actor));
     staffStore.update(req.actor.id, { totp_last_step: step });
     await auth.markSessionMfa(req.token);
     await audit.record(req, { action: "staff.step_up", subjectType: "staff", subjectId: req.actor.id });
@@ -313,8 +354,18 @@ async function register(router) {
 
   router.post("/api/v1/staff/password", auth.requireAuth, async (req, res) => {
     const { current, next: nextPw } = req.body || {};
-    if (!auth.verifyPassword(current || "", req.actor.password_hash))
+    // Wrong current passwords are capped like sign-in attempts, so a signed-in
+    // laptop left open is not an unlimited password-guessing oracle.
+    const pwKey = `pwchange:${req.actor.id}`;
+    const gate = auth.loginStatus(pwKey);
+    if (gate.locked)
+      return fail(res, 429, "locked", `Too many wrong passwords. Try again in ${Math.ceil(gate.retryAfterSec / 60)} minute(s).`,
+        { retryAfterSec: gate.retryAfterSec });
+    if (!auth.verifyPassword(String(current || ""), req.actor.password_hash)) {
+      auth.recordFailure(pwKey);
       return fail(res, 401, "bad_credentials", "Current password is wrong.");
+    }
+    auth.resetFailures(pwKey);
     if (clean(nextPw).length < 12)
       return fail(res, 400, "weak", "Password must be at least 12 characters.");
     staffStore.update(req.actor.id, {
