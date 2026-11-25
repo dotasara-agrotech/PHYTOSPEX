@@ -12,7 +12,7 @@
 //
 // A number, once issued, is never reused and never edited. Corrections are
 // credit notes (I10), not rewrites.
-const { get, run } = require("./db");
+const { get } = require("./db");
 const { financialYear } = require("./money");
 
 /** Document series. Prefixes are configurable per deployment via settings. */
@@ -35,11 +35,18 @@ async function nextNumber(type, date = new Date(), { prefixOverride = null } = {
   if (!series) throw new Error(`Unknown document series: ${type}`);
   const fy = financialYear(date);
 
-  const row = await get("SELECT value FROM sequence WHERE name = ? AND fy = ?", series.seq, fy);
-  const nextVal = (row ? row.value : 0) + 1;
-
-  if (row) await run("UPDATE sequence SET value = ? WHERE name = ? AND fy = ?", nextVal, series.seq, fy);
-  else await run("INSERT INTO sequence(name, fy, value) VALUES(?,?,?)", series.seq, fy, nextVal);
+  // ONE atomic statement. This was read-then-write, so two documents issued at
+  // the same moment both read N and both took N+1: the second then died on the
+  // unique number with a 500, or, in a series without that constraint, went
+  // out under a duplicate number. The upsert takes a row lock held until the
+  // transaction ends, so a concurrent issuer waits, and a rollback still hands
+  // the number back.
+  const row = await get(
+    `INSERT INTO sequence(name, fy, value) VALUES(?, ?, 1)
+     ON CONFLICT (name, fy) DO UPDATE SET value = sequence.value + 1
+     RETURNING value`,
+    series.seq, fy);
+  const nextVal = Number(row.value);
 
   const prefix = prefixOverride || series.prefix;
   return {

@@ -58,15 +58,27 @@ async function register(router) {
         `That is more than the ${money.fmtINR(balance)} outstanding. Record the exact amount, or raise a credit note.`,
         { balancePaise: balance, balanceInr: money.toRupees(balance) });
 
+    const payDate = clean(b.date) || new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(payDate) || Number.isNaN(Date.parse(`${payDate}T00:00:00Z`))
+        || payDate > new Date(Date.now() + 86_400_000).toISOString().slice(0, 10))
+      return fail(res, 400, "invalid", "date must be a real date as YYYY-MM-DD, not in the future.");
+
     const p = {
       id: uid(), invoice_id: inv.id,
-      date: clean(b.date) || new Date().toISOString().slice(0, 10),
+      date: payDate,
       amount_paise: amount, mode, ref_no: clean(b.refNo) || null,
       notes: clean(b.notes) || null, created_at: nowIso(),
       receipt_no: null,
     };
 
     await tx(async () => {
+      // Lock the invoice and re-add what is paid INSIDE the transaction. The
+      // balance check above ran outside it, so two payments recorded at once
+      // could each see the full balance and together pay more than the total.
+      await get("SELECT id FROM invoice WHERE id = ? FOR UPDATE", inv.id);
+      const paidNow = await paidFor(inv.id);
+      if (amount > inv.total_paise - paidNow)
+        throw Object.assign(new Error("Another payment was just recorded against this invoice and this one would overpay it. Nothing was recorded."), { status: 409 });
       // The receipt number is allocated in the SAME transaction as the payment,
       // for the same reason an invoice number is (see lib/numbering.js): a
       // failed insert must roll the counter back rather than burn a number on a
@@ -75,7 +87,7 @@ async function register(router) {
       await run(`INSERT INTO payment(id, invoice_id, date, amount_paise, mode, ref_no, notes, created_at, receipt_no)
            VALUES(?,?,?,?,?,?,?,?,?)`,
         p.id, p.invoice_id, p.date, p.amount_paise, p.mode, p.ref_no, p.notes, p.created_at, p.receipt_no);
-      await run("UPDATE invoice SET status = ? WHERE id = ?", statusFor(inv, already + amount), inv.id);
+      await run("UPDATE invoice SET status = ? WHERE id = ?", statusFor(inv, paidNow + amount), inv.id);
     });
 
     await audit.record(req, {

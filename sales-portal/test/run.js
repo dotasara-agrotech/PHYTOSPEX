@@ -873,6 +873,120 @@ function makeStaff(email, role, password = "staff-password-1234") {
   // money view is WITHHELD from a role this portal deliberately keeps out of
   // collections, and says so rather than returning a customer with a blank
   // balance that reads as "nothing owed".
+  section("Security phase 3: money");
+  const issue = (body) => call("POST", "/api/v1/invoices", { token: owner, body: { customerId: sameState.id, ...body } });
+  const freshSerial = async (sn) => dbmod.run(
+    "INSERT INTO serial_unit(id, serial_no, product_id, status, created_at) VALUES(?,?,?,?,?)",
+    uid(), sn, product.id, "in_stock", nowIso());
+
+  await check("a typed unit price must be a positive number", async () => {
+    for (const bad of [-100, 0, "abc", 1e13]) {
+      const r = await issue({ lines: [{ productId: product.id, qty: 1, unitPricePaise: bad }] });
+      assert.strictEqual(r.status, 400, `unitPricePaise ${bad} was accepted: ${JSON.stringify(r.body)}`);
+    }
+  });
+
+  await check("a non-numeric discount is refused, not turned into NaN", async () => {
+    const r = await issue({ lines: [{ productId: product.id, qty: 1, discountPaise: "lots" }] });
+    assert.strictEqual(r.status, 400, JSON.stringify(r.body));
+  });
+
+  await check("quantities must be positive, bounded, and whole for a device", async () => {
+    for (const qty of [0, -1, 1.5, 1e9, "x"]) {
+      const r = await issue({ lines: [{ productId: product.id, qty }] });
+      assert.strictEqual(r.status, 400, `qty ${qty} was accepted`);
+    }
+  });
+
+  await check("place of supply must be a real state code", async () => {
+    const r = await issue({ placeOfSupplyState: "ZZ", lines: [{ productId: product.id, qty: 1 }] });
+    assert.strictEqual(r.status, 400, "a made-up state silently switched the invoice to IGST");
+  });
+
+  await check("an invoice date must be real and not in the future", async () => {
+    for (const date of ["2026-02-30", "not-a-date", "2999-01-01"]) {
+      const r = await issue({ date, lines: [{ productId: product.id, qty: 1 }] });
+      assert.strictEqual(r.status, 400, `date ${date} was accepted`);
+    }
+  });
+
+  await check("every line is written before the invoice is returned", async () => {
+    const r = await issue({ lines: [{ productId: product.id, qty: 1 }, { productId: product.id, qty: 2 }] });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const n = (await dbmod.get("SELECT COUNT(*) AS n FROM invoice_line WHERE invoice_id = ?", r.body.invoice.id)).n;
+    assert.strictEqual(Number(n), 2, "lines were still being written after the response");
+    assert.strictEqual(r.body.invoice.lines.length, 2);
+  });
+
+  await check("a price other than the catalogue's is recorded in the audit trail", async () => {
+    const r = await issue({ lines: [{ productId: product.id, qty: 1, unitPricePaise: 1999900 }] });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const row = await dbmod.get("SELECT meta_json FROM audit WHERE action = 'invoice.issued' AND subject_id = ?", r.body.invoice.id);
+    const meta = JSON.parse(row.meta_json);
+    assert.strictEqual(meta.priceOverrides.length, 1);
+    assert.strictEqual(meta.priceOverrides[0].unitPaise, 1999900);
+  });
+
+  await check("two invoices racing for one serial: one wins, the other is refused", async () => {
+    await freshSerial("PHY-RACE-1");
+    const body = { lines: [{ productId: product.id, qty: 1, serials: ["PHY-RACE-1"] }] };
+    const [a, b] = await Promise.all([issue(body), issue(body)]);
+    const codes = [a.status, b.status].sort();
+    assert.deepStrictEqual(codes, [201, 409], `got ${codes}`);
+    const owners = await dbmod.all("SELECT invoice_id FROM invoice_line WHERE serial_ids_json LIKE ?", '%PHY-RACE-1%');
+    assert.strictEqual(owners.length, 1, "the serial is on two invoices");
+  });
+
+  await check("five invoices issued at once all succeed with distinct, consecutive numbers", async () => {
+    const rs = await Promise.all([1, 2, 3, 4, 5].map(() => issue({ lines: [{ productId: product.id, qty: 1 }] })));
+    assert.deepStrictEqual(rs.map((r) => r.status), [201, 201, 201, 201, 201], JSON.stringify(rs.map((r) => r.body)));
+    const seqs = rs.map((r) => Number(r.body.invoice.number.split("/").pop())).sort((a, b) => a - b);
+    assert.strictEqual(new Set(seqs).size, 5, "two invoices share a number");
+    assert.strictEqual(seqs[4] - seqs[0], 4, "the numbers are not consecutive");
+  });
+
+  await check("two payments racing for one balance cannot overpay", async () => {
+    const r = await issue({ lines: [{ productId: product.id, qty: 1 }] });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const inv = r.body.invoice;
+    const pay = () => call("POST", `/api/v1/invoices/${inv.id}/payments`,
+      { token: owner, body: { amountPaise: inv.total_paise, mode: "upi" } });
+    const [a, b] = await Promise.all([pay(), pay()]);
+    assert.deepStrictEqual([a.status, b.status].sort(), [201, 409], `got ${a.status}, ${b.status}`);
+    const paid = (await dbmod.get("SELECT COALESCE(SUM(amount_paise),0) AS s FROM payment WHERE invoice_id = ?", inv.id)).s;
+    assert.strictEqual(Number(paid), inv.total_paise, "more than the invoice total was recorded");
+  });
+
+  await check("a payment date must be real and not in the future", async () => {
+    const r = await issue({ lines: [{ productId: product.id, qty: 1 }] });
+    const p = await call("POST", `/api/v1/invoices/${r.body.invoice.id}/payments`,
+      { token: owner, body: { amountPaise: 100, mode: "upi", date: "2999-12-31" } });
+    assert.strictEqual(p.status, 400);
+  });
+
+  await check("the database itself refuses impossible money rows", async () => {
+    await assert.rejects(dbmod.run(
+      "INSERT INTO payment(id, invoice_id, date, amount_paise, mode, created_at) VALUES(?,?,?,?,?,?)",
+      uid(), "x", "2026-01-01", -500, "upi", nowIso()), /payment_amount_positive/);
+    await assert.rejects(dbmod.run("UPDATE product SET price_paise = -1 WHERE id = ?", product.id), /product_price_nonneg/);
+  });
+
+  await check("a product's price cannot be edited to a negative amount", async () => {
+    const r = await call("PATCH", `/api/v1/products/${product.id}`, { token: owner, body: { pricePaise: -5 } });
+    assert.strictEqual(r.status, 400);
+  });
+
+  await check("SQL injection in ids and serials finds nothing and breaks nothing", async () => {
+    const payloads = ["' OR '1'='1", "1; DROP TABLE invoice; --", "x' UNION SELECT * FROM staff_session --"];
+    for (const p of payloads) {
+      const e = encodeURIComponent(p);
+      assert.strictEqual((await call("GET", `/api/v1/invoices/${e}`, { token: owner })).status, 404);
+      assert.strictEqual((await call("GET", `/api/v1/serials/${e}`, { token: owner })).status, 404);
+      assert.strictEqual((await issue({ customerId: p, lines: [{ productId: product.id, qty: 1 }] })).status, 400);
+    }
+    assert.ok((await dbmod.get("SELECT COUNT(*) AS n FROM invoice")).n > 0, "the invoice table is still there");
+  });
+
   section("Customer 360 (I25)");
 
   await check("a manager sees invoices, money and units in one call", async () => {
