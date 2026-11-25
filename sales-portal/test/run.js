@@ -418,6 +418,76 @@ function makeStaff(email, role, password = "staff-password-1234") {
   });
 
   // ───────────────────────────────────── session hardening (B08)
+  section("Security phase 2: sign-in limits");
+
+  await check("five wrong passwords lock sign-in, and the right password is then refused", async () => {
+    makeStaff("lockme@test.local", "viewer");
+    for (let i = 0; i < 5; i++)
+      assert.strictEqual((await call("POST", "/api/v1/staff/login",
+        { body: { email: "lockme@test.local", password: `wrong-${i}` } })).status, 401);
+    const r = await call("POST", "/api/v1/staff/login",
+      { body: { email: "LockMe@test.local ", password: "staff-password-1234" } });
+    assert.strictEqual(r.status, 429, "the lock must hold, whatever the case or spacing of the email");
+  });
+
+  await check("an account disabled on the shared Accounts screen is refused here", async () => {
+    makeStaff("gone@test.local", "viewer");
+    const tok = await login("gone@test.local", "staff-password-1234");
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: tok })).status, 200);
+    const who = dbmod.staff.byEmail("gone@test.local");
+    // Disable it the way the HR Accounts screen does: on the shared identity record.
+    require("../../shared/identity/store").createIdentityStore({ file: dbmod.IDENTITY_FILE, service: "hr" })
+      .updateAny(who.id, { disabledAt: new Date().toISOString() });
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: tok })).status, 401, "a live session must stop working");
+    const again = await call("POST", "/api/v1/staff/login", { body: { email: "gone@test.local", password: "staff-password-1234" } });
+    assert.strictEqual(again.status, 401, "and the password must no longer sign in");
+  });
+
+  await check("wrong authenticator codes lock the account, and the right code is then refused", async () => {
+    makeStaff("guess@test.local", "viewer");
+    await login("guess@test.local", "staff-password-1234"); // enrol
+    const r = await call("POST", "/api/v1/staff/login", { body: { email: "guess@test.local", password: "staff-password-1234" } });
+    const half = r.body.token;
+    for (let i = 0; i < 4; i++) {
+      const bad = await call("POST", "/api/v1/staff/totp/verify", { token: half, body: { code: "000000" } });
+      assert.strictEqual(bad.status, 401);
+    }
+    const fifth = await call("POST", "/api/v1/staff/totp/verify", { token: half, body: { code: "000000" } });
+    assert.strictEqual(fifth.status, 401);
+    // The half session is ended on the locking attempt; a fresh one is refused too.
+    const again = await call("POST", "/api/v1/staff/login", { body: { email: "guess@test.local", password: "staff-password-1234" } });
+    const locked = await call("POST", "/api/v1/staff/totp/verify",
+      { token: again.body.token, body: { code: codeAt(secrets.get("guess@test.local"), 30) } });
+    assert.strictEqual(locked.status, 429, "a correct code must not get through while locked");
+    const rec = await call("POST", "/api/v1/staff/totp/recovery",
+      { token: again.body.token, body: { code: secrets.get("guess@test.local:recovery")[0] } });
+    assert.strictEqual(rec.status, 429, "recovery codes share the same lock");
+  });
+
+  await check("a password-only session expires after a few minutes", async () => {
+    const r = await call("POST", "/api/v1/staff/login", { body: { email: "mfa@test.local", password: "staff-password-1234" } });
+    await ageSession(r.body.token, { createdMsAgo: 11 * 60_000, lastSeenMsAgo: 11 * 60_000 });
+    const v = await call("POST", "/api/v1/staff/totp/verify", { token: r.body.token, body: { code: "000000" } });
+    assert.strictEqual(v.status, 401);
+    assert.strictEqual(v.body.error, "session_expired");
+  });
+
+  await check("wrong current passwords on password change lock out", async () => {
+    makeStaff("pwlock@test.local", "viewer");
+    const tok = await login("pwlock@test.local", "staff-password-1234");
+    for (let i = 0; i < 5; i++)
+      assert.strictEqual((await call("POST", "/api/v1/staff/password",
+        { token: tok, body: { current: `guess-${i}`, next: "new-password-123456" } })).status, 401);
+    const r = await call("POST", "/api/v1/staff/password",
+      { token: tok, body: { current: "staff-password-1234", next: "new-password-123456" } });
+    assert.strictEqual(r.status, 429);
+  });
+
+  await check("sign-in hashes the password even for an unknown email", () => {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "..", "routes", "staff.js"), "utf8");
+    assert.match(src, /verifyPassword\(String\(password \|\| ""\), staff \? staff\.password_hash : DUMMY_HASH\)/);
+  });
+
   section("Session hardening (B08)");
 
   await check("the bearer token is NEVER stored — only its hash", async () => {
