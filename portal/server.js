@@ -68,6 +68,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// A hash no password matches; see the grower login route.
+const GROWER_DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString("hex"));
+
 // --- auth helpers ---
 function bearer(req) {
   const h = req.get("authorization") || "";
@@ -189,8 +192,6 @@ app.post("/api/v1/auth/register", async (req, res) => {
   const { name, email, password, orgCode, consent, firebaseIdToken } = req.body || {};
   if (!email || !password || password.length < 6)
     return res.status(400).json({ error: "invalid", message: "Email and a 6+ char password are required." });
-  if (db.findUserByEmail(email))
-    return res.status(409).json({ error: "exists", message: "An account with this email already exists." });
 
   // Verified phone, or no account. Degrading to "sign up without a phone" when
   // Firebase is unconfigured would mean the gate silently disappears the moment
@@ -208,6 +209,11 @@ app.post("/api/v1/auth/register", async (req, res) => {
     // attempt and tells an honest user nothing they can act on.
     return res.status(401).json({ error: "phone_unverified", message: "That phone number could not be verified. Request a new code and try again." });
   }
+
+  // Checked only AFTER the phone is proven. Asked first, this route told anyone
+  // on the internet whether an email had an account, with no proof of anything.
+  if (db.findUserByEmail(email))
+    return res.status(409).json({ error: "exists", message: "An account with this email already exists." });
 
   const existingPhone = db.findUserByPhone(phone);
   if (existingPhone)
@@ -262,7 +268,10 @@ app.post("/api/v1/auth/login", (req, res) => {
     return res.status(429).json({ error: "too_many_attempts", message: `Too many failed sign-in attempts. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`, retryAfterSec: gate.retryAfterSec });
   }
   const user = findByIdentifier(identifier);
-  if (!user || !verifyPassword(password || "", user.passwordHash)) {
+  // Always run the password hash, even for an unknown account, so a wrong
+  // email or number takes as long as a wrong password and reveals nothing.
+  const passwordOk = verifyPassword(String(password || ""), user ? user.passwordHash : GROWER_DUMMY_HASH);
+  if (!user || !passwordOk) {
     const after = loginGuard.recordFailure(email);
     if (after.locked) {
       res.setHeader("Retry-After", String(after.retryAfterSec));
@@ -316,6 +325,13 @@ app.post("/api/v1/auth/password/reset", async (req, res) => {
     db.clearTokensForUser(user.id);
     db.logEvent("grower.password_reset", `${user.name} reset their password by phone`, user.orgId);
   }
+  res.json({ ok: true });
+});
+
+// Sign out of this device. The app forgets its token, but until now the server
+// kept it valid forever, so a copied token outlived every sign-out.
+app.post("/api/v1/auth/logout", requireAuth, (req, res) => {
+  db.clearToken(bearer(req));
   res.json({ ok: true });
 });
 

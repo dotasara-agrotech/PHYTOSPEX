@@ -234,6 +234,74 @@ const call = async (method, url, { token, body, headers } = {}) => {
     assert.notStrictEqual(r.body.sessions[0].id, staffTok, "the id must be a hash, not the token");
   });
 
+  console.log("\nSecurity phase 2: staff sign-in limits");
+  const { hashPassword } = require("../auth.js");
+  const hq = db.allStaff().find((s) => s.email === "smoke@test.local").orgId;
+  const mkStaff = (email) => db.addStaff({
+    id: require("crypto").randomUUID(), email, name: email, role: "staff", orgId: hq,
+    passwordHash: hashPassword("phase2-password-123"), mustChangePassword: false, createdAt: new Date().toISOString(),
+  });
+  const signInFull = async (email) => {
+    const r = await call("POST", "/api/v1/staff/login", { body: { email, password: "phase2-password-123" } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const e = await call("POST", "/api/v1/staff/totp/enrol", { token: r.body.token });
+    const secret = e.body.secret.replace(/\s/g, "");
+    const c = await call("POST", "/api/v1/staff/totp/confirm", { token: r.body.token, body: { code: totp.totp(secret) } });
+    assert.strictEqual(c.status, 200, JSON.stringify(c.body));
+    return { token: r.body.token, secret };
+  };
+
+  await check("an account disabled on the shared Accounts screen is refused here", async () => {
+    mkStaff("p2gone@test.local");
+    const s = await signInFull("p2gone@test.local");
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: s.token })).status, 200);
+    const who = db.allStaff().find((x) => x.email === "p2gone@test.local");
+    db.identityStore.updateAny(who.id, { disabledAt: new Date().toISOString() });
+    assert.strictEqual((await call("GET", "/api/v1/staff/me", { token: s.token })).status, 401, "a live session must stop");
+    const again = await call("POST", "/api/v1/staff/login", { body: { email: "p2gone@test.local", password: "phase2-password-123" } });
+    assert.strictEqual(again.status, 401, "and the password must no longer sign in");
+  });
+
+  await check("wrong authenticator codes lock the account, and the right code is then refused", async () => {
+    mkStaff("p2guess@test.local");
+    const s = await signInFull("p2guess@test.local");
+    const r = await call("POST", "/api/v1/staff/login", { body: { email: "p2guess@test.local", password: "phase2-password-123" } });
+    for (let i = 0; i < 5; i++)
+      assert.strictEqual((await call("POST", "/api/v1/staff/totp/verify", { token: r.body.token, body: { code: "000000" } })).status, 401);
+    const again = await call("POST", "/api/v1/staff/login", { body: { email: "p2guess@test.local", password: "phase2-password-123" } });
+    const good = totp.totp(s.secret, { time: Math.floor(Date.now() / 1000) + 30 });
+    const locked = await call("POST", "/api/v1/staff/totp/verify", { token: again.body.token, body: { code: good } });
+    assert.strictEqual(locked.status, 429, "a correct code must not get through while locked");
+  });
+
+  await check("a password-only session expires after a few minutes", async () => {
+    mkStaff("p2slow@test.local");
+    await signInFull("p2slow@test.local");
+    const r = await call("POST", "/api/v1/staff/login", { body: { email: "p2slow@test.local", password: "phase2-password-123" } });
+    const raw = JSON.parse(fs.readFileSync(process.env.STORE_FILE, "utf8"));
+    raw.staffSessions[policy.hashToken(r.body.token)].createdAt = new Date(Date.now() - 11 * 60_000).toISOString();
+    fs.writeFileSync(process.env.STORE_FILE, JSON.stringify(raw, null, 2));
+    const v = await call("POST", "/api/v1/staff/totp/verify", { token: r.body.token, body: { code: "000000" } });
+    assert.strictEqual(v.status, 401);
+    assert.strictEqual(v.body.error, "session_expired");
+  });
+
+  await check("wrong current passwords on password change lock out", async () => {
+    mkStaff("p2pw@test.local");
+    const s = await signInFull("p2pw@test.local");
+    for (let i = 0; i < 5; i++)
+      assert.strictEqual((await call("POST", "/api/v1/staff/password",
+        { token: s.token, body: { current: `guess-${i}`, next: "new-password-12345" } })).status, 401);
+    const r = await call("POST", "/api/v1/staff/password",
+      { token: s.token, body: { current: "phase2-password-123", next: "new-password-12345" } });
+    assert.strictEqual(r.status, 429);
+  });
+
+  await check("staff and grower sign-in hash the password even for an unknown account", () => {
+    assert.match(fs.readFileSync(path.join(__dirname, "..", "staff.js"), "utf8"), /member \? member\.passwordHash : DUMMY_HASH/);
+    assert.match(fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8"), /user \? user\.passwordHash : GROWER_DUMMY_HASH/);
+  });
+
   console.log("\nAdvisory corpus (the moat)");
   await check("the agronomy corpus loads and grounds a scan", () => {
     const advisory = require("../advisory.js");

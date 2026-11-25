@@ -224,6 +224,66 @@ const call = async (method, url, body) => {
     assert.strictEqual(r.status, 200, "a stranger's number answered differently — that is a customer oracle");
   });
 
+  console.log("Security phase 2: grower sessions");
+
+  const authed = async (method, url, token, body) => {
+    const res = await fetch(base + url, {
+      method,
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let json = null;
+    try { json = await res.json(); } catch { /* non-JSON */ }
+    return { status: res.status, body: json };
+  };
+  const storeNow = () => JSON.parse(fs.readFileSync(process.env.STORE_FILE, "utf8"));
+  const { hashToken } = require("../../shared/identity/session");
+
+  let tok;
+  await check("a grower token is stored only as a hash", async () => {
+    const r = await call("POST", "/api/v1/auth/register", {
+      name: "Ravi", email: "ravi@example.com", password: "field-pass-2", firebaseIdToken: idToken("+919876500777"),
+    });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    tok = r.body.token;
+    const raw = fs.readFileSync(process.env.STORE_FILE, "utf8");
+    assert.ok(!raw.includes(tok), "the bearer token is sitting in the store in plain text");
+    assert.ok(storeNow().tokens[hashToken(tok)], "its hash should be there instead");
+    assert.strictEqual((await authed("GET", "/api/v1/auth/me", tok)).status, 200);
+  });
+
+  await check("a token issued before the upgrade keeps working and is moved under its hash", async () => {
+    const legacy = crypto.randomBytes(24).toString("hex");
+    const st = storeNow();
+    const uid = st.users.find((u) => u.email === "ravi@example.com").id;
+    st.tokens[legacy] = uid;
+    fs.writeFileSync(process.env.STORE_FILE, JSON.stringify(st));
+    assert.strictEqual((await authed("GET", "/api/v1/auth/me", legacy)).status, 200);
+    const after = storeNow();
+    assert.ok(!(legacy in after.tokens), "the raw token must be gone from the store");
+    assert.ok(after.tokens[hashToken(legacy)], "and kept under its hash");
+  });
+
+  await check("a grower token stops working after its age limit", async () => {
+    const st = storeNow();
+    st.tokens[hashToken(tok)].createdAt = new Date(Date.now() - 91 * 86_400_000).toISOString();
+    fs.writeFileSync(process.env.STORE_FILE, JSON.stringify(st));
+    assert.strictEqual((await authed("GET", "/api/v1/auth/me", tok)).status, 401);
+  });
+
+  await check("sign-out ends the token on the server", async () => {
+    const r = await call("POST", "/api/v1/auth/login", { identifier: "ravi@example.com", password: "field-pass-2" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual((await authed("POST", "/api/v1/auth/logout", r.body.token)).status, 200);
+    assert.strictEqual((await authed("GET", "/api/v1/auth/me", r.body.token)).status, 401);
+  });
+
+  await check("registration does not reveal whether an email exists without a proven phone", async () => {
+    const r = await call("POST", "/api/v1/auth/register", { name: "x", email: "ravi@example.com", password: "field-pass-3" });
+    assert.strictEqual(r.status, 401, "an unproven caller must learn nothing about the email");
+    assert.notStrictEqual(r.body.error, "exists");
+  });
+
   server.close();
   console.log("\n────────────────────────────────────────────────────");
   if (failures.length) {
