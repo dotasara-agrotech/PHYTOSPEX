@@ -31,7 +31,7 @@ const crypto = require("crypto");
 const db = require("../lib/db");
 const rbac = require("../lib/rbac");
 const letters = require("../lib/letters");
-const { docNumberFor, organisation } = require("./letters");
+const { docNumberFor, organisation, declaredParams } = require("./letters");
 const { zip, safeName } = require("../../shared/zip");
 
 const MAX_BATCH = 200;
@@ -93,7 +93,11 @@ function register(app, audit, requireAuth) {
         problems,
       });
 
-    const params = (b.params && typeof b.params === "object") ? { ...b.params } : {};
+    // Only the fields this kind declares, as for a single letter: the register
+    // stores these params, so anything else in the request stays out of it.
+    const declared = declaredParams(kind, (b.params && typeof b.params === "object") ? b.params : {});
+    if (declared.error) return res.status(400).json(declared.error);
+    const params = declared.params;
     const missing = (kind.needs || []).filter((f) => !clean(params[f]));
     if (missing.length)
       return res.status(400).json({ error: "missing_params", message: `This letter needs ${missing.join(", ")}.`, missing });

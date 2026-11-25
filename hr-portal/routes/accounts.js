@@ -132,6 +132,20 @@ function register(app, audit, requireAuth, db) {
 
     const existing = store.findAnyByEmail(email);
 
+    // Adding a portal to an existing person is fine; CHANGING a level they
+    // already hold is not this route's job. Without this check an admin could
+    // "create" an account with a superadmin's email and quietly demote them to
+    // staff, skipping every rank and last-superadmin rule the PATCH route has.
+    if (existing) {
+      const held = (store.portfolioOf(existing.id) || { grants: {} }).grants;
+      const clash = requested.find(([svc]) => held[svc]);
+      if (clash)
+        return res.status(409).json({
+          error: "already_granted",
+          message: `${email} already has ${SERVICE_LABEL[clash[0]]} access as ${levels.LABEL[held[clash[0]]] || held[clash[0]]}. Change their level from their row instead.`,
+        });
+    }
+
     // Creating through the HR store gives them an `hr` grant by default, so
     // start from whichever portal was actually requested and fix up after.
     const [firstSvc, firstLvl] = requested[0];

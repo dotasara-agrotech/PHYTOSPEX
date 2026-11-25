@@ -22,6 +22,10 @@ const policy = require("../../shared/identity/session");
 // operator says otherwise (HR_SESSION_IDLE_MINUTES / HR_SESSION_MAX_HOURS).
 const LIMITS = policy.limitsFromEnv("HR");
 
+// A hash nobody's password matches, so an unknown email costs the same scrypt
+// work as a real one (see the login route).
+const DUMMY_HASH = hashPassword(require("crypto").randomBytes(16).toString("hex"));
+
 // The only routes reachable while a password change is outstanding: comply,
 // check who you are, or leave. Everything else is refused by requireAuth.
 const PASSWORD_EXEMPT = new Set([
@@ -174,7 +178,11 @@ function register(app, audit) {
       });
 
     const account = email && db.findAccountByEmail(email);
-    if (!account || account.disabledAt || !verifyPassword(password || "", account.passwordHash)) {
+    // Always run the password hash, even for an unknown email. Skipping it made
+    // a wrong email answer measurably faster than a wrong password, which
+    // tells a stranger which addresses have accounts here.
+    const passwordOk = verifyPassword(String(password || ""), account ? account.passwordHash : DUMMY_HASH);
+    if (!account || account.disabledAt || !passwordOk) {
       const after = guard.recordFailure(email);
       if (after.justLocked)
         audit.record(req, {
@@ -420,8 +428,27 @@ function register(app, audit) {
 
   app.post("/api/v1/auth/password", requireAuth, (req, res) => {
     const { current, next: nextPw } = req.body || {};
-    if (!verifyPassword(current || "", req.actor.passwordHash))
+    // Wrong current passwords are capped like sign-in attempts. Otherwise an
+    // unattended, signed-in laptop is an unlimited password-guessing oracle.
+    const pwKey = `pwchange:${req.actor.id}`;
+    const gate = guard.status(pwKey);
+    if (gate.locked)
+      return res.status(429).json({
+        error: "locked",
+        message: `Too many wrong passwords. Try again in ${Math.ceil(gate.retryAfterSec / 60)} minute(s).`,
+        retryAfterSec: gate.retryAfterSec,
+      });
+    if (!verifyPassword(String(current || ""), req.actor.passwordHash)) {
+      const after = guard.recordFailure(pwKey);
+      if (after.justLocked)
+        audit.record(req, {
+          action: "auth.password_change_locked", outcome: "denied",
+          subjectType: "account", subjectId: req.actor.id,
+          detail: `Locked after ${guard.config.MAX_ATTEMPTS} wrong current passwords`,
+        });
       return res.status(401).json({ error: "bad_credentials", message: "Current password is wrong." });
+    }
+    guard.reset(pwKey);
     if (!nextPw || String(nextPw).length < 12)
       return res.status(400).json({
         error: "weak",
