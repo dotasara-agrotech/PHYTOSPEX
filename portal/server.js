@@ -23,6 +23,7 @@ const loginGuard = require("./ratelimit");
 const { staticMiddleware: staticAssets } = require("../shared/http/static");
 
 const app = express();
+app.disable("x-powered-by"); // don't advertise the framework (HR does the same)
 const PORT = Number(process.env.PORT || 4000);
 const useTls = !!(process.env.TLS_KEY && process.env.TLS_CERT);
 const startedAt = Date.now();
@@ -42,6 +43,16 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
+  // Same policy HR and sales send. Every script and stylesheet this portal
+  // serves comes from its own origin (no inline <script>, no event-handler
+  // attributes, no eval), and Firebase token checks happen server-side, so
+  // nothing here needs a third-party origin. The browser APIs below are unused.
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; " +
+      "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+  );
+  res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=()");
   if (useTls || req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   // API responses carry scan results and grower contact details. HR and sales
   // have said `no-store, private` on theirs since B02; this portal said nothing

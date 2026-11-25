@@ -477,6 +477,18 @@ const call = async (method, url, { token, body, headers } = {}) => {
     assert.strictEqual(r.headers.get("x-content-type-options"), "nosniff");
   });
 
+  await check("a Content-Security-Policy allows only this site's own scripts", async () => {
+    const csp = (await call("GET", "/")).headers.get("content-security-policy") || "";
+    assert.match(csp, /script-src 'self'(;|$)/, csp);
+    assert.match(csp, /frame-ancestors 'none'/, csp);
+    assert.doesNotMatch(csp, /unsafe-eval|script-src[^;]*unsafe-inline/, csp);
+  });
+
+  await check("the framework is not advertised (no X-Powered-By)", async () => {
+    const r = await call("GET", "/healthz");
+    assert.strictEqual(r.headers.get("x-powered-by"), null);
+  });
+
   server.close();
   const total = pass + failures.length;
   console.log(`\n${"─".repeat(52)}`);

@@ -115,8 +115,13 @@ function createServerHandler(router, { onError, staticHandler } = {}) {
     } catch (e) {
       if (onError) onError(e, req);
       const status = e.status || 500;
+      // A thrown error with a status was raised on purpose and its message is
+      // written for the user. Anything else is unexpected (a database or code
+      // error) and its text can name tables, columns or file paths, so it goes
+      // to the log via onError and the client gets a generic line.
       if (!res.writableEnded)
-        fail(res, status, status === 500 ? "server_error" : "bad_request", e.message || "Unexpected error.");
+        fail(res, status, status >= 500 ? "server_error" : "bad_request",
+          e.status && status < 500 ? (e.message || "Bad request.") : "Something went wrong. Please try again.");
     }
   };
 }
