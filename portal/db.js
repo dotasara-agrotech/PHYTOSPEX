@@ -17,6 +17,13 @@ const FLEET_FILE = path.join(path.dirname(FILE), "fleet-model.json");
 // and sales portals.
 const { hashToken, shouldTouch } = require("../shared/identity/session");
 
+// Grower app sign-ins last this long, then the farmer signs in again. Long on
+// purpose: the app is used in the field, offline for days, by people who should
+// not be asked for a password every week.
+const GROWER_SESSION_MS = Math.max(1, Number(process.env.GROWER_SESSION_DAYS || 90)) * 86_400_000;
+/** Who a stored token belongs to, for both the old (string) and new (object) shapes. */
+const tokenOwner = (v) => (v && typeof v === "object" ? v.userId : v);
+
 // B04 — staff IDENTITY (email, password, second factor) is no longer kept in
 // this file. It lives in the shared store below, so one person has one account
 // and ONE authenticator entry across the grower, HR and sales portals. What
@@ -120,21 +127,47 @@ module.exports = {
     const d = read();
     const before = d.users.length;
     d.users = d.users.filter((u) => u.id !== id);
-    Object.keys(d.tokens).forEach((t) => { if (d.tokens[t] === id) delete d.tokens[t]; });
+    Object.keys(d.tokens).forEach((t) => { if (tokenOwner(d.tokens[t]) === id) delete d.tokens[t]; });
     write(d);
     return before !== d.users.length;
   },
   // --- grower tokens ---
+  //
+  // Stored under the token's SHA-256, never the token itself, so a copy of the
+  // store holds no usable sign-ins (staff sessions have worked this way since
+  // B08; grower tokens were missed). Each one carries its creation time and
+  // stops working after GROWER_SESSION_DAYS.
+  //
+  // Tokens issued before this change sit under their raw value. They are moved
+  // under their hash the first time they are used, and given a fresh clock, so
+  // nobody already signed in on the app is thrown out by the upgrade.
   setToken(token, userId) {
     const d = read();
-    d.tokens[token] = userId;
+    d.tokens[hashToken(token)] = { userId, createdAt: new Date().toISOString() };
     write(d);
   },
   userIdForToken(token) {
-    return read().tokens[token] || null;
+    if (!token) return null;
+    const d = read();
+    const key = hashToken(token);
+    let rec = d.tokens[key];
+    if (!rec && typeof d.tokens[token] === "string") {
+      rec = { userId: d.tokens[token], createdAt: new Date().toISOString() };
+      delete d.tokens[token];
+      d.tokens[key] = rec;
+      write(d);
+    }
+    if (!rec || typeof rec !== "object") return null;
+    if (Date.now() - Date.parse(rec.createdAt) > GROWER_SESSION_MS) {
+      delete d.tokens[key];
+      write(d);
+      return null;
+    }
+    return rec.userId;
   },
   clearToken(token) {
     const d = read();
+    delete d.tokens[hashToken(token)];
     delete d.tokens[token];
     write(d);
   },
@@ -147,7 +180,7 @@ module.exports = {
   clearTokensForUser(userId) {
     const d = read();
     let n = 0;
-    Object.keys(d.tokens).forEach((t) => { if (d.tokens[t] === userId) { delete d.tokens[t]; n++; } });
+    Object.keys(d.tokens).forEach((t) => { if (tokenOwner(d.tokens[t]) === userId) { delete d.tokens[t]; n++; } });
     if (n) write(d);
     return n;
   },

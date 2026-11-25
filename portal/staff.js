@@ -88,6 +88,9 @@ function requireStaff(req, res, next) {
     hasSession: !!session,
     mfaOk: !!(session && session.mfaOk),
     accountExists: !!member,
+    // Disabling someone on the shared Accounts screen must end their access
+    // here too. This portal never asked, so a disabled person kept working.
+    accountDisabled: !!(member && member.disabledAt),
     totpEnabled: !!(member && member.totpEnabled),
     expired: session
       ? policy.expiryState({ createdAt: session.createdAt, lastSeenAt: session.lastSeenAt, ...LIMITS })
@@ -115,12 +118,25 @@ function requireStaff(req, res, next) {
 }
 
 /** Half guard: password verified, MFA not yet — ONLY the enrolment routes. */
+// A password-only session exists for one job: presenting the second factor. It
+// used to last as long as a full one, so a stolen password bought an open
+// window for code attempts. Now it lapses after a few minutes, as in HR.
+const PARTIAL_MAX_MS = Math.max(1, Number(process.env.PORTAL_PARTIAL_SESSION_MINUTES || 10)) * 60_000;
+
 function requirePartialStaff(req, res, next) {
   const t = bearer(req);
   const session = t ? db.getStaffSession(t) : null;
   const member = session ? db.findStaffById(session.staffId) : null;
-  if (!member) return res.status(401).json({ error: "unauthorized", message: "Staff sign-in required." });
+  if (!member || member.disabledAt) return res.status(401).json({ error: "unauthorized", message: "Staff sign-in required." });
+  if (!session.mfaOk && Date.now() - Date.parse(session.createdAt) > PARTIAL_MAX_MS) {
+    db.clearStaffToken(t);
+    return res.status(401).json({
+      error: "session_expired", reason: "partial",
+      message: "Too long since your password was entered. Sign in again.",
+    });
+  }
   req.staff = member;
+  req.staffSession = session;
   req.staffToken = t;
   next();
 }
@@ -139,6 +155,29 @@ function requireSuperadmin(req, res, next) {
   next();
 }
 
+// A hash nobody's password matches, so an unknown email costs the same work as
+// a real one and response time does not reveal which emails have accounts.
+const DUMMY_HASH = hashPassword(require("crypto").randomBytes(16).toString("hex"));
+
+// Second-factor attempts are capped per ACCOUNT with the sign-in limiter, as in
+// HR. Without it, anyone holding a password could try codes indefinitely. The
+// "mfa:" prefix keeps these counters apart from the email-keyed ones.
+const mfaKey = (member) => `mfa:${member.id}`;
+function mfaLocked(req, res) {
+  const gate = loginGuard.status(mfaKey(req.staff));
+  if (!gate.locked) return false;
+  lockedResponse(res, gate);
+  return true;
+}
+function mfaFailed(req) {
+  const after = loginGuard.recordFailure(mfaKey(req.staff));
+  if (after.justLocked) {
+    if (req.staffSession && !req.staffSession.mfaOk) db.clearStaffToken(req.staffToken);
+    db.logEvent("staff.mfa_locked",
+      `Second factor locked after ${loginGuard.config.MAX_ATTEMPTS} wrong codes for ${req.staff.email}`, req.staff.orgId);
+  }
+}
+
 function registerStaffRoutes(app) {
   app.post("/api/v1/staff/login", (req, res) => {
     const { email, password } = req.body || {};
@@ -148,7 +187,8 @@ function registerStaffRoutes(app) {
     if (gate.locked) return lockedResponse(res, gate);
 
     const member = email && db.findStaffByEmail(email);
-    if (!member || !verifyPassword(password || "", member.passwordHash)) {
+    const passwordOk = verifyPassword(String(password || ""), member ? member.passwordHash : DUMMY_HASH);
+    if (!member || !passwordOk || member.disabledAt) {
       const after = loginGuard.recordFailure(email);
       // Persist an event ONLY when a lockout actually triggers (rare) — never on
       // every attempt, or an attacker would amplify writes to the JSON store.
@@ -198,8 +238,13 @@ function registerStaffRoutes(app) {
   app.post("/api/v1/staff/totp/confirm", requirePartialStaff, (req, res) => {
     const pending = req.staff.totpPending ? totp.decryptSecret(req.staff.totpPending) : null;
     if (!pending) return res.status(400).json({ error: "no_pending", message: "Start enrolment first." });
+    if (mfaLocked(req, res)) return;
     const step = totp.verifyTotp(pending, (req.body || {}).code);
-    if (step == null) return res.status(401).json({ error: "bad_code", message: "That code is not valid." });
+    if (step == null) {
+      mfaFailed(req);
+      return res.status(401).json({ error: "bad_code", message: "That code is not valid." });
+    }
+    loginGuard.reset(mfaKey(req.staff));
 
     const codes = totp.generateRecoveryCodes();
     db.updateStaff(req.staff.id, {
@@ -224,10 +269,14 @@ function registerStaffRoutes(app) {
         error: "totp_key_missing",
         message: `The TOTP encryption key is unavailable — set ${totp.KEY_ENV}.`,
       });
+    if (mfaLocked(req, res)) return;
     // afterStep blocks replay of a code already used in this window.
     const step = totp.verifyTotp(secret, (req.body || {}).code, { afterStep: req.staff.totpLastStep ?? null });
-    if (step == null)
+    if (step == null) {
+      mfaFailed(req);
       return res.status(401).json({ error: "bad_code", message: "That code is not valid or was already used." });
+    }
+    loginGuard.reset(mfaKey(req.staff));
 
     db.updateStaff(req.staff.id, { totpLastStep: step });
     db.markStaffSessionMfa(req.staffToken);
@@ -236,8 +285,13 @@ function registerStaffRoutes(app) {
   });
 
   app.post("/api/v1/staff/totp/recovery", requirePartialStaff, (req, res) => {
+    if (mfaLocked(req, res)) return;
     const left = totp.consumeRecoveryCode(req.staff.recoveryCodes, (req.body || {}).code);
-    if (!left) return res.status(401).json({ error: "bad_code", message: "That recovery code is not valid." });
+    if (!left) {
+      mfaFailed(req);
+      return res.status(401).json({ error: "bad_code", message: "That recovery code is not valid." });
+    }
+    loginGuard.reset(mfaKey(req.staff));
     db.updateStaff(req.staff.id, { recoveryCodes: left });
     db.markStaffSessionMfa(req.staffToken);
     db.logEvent("staff.recovery_used", `${req.staff.name} used a recovery code`, req.staff.orgId);
@@ -308,8 +362,16 @@ function registerStaffRoutes(app) {
   // Change own password (revokes other sessions, keeps this one).
   app.post("/api/v1/staff/password", requireStaff, (req, res) => {
     const { current, next: nextPw } = req.body || {};
-    if (!verifyPassword(current || "", req.staff.passwordHash))
+    // Wrong current passwords are capped like sign-in attempts, so a signed-in
+    // laptop left open is not an unlimited password-guessing oracle.
+    const pwKey = `pwchange:${req.staff.id}`;
+    const gate = loginGuard.status(pwKey);
+    if (gate.locked) return lockedResponse(res, gate);
+    if (!verifyPassword(String(current || ""), req.staff.passwordHash)) {
+      loginGuard.recordFailure(pwKey);
       return res.status(401).json({ error: "bad_credentials", message: "Current password is wrong." });
+    }
+    loginGuard.reset(pwKey);
     if (!nextPw || nextPw.length < 8)
       return res.status(400).json({ error: "weak", message: "New password must be 8+ characters." });
     db.updateStaff(req.staff.id, { passwordHash: hashPassword(nextPw), mustChangePassword: false });
