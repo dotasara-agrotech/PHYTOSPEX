@@ -159,6 +159,29 @@ function docNumberFor(series, issuedOn) {
   return { docNo: `${prefix}/${series}/${fy}/${String(n).padStart(4, "0")}`, fy, seq: n };
 }
 
+/**
+ * Keep only the parameters this kind of letter declares (needs + optional).
+ * The register stores what survives, so copying the whole request body let a
+ * caller write any field they liked into a permanent record. Values must be
+ * plain text, numbers or yes/no, and short, except the notice body.
+ */
+const MAX_PARAM_CHARS = 2000;
+function declaredParams(kind, body) {
+  const allowed = new Set([...(kind.needs || []), ...(kind.optional || [])]);
+  const params = {};
+  for (const f of allowed) {
+    if (!Object.prototype.hasOwnProperty.call(body || {}, f)) continue;
+    const v = body[f];
+    if (v == null) continue;
+    if (!["string", "number", "boolean"].includes(typeof v))
+      return { error: { error: "invalid", message: `${f} must be text, a number or yes/no.`, fields: [f] } };
+    if (f !== "body" && String(v).length > MAX_PARAM_CHARS)
+      return { error: { error: "invalid", message: `${f} is longer than ${MAX_PARAM_CHARS} characters.`, fields: [f] } };
+    params[f] = v;
+  }
+  return { params };
+}
+
 /** Validate the request against the template's declared requirements. */
 function validate(kindKey, kind, emp, params) {
   const missing = kind.needs.filter((f) => params[f] == null || clean(params[f]) === "");
@@ -311,9 +334,9 @@ function register(app, audit, requireAuth) {
         message: "The issuing entity is not configured, so there is no letterhead to print on. Set it with PUT /api/v1/organisation first.",
       });
 
-    const params = { ...b };
-    delete params.employeeId; delete params.draft; delete params.emailTo;
-    delete params.signatoryName; delete params.signatoryRole;
+    const declared = declaredParams(kind, b);
+    if (declared.error) return res.status(400).json(declared.error);
+    const params = declared.params;
 
     const problem = validate(kindKey, kind, emp, params);
     if (problem) {
@@ -549,5 +572,5 @@ function register(app, audit, requireAuth) {
 // same gapless sequence — two allocators would eventually collide on a number.
 module.exports = {
   register, MONEY_FIELDS, FREE_TEXT_FIELDS, DATE_FIELDS, BOOL_FIELDS, FIELD_LABELS,
-  withoutUnstored, docNumberFor, organisation,
+  withoutUnstored, docNumberFor, organisation, declaredParams,
 };

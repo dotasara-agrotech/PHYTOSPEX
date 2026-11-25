@@ -1659,6 +1659,84 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
   });
 
   // ------------------------------------------------------------- headers
+  section("Security phase 2: access and sign-in");
+
+  await check("an admin cannot demote a superadmin by 'creating' their account again", async () => {
+    const made = await call("POST", "/api/v1/accounts", {
+      token: admin.token,
+      body: { email: "hradmin@test.local", name: "HR Admin", password: "hr-admin-issued-pw-77", grants: { hr: "admin" } },
+    });
+    assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+    const first = await signIn("hradmin@test.local", "hr-admin-issued-pw-77");
+    const changed = await call("POST", "/api/v1/auth/password", {
+      token: first.token, body: { current: "hr-admin-issued-pw-77", next: "hr-admin-chosen-pw-88" },
+    });
+    assert.strictEqual(changed.status, 200, JSON.stringify(changed.body));
+    const hrAdminToken = changed.body.token;
+
+    const r = await call("POST", "/api/v1/accounts", {
+      token: hrAdminToken,
+      body: { email: "admin@test.local", password: "anything-long-enough-1", grants: { hr: "staff" } },
+    });
+    assert.strictEqual(r.status, 409, JSON.stringify(r.body));
+    assert.strictEqual(r.body.error, "already_granted");
+    const sa = db.identityStore.findAnyByEmail("admin@test.local");
+    assert.strictEqual(db.identityStore.portfolioOf(sa.id).grants.hr, "superadmin", "the superadmin's level must not move");
+
+    // Adding a portal the person does not have yet still works.
+    const salesOnly = await call("POST", "/api/v1/accounts", {
+      token: admin.token,
+      body: { email: "salesonly@test.local", password: "sales-only-password-1", grants: { sales: "staff" } },
+    });
+    assert.strictEqual(salesOnly.status, 201, JSON.stringify(salesOnly.body));
+    const add = await call("POST", "/api/v1/accounts", {
+      token: hrAdminToken,
+      body: { email: "salesonly@test.local", password: "ignored-password-123", grants: { hr: "staff" } },
+    });
+    assert.strictEqual(add.status, 201, JSON.stringify(add.body));
+  });
+
+  await check("wrong current passwords on password change lock out, even with a valid session", async () => {
+    makeAccount("pwlock@test.local", "employee", null, "pwlock-password-12345");
+    const s = await signIn("pwlock@test.local", "pwlock-password-12345");
+    for (let i = 0; i < 5; i++) {
+      const r = await call("POST", "/api/v1/auth/password", { token: s.token, body: { current: `guess-${i}`, next: "new-password-123456" } });
+      assert.strictEqual(r.status, 401);
+    }
+    const locked = await call("POST", "/api/v1/auth/password", {
+      token: s.token, body: { current: "pwlock-password-12345", next: "new-password-123456" },
+    });
+    assert.strictEqual(locked.status, 429, "the right password must not get through while locked");
+  });
+
+  await check("sign-in hashes the password even for an unknown email", () => {
+    const src = fs.readFileSync(path.join(__dirname, "..", "routes", "auth.js"), "utf8");
+    assert.match(src, /verifyPassword\(String\(password \|\| ""\), account \? account\.passwordHash : DUMMY_HASH\)/);
+  });
+
+  await check("a letter stores only the fields its kind declares", async () => {
+    const empId = mgr.body.employee.id;
+    const r = await pdfCall("POST", "/api/v1/letters/internship_offer", {
+      token: admin.token,
+      body: {
+        employeeId: empId, designation: "Intern", joiningDate: "2026-12-01", endDate: "2027-05-30",
+        issuedByEmail: "forged@evil.test", revokedAt: null, role: "hr_admin", injected: "x",
+      },
+    });
+    assert.strictEqual(r.status, 200, r.body && JSON.stringify(r.body));
+    const docNo = r.headers.get("x-document-number");
+    const entry = db.allDocuments().find((d) => d.docNo === docNo);
+    assert.ok(entry, "the letter is on the register");
+    assert.deepStrictEqual(Object.keys(entry.params).sort(), ["designation", "endDate", "joiningDate"]);
+    assert.strictEqual(entry.issuedByEmail, "admin@test.local");
+
+    const bad = await pdfCall("POST", "/api/v1/letters/internship_offer", {
+      token: admin.token,
+      body: { employeeId: empId, designation: { $gt: "" }, joiningDate: "2026-12-01", endDate: "2027-05-30", draft: true },
+    });
+    assert.strictEqual(bad.status, 400);
+  });
+
   section("Transport hardening");
   await check("security headers present; API responses are no-store", async () => {
     const res = await fetch(base + "/api/v1/health");
