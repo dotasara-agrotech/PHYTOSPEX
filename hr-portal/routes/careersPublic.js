@@ -154,6 +154,25 @@ function register(app, audit) {
   app.post("/api/v1/careers/public/apply", cors, async (req, res) => {
     const now = Date.now();
     const ip = ipOf(req);
+
+    // Security phase 4 (#20): refuse a browser POST from any other site.
+    //
+    // CORS alone does not do this. A multipart form POST is a "simple" request:
+    // the browser sends it without asking first, and CORS only stops the other
+    // site READING the answer — the application is already stored by then. So a
+    // page anywhere could have every visitor's browser file applications here,
+    // each from a different address, which walks straight past the per-address
+    // limit. Browsers always send Origin on a cross-site POST, so a present
+    // Origin that is not ours is refused before anything is read.
+    //
+    // A request with no Origin at all (curl, a script) still gets through, and
+    // honestly cannot be stopped by a header check: the rate limits, honeypot and
+    // Turnstile are the controls for that.
+    const origin = req.headers.origin;
+    if (origin && !ORIGINS.includes(origin)) {
+      audit.record(req, { action: "careers.apply.bad_origin", outcome: "denied", ip, detail: `origin ${String(origin).slice(0, 100)}` });
+      return res.status(403).json({ error: "bad_origin", message: "Applications are accepted from the Dotasara Agrotech careers page." });
+    }
     const form = activeForm();
 
     // A closed form refuses at the API, not only in the page. The page is a

@@ -90,7 +90,17 @@ function istInstant(date, hhmm) {
   return new Date(`${date}T${hhmm}:00+05:30`).toISOString();
 }
 
-const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+// Security phase 4 (#27): names reach this sheet from hiring, which starts on a
+// public form, and the file is opened in a spreadsheet. A cell starting with
+// = + - @ (or a tab or CR) is a formula there, so it is prefixed with ' — the
+// same rule routes/careers.js applies to its export. Numbers are left alone, so
+// day counts stay numbers. \r is quoted as well as \n.
+const csvCell = (v) => {
+  if (typeof v === "number") return String(v);
+  let s = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s;
+};
 
 function register(app, audit, requireAuth) {
   // --- one day's register ---
@@ -220,4 +230,9 @@ function register(app, audit, requireAuth) {
   });
 }
 
-module.exports = { register, STATUSES, todayIST, monthSheet };
+// Security phase 4 (#24): these tables are indexed by values that arrive in a
+// request. With Object.prototype behind them, "constructor", "toString" and
+// "__proto__" would all look like valid keys. No prototype, no inherited keys.
+Object.setPrototypeOf(STATUSES, null);
+
+module.exports = { register, STATUSES, todayIST, monthSheet, csvCell };

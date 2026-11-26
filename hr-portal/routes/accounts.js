@@ -274,4 +274,9 @@ function register(app, audit, requireAuth, db) {
   });
 }
 
+// Security phase 4 (#24): these tables are indexed by values that arrive in a
+// request. With Object.prototype behind them, "constructor", "toString" and
+// "__proto__" would all look like valid keys. No prototype, no inherited keys.
+Object.setPrototypeOf(SERVICE_LABEL, null);
+
 module.exports = { register, SERVICES, SERVICE_LABEL };

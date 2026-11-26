@@ -385,9 +385,9 @@ function register(app, audit, requireAuth) {
     res.set({
       "Content-Type": found.resume.mime,
       "Content-Length": String(found.resume.bytes),
-      // The filename is applicant-supplied. Quotes and control characters are
-      // stripped so it cannot break out of the header value.
-      "Content-Disposition": `attachment; filename="${String(found.resume.originalName).replace(/["\r\n\\]/g, "")}"`,
+      // The filename is applicant-supplied: encoded for a header, including
+      // names outside Latin-1, which used to make this route throw.
+      "Content-Disposition": resumes.contentDisposition(found.resume.originalName),
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-store, private",
     });
@@ -579,5 +579,10 @@ function register(app, audit, requireAuth) {
 
   return { LIST_CAP, toCsv };
 }
+
+// Security phase 4 (#24): these tables are indexed by values that arrive in a
+// request. With Object.prototype behind them, "constructor", "toString" and
+// "__proto__" would all look like valid keys. No prototype, no inherited keys.
+Object.setPrototypeOf(SORTS, null);
 
 module.exports = { register, toCsv, csvCell, LIST_CAP };

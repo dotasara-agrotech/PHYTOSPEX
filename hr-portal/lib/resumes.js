@@ -156,4 +156,21 @@ function remove(record) {
   return true;
 }
 
-module.exports = { MAX_BYTES, ACCEPTED, ACCEPT_ATTR, DIR, identify, save, pathOf, remove, humanSize };
+/**
+ * Security phase 4 (#27): a Content-Disposition value for an applicant's own
+ * filename.
+ *
+ * The name is theirs, so it is output, and output is encoded for where it goes.
+ * Node refuses any header character above U+00FF, so "आशा_CV.pdf" used to throw
+ * ERR_INVALID_CHAR and the résumé could not be opened at all. RFC 6266: an
+ * ASCII `filename=` for old clients, and `filename*=UTF-8''…` carrying the real
+ * name for everything else.
+ */
+function contentDisposition(name, type = "attachment") {
+  const raw = String(name || "resume").replace(/[\x00-\x1f\x7f]/g, "").slice(0, 160) || "resume";
+  const ascii = raw.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const encoded = encodeURIComponent(raw).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+module.exports = { MAX_BYTES, ACCEPTED, ACCEPT_ATTR, DIR, identify, save, pathOf, remove, humanSize, contentDisposition };

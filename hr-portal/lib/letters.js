@@ -845,4 +845,12 @@ function render(kindKey, ctx) {
   return doc.build();
 }
 
+// Security phase 4 (#24): these tables are indexed by values that arrive in a
+// request. With Object.prototype behind them, "constructor", "toString" and
+// "__proto__" would all look like valid keys. No prototype, no inherited keys.
+Object.setPrototypeOf(KINDS, null);
+Object.setPrototypeOf(BLOCKED_KINDS, null);
+Object.setPrototypeOf(TEMPLATES, null);
+Object.setPrototypeOf(EMPLOYMENT_LABEL, null);
+
 module.exports = { KINDS, BLOCKED_KINDS, TEMPLATES, render, financialYear, EMPLOYMENT_LABEL };

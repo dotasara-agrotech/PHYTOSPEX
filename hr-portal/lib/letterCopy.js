@@ -367,6 +367,12 @@ function describe(overrides = {}) {
   return out;
 }
 
+// Security phase 4 (#24): these tables are indexed by values that arrive in a
+// request. With Object.prototype behind them, "constructor", "toString" and
+// "__proto__" would all look like valid keys. No prototype, no inherited keys.
+Object.setPrototypeOf(SLOTS, null);
+for (const bySlot of Object.values(SLOTS)) Object.setPrototypeOf(bySlot, null);
+
 module.exports = {
   SLOTS, COMMON_VARS, MAX_LEN, LOCKED_NOTE,
   validateSlot, validateAll, resolver, describe, fill, slotDef, allowedVars, CopyError,
