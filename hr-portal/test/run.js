@@ -1737,6 +1737,110 @@ function makeAccount(email, role, employeeId, password = "some-long-password-99"
     assert.strictEqual(bad.status, 400);
   });
 
+
+  // ── Security phase 4: what comes in and what goes out ────────────────────
+  section("Security phase 4: input and output");
+  {
+    makeAccount("p4-admin@test.local", "hr_admin", null);
+    const p4 = await signIn("p4-admin@test.local", "some-long-password-99");
+    const P4_PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+    const p4Apply = async ({ email, filename = "cv.pdf", origin } = {}) => {
+      const fd = new FormData();
+      const fields = {
+        name: "Phase Four", email, phone: "+91 98765 43210", consent: "true",
+        domain: "PCB design and assembly", gender: "Prefer not to say", opening_type: "Internship",
+        why: "I want to build instruments that farmers can rely on, season after season.",
+      };
+      for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+      fd.set("resume", new Blob([P4_PDF], { type: "application/pdf" }), filename);
+      const res = await fetch(`${base}/api/v1/careers/public/apply`, {
+        method: "POST", body: fd, headers: origin ? { origin } : {},
+      });
+      let body = null;
+      try { body = await res.json(); } catch { /* empty */ }
+      return { status: res.status, body };
+    };
+
+    await check("saving letter wording cannot pollute Object.prototype", async () => {
+      const body = JSON.parse('{"slots":{"__proto__":{"phase4Polluted":"yes"}}}');
+      const r = await call("PUT", "/api/v1/letter-copy", { token: p4.token, body });
+      assert.strictEqual(({}).phase4Polluted, undefined, "every object in the process picked up the key");
+      assert.strictEqual(r.status, 400, JSON.stringify(r.body));
+      const preview = await fetch(`${base}/api/v1/letter-copy/preview/offer_letter`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${p4.token}` },
+        body: '{"slots":{"__proto__":{"phase4Polluted":"yes"}}}',
+      });
+      assert.strictEqual(preview.status, 400);
+      assert.strictEqual(({}).phase4Polluted, undefined);
+    });
+
+    await check("inherited names are not letter kinds, statuses or document types", async () => {
+      const lettersLib = require("../lib/letters");
+      const copyLib = require("../lib/letterCopy");
+      const vaultLib = require("../lib/vault");
+      const reg = require("../routes/attendanceRegister");
+      for (const k of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+        assert.strictEqual(lettersLib.KINDS[k], undefined, `KINDS.${k}`);
+        assert.strictEqual(lettersLib.BLOCKED_KINDS[k], undefined, `BLOCKED_KINDS.${k}`);
+        assert.strictEqual(copyLib.slotDef("shared", k), null, `slot shared.${k}`);
+        assert.strictEqual(copyLib.slotDef(k, "intro"), null, `slot ${k}.intro`);
+        assert.strictEqual(vaultLib.DOC_TYPES[k], undefined, `DOC_TYPES.${k}`);
+        assert.strictEqual(reg.STATUSES[k], undefined, `STATUSES.${k}`);
+      }
+      const r = await call("POST", "/api/v1/letters/constructor", { token: p4.token, body: {} });
+      assert.strictEqual(r.status, 404, JSON.stringify(r.body));
+      assert.strictEqual(r.body.error, "unknown_kind");
+    });
+
+    await check("attendance refuses an inherited name as a status", async () => {
+      const e = await call("POST", "/api/v1/employees", { token: p4.token, body: { name: "Status Probe", empCode: "P4-1", joinedOn: "2026-01-01" } });
+      assert.strictEqual(e.status, 201, JSON.stringify(e.body));
+      const r = await call("PUT", "/api/v1/attendance/register", {
+        token: p4.token, body: { date: "2026-11-02", marks: [{ employeeId: e.body.employee.id, status: "toString" }] },
+      });
+      assert.strictEqual(r.status, 400, JSON.stringify(r.body));
+    });
+
+    await check("a résumé with a non-Latin filename can still be opened", async () => {
+      const a = await p4Apply({ email: "hindi-name@example.com", filename: "आशा_बायोडाटा.pdf" });
+      assert.strictEqual(a.status, 201, JSON.stringify(a.body));
+      const res = await fetch(`${base}/api/v1/careers/applications/${a.body.id}/resume`, {
+        headers: { authorization: `Bearer ${p4.token}` },
+      });
+      assert.strictEqual(res.status, 200, "the download threw on the header and HR could not read the CV");
+      const cd = res.headers.get("content-disposition");
+      assert.match(cd, /^attachment; filename="[\x20-\x7e]+"; filename\*=UTF-8''/);
+      assert.ok(cd.includes(encodeURIComponent("आशा")), "the real name travels in filename*");
+      assert.strictEqual(Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
+    });
+
+    await check("the attendance CSV does not hand a spreadsheet a formula", async () => {
+      const e = await call("POST", "/api/v1/employees", {
+        token: p4.token, body: { name: '=HYPERLINK("http://example.com","Click")', empCode: "P4-2", joinedOn: "2026-01-01" },
+      });
+      assert.strictEqual(e.status, 201, JSON.stringify(e.body));
+      const res = await fetch(`${base}/api/v1/attendance/register/month?month=2026-11&format=csv`, {
+        headers: { authorization: `Bearer ${p4.token}` },
+      });
+      assert.strictEqual(res.status, 200);
+      const text = await res.text();
+      assert.ok(text.includes(`"'=HYPERLINK(""http://example.com"",""Click"")"`), "the name must be neutralised and quoted");
+      assert.ok(!/(^|,)=HYPERLINK/m.test(text), "no cell may start with =");
+    });
+
+    await check("the careers form refuses a browser POST from another site", async () => {
+      const before = db.applicationsByEmail("cross-site@example.com").length;
+      const r = await p4Apply({ email: "cross-site@example.com", origin: "https://evil.example" });
+      assert.strictEqual(r.status, 403, JSON.stringify(r.body));
+      assert.strictEqual(r.body.error, "bad_origin");
+      assert.strictEqual(db.applicationsByEmail("cross-site@example.com").length, before, "nothing may be stored");
+      const ok = await p4Apply({ email: "own-site@example.com", origin: "https://www.dotasaraagrotech.in" });
+      assert.strictEqual(ok.status, 201, "the real careers page must still work");
+    });
+  }
+
+
   section("Transport hardening");
   await check("security headers present; API responses are no-store", async () => {
     const res = await fetch(base + "/api/v1/health");

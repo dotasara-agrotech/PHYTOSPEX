@@ -84,12 +84,19 @@ function register(app, audit, requireAuth) {
 
     // Empty string means "go back to the standard wording", so it is dropped
     // rather than stored as an override of nothing.
-    const cleaned = {};
+    //
+    // Security phase 4 (#24): built on null-prototype objects. With a plain {},
+    // a kind of "__proto__" made `cleaned[kind]` resolve to Object.prototype and
+    // the next line wrote the slot into EVERY object in the process — before
+    // validation ran, and invisibly to it, since the key never became an own
+    // property. Here "__proto__" is an ordinary key, and validateAll refuses it.
+    const cleaned = Object.create(null);
     for (const [kind, bySlot] of Object.entries(slots)) {
-      for (const [slot, text] of Object.entries(bySlot || {})) {
+      for (const [slot, text] of Object.entries(bySlot && typeof bySlot === "object" ? bySlot : {})) {
         const t = String(text ?? "").trim();
         if (!t) continue;
-        (cleaned[kind] = cleaned[kind] || {})[slot] = t;
+        if (!cleaned[kind]) cleaned[kind] = Object.create(null);
+        cleaned[kind][slot] = t;
       }
     }
 
@@ -152,8 +159,8 @@ function register(app, audit, requireAuth) {
       return res.status(400).json({ error: "invalid_copy", message: problems[0].message, problems });
 
     const active = db.activeLetterCopy();
-    const merged = { ...(active ? active.slots : {}) };
-    for (const [k, m] of Object.entries(draftSlots)) merged[k] = { ...(merged[k] || {}), ...m };
+    const merged = Object.assign(Object.create(null), active ? active.slots : {});
+    for (const [k, m] of Object.entries(draftSlots)) merged[k] = Object.assign(Object.create(null), merged[k] || {}, m);
 
     const org = organisation();
     if (!org.legalName) org.legalName = "Your company";

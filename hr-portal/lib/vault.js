@@ -216,6 +216,12 @@ function destroyFile(id) {
 /** Test hook: forget the memoised key so a changed env is picked up. */
 const reset = () => { cachedKey = undefined; };
 
+// Security phase 4 (#24): these tables are indexed by values that arrive in a
+// request. With Object.prototype behind them, "constructor", "toString" and
+// "__proto__" would all look like valid keys. No prototype, no inherited keys.
+Object.setPrototypeOf(DOC_TYPES, null);
+Object.setPrototypeOf(IDENTIFIERS, null);
+
 module.exports = {
   DIR, MAX_BYTES, DOC_TYPES, IDENTIFIERS, VaultError,
   configured, sealValue, openValue, sealFile, openFile, destroyFile, sniff, reset,
