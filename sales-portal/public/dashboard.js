@@ -216,7 +216,7 @@
 
   /**
    * @param {HTMLElement} panel  the overview panel, already carrying its heading
-   * @param {object} health      GET /api/v1/health, already fetched by app.js
+   * @param {object} health      GET /api/v1/overview, already fetched by app.js
    */
   async function render(panel, health) {
     const [recv, rev, stock] = await Promise.all([

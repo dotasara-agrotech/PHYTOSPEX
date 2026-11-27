@@ -297,7 +297,7 @@ async function renderTheme() {
 
 async function renderOverview() {
   const [health, caps] = await Promise.all([
-    api("GET", "/api/v1/health"), api("GET", "/api/v1/capabilities"),
+    api("GET", "/api/v1/overview"), api("GET", "/api/v1/capabilities"),
   ]);
   const p = $("panel"); p.innerHTML = "";
   p.append(el("h1", { textContent: "Overview" }));

@@ -987,6 +987,51 @@ function makeStaff(email, role, password = "staff-password-1234") {
     assert.ok((await dbmod.get("SELECT COUNT(*) AS n FROM invoice")).n > 0, "the invoice table is still there");
   });
 
+  section("Security phase 4: input and output");
+
+  await check("inherited names are not state codes", async () => {
+    for (const code of ["constructor", "toString", "__proto__"]) {
+      const c = await call("POST", "/api/v1/customers", { token: owner, body: { type: "b2c", legalName: "Probe", stateCode: code } });
+      assert.strictEqual(c.status, 400, `stateCode ${code} was accepted: ${JSON.stringify(c.body)}`);
+      const i = await issue({ placeOfSupplyState: code, lines: [{ productId: product.id, qty: 1 }] });
+      assert.strictEqual(i.status, 400, `placeOfSupply ${code} was accepted`);
+    }
+  });
+
+  await check("inherited names are not document image slots", async () => {
+    for (const slot of ["constructor", "toString"]) {
+      const r = await call("PUT", `/api/v1/doc-theme/images/${slot}`, { token: owner, body: { image: null } });
+      assert.strictEqual(r.status, 400, `slot ${slot}: ${JSON.stringify(r.body)}`);
+    }
+  });
+
+  await check("a statement for a customer with a Hindi name and quotes still downloads", async () => {
+    const c = await call("POST", "/api/v1/customers", {
+      token: owner, body: { type: "b2c", legalName: 'श्री "Krishi" Kendra', stateCode: "02" },
+    });
+    assert.strictEqual(c.status, 201, JSON.stringify(c.body));
+    const r = await call("GET", `/api/v1/customers/${c.body.customer.id}/statement.pdf?from=2026-04-01`, { token: owner, raw: true });
+    assert.strictEqual(r.status, 200, "the header threw and the statement could not be downloaded");
+    const cd = r.headers.get("content-disposition");
+    assert.match(cd, /^inline; filename="[\x20-\x7e]+"; filename\*=UTF-8''/);
+    assert.ok(!/filename="[^"]*"[^;]/.test(cd), "a quote in the name must not end the filename early");
+    assert.ok(cd.includes(encodeURIComponent("श्री")), "the real name travels in filename*");
+  });
+
+  await check("public health names no database host and no invoice count", async () => {
+    const res = await fetch(`${base}/api/v1/health`);
+    assert.strictEqual(res.status, 200);
+    const body = await res.json();
+    assert.deepStrictEqual(Object.keys(body).sort(), ["db", "ok", "service"]);
+    assert.strictEqual(body.db, "reachable");
+    const anon = await fetch(`${base}/api/v1/overview`);
+    assert.strictEqual(anon.status, 401, "the overview figures are for signed-in staff");
+    const signedIn = await call("GET", "/api/v1/overview", { token: owner });
+    assert.strictEqual(signedIn.status, 200);
+    assert.ok(signedIn.body.nextInvoice && signedIn.body.nextInvoice.fy, "the dashboard still gets its numbers");
+    assert.strictEqual(typeof signedIn.body.companyConfigured, "boolean");
+  });
+
   section("Customer 360 (I25)");
 
   await check("a manager sees invoices, money and units in one call", async () => {

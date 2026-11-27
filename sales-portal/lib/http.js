@@ -126,4 +126,20 @@ function createServerHandler(router, { onError, staticHandler } = {}) {
   };
 }
 
-module.exports = { createRouter, createServerHandler, json, fail, readBody };
+/**
+ * Security phase 4 (#27): a Content-Disposition value for a download name.
+ *
+ * Names here can carry customer text (a statement is named after the customer's
+ * legal name). Node refuses any header character above U+00FF, so a Hindi
+ * business name made the response throw, and a double quote ended the filename
+ * early. RFC 6266: an ASCII `filename=` for old clients, and
+ * `filename*=UTF-8''…` carrying the real name.
+ */
+function contentDisposition(name, type = "inline") {
+  const raw = String(name || "document").replace(/[\x00-\x1f\x7f]/g, "").replace(/[\/\\\s]+/g, "-").slice(0, 180) || "document";
+  const ascii = raw.replace(/[^\x20-\x7e]/g, "_").replace(/["]/g, "_");
+  const encoded = encodeURIComponent(raw).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+module.exports = { createRouter, createServerHandler, json, fail, readBody, contentDisposition };
