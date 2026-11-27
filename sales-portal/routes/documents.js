@@ -24,7 +24,7 @@ const docTheme = require("../lib/docTheme");
 const { requireAuth } = require("../lib/auth");
 const rbac = require("../lib/rbac");
 const audit = require("../lib/audit");
-const { json, fail } = require("../lib/http");
+const { json, fail, contentDisposition } = require("../lib/http");
 const money = require("../lib/money");
 const docs = require("../lib/salesDocs");
 const warrantyCard = require("../lib/warrantyCard");
@@ -35,7 +35,7 @@ function sendPdf(res, pdf, name) {
   res.writeHead(200, {
     "content-type": "application/pdf",
     "content-length": pdf.length,
-    "content-disposition": `inline; filename="${String(name).replace(/[\/\\\s]+/g, "-")}.pdf"`,
+    "content-disposition": contentDisposition(`${name}.pdf`),
     "cache-control": "no-store, private",
   });
   res.end(pdf);

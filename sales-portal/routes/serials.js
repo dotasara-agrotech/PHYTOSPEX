@@ -182,4 +182,9 @@ async function register(router) {
     json(res, 200, { statuses: STATUSES, transitions: TRANSITIONS }));
 }
 
+// Security phase 4 (#24): this table is indexed by values that arrive in a
+// request. With Object.prototype behind it, "constructor" or "toString" would
+// pass as valid keys. No prototype, no inherited keys.
+Object.setPrototypeOf(TRANSITIONS, null);
+
 module.exports = { register, STATUSES, TRANSITIONS, canMove };

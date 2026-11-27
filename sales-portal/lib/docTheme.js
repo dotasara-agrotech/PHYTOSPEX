@@ -42,6 +42,13 @@ const DOC_KINDS = ["default", "invoice", "challan", "packing", "warranty", "rece
 const MAX_NOTE = 300;
 
 const SLOTS = { logo: "docThemeLogo", signature: "docThemeSignature" };
+// Security phase 4 (#24): SLOTS is indexed by values that arrive in a
+// request. With Object.prototype behind it, "constructor" or "toString" would
+// pass as valid keys. No prototype, no inherited keys.
+// `slot in SLOTS` was true for "constructor" and "__proto__", so either could be
+// written as an image slot. Object.hasOwn is the check now.
+Object.setPrototypeOf(SLOTS, null);
+const isSlot = (slot) => Object.hasOwn(SLOTS, String(slot));
 
 // Decoded images are cached by content hash: a document render should not pay
 // an inflate + unfilter for a logo that has not changed since the last one.
@@ -100,7 +107,7 @@ async function getTheme() {
 
 /** Replace one image slot, or clear it when `input` is null. */
 async function setImage(slot, input) {
-  if (!(slot in SLOTS)) throw new ThemeError(`Unknown image slot "${slot}".`);
+  if (!isSlot(slot)) throw new ThemeError(`Unknown image slot "${slot}".`);
   const theme = (await getSetting("docTheme", null)) || {};
   if (input == null) {
     delete theme[slot];
@@ -117,7 +124,7 @@ async function setImage(slot, input) {
 
 /** The raw base64 for a slot — for the settings screen's own preview. */
 async function getImageData(slot) {
-  if (!(slot in SLOTS)) throw new ThemeError(`Unknown image slot "${slot}".`);
+  if (!isSlot(slot)) throw new ThemeError(`Unknown image slot "${slot}".`);
   return (await getSetting(SLOTS[slot], null)) || null;
 }
 

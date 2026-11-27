@@ -116,11 +116,17 @@ router.get("/api/v1/capabilities", (req, res) =>
     ],
   }));
 
-router.get("/api/v1/health", async (req, res) =>
+// Security phase 4: health is public, so it says only that the service is up
+// and the database answers. It used to name the database host and show how
+// many invoices had been issued this year; both moved behind sign-in below.
+router.get("/api/v1/health", async (req, res) => {
+  await getSetting("company", null); // throws (and so 500s) if the database is unreachable
+  json(res, 200, { ok: true, service: "sales-portal", db: "reachable" });
+});
+
+/** What the Overview screen shows. Signed in only. */
+router.get("/api/v1/overview", auth.requireAuth, async (req, res) =>
   json(res, 200, {
-    ok: true,
-    service: "sales-portal",
-    db: DB_LABEL,
     companyConfigured: !!await getSetting("company", null),
     nextInvoice: await peek("invoice"),
   }));
