@@ -206,6 +206,14 @@ const DISCLAIMER =
   "These are safe, representative envelopes — not a field-specific prescription. " +
   "Follow your local Soil Health Card / KVK advice for exact split doses and timing.";
 
+// Security phase 4 (#24): looked up by crop, product, unit or source id that
+// arrive in requests. With Object.prototype behind them, "constructor" or
+// "toString" would look like a known entry. No prototype, no inherited keys.
+Object.setPrototypeOf(SOURCES, null);
+Object.setPrototypeOf(RATINGS, null);
+Object.setPrototypeOf(CROP_NUTRIENTS, null);
+Object.setPrototypeOf(PRODUCT_NUTRIENTS, null);
+
 module.exports = {
   CORPUS_VERSION,
   SOURCES,

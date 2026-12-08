@@ -42,12 +42,79 @@ function rateLimited(callerId) {
 }
 
 const LANGUAGES = { hi: "Hindi (Devanagari script)", en: "English" };
-const languageName = (tag) => LANGUAGES[String(tag || "en").toLowerCase()] || LANGUAGES.en;
+const languageName = (tag) => {
+  const t = String(tag || "en").toLowerCase();
+  return Object.hasOwn(LANGUAGES, t) ? LANGUAGES[t] : LANGUAGES.en;
+};
+
+// ── Security phase 4 (#10): only fixed vocabulary reaches the prompt ─────────
+//
+// Every piece of the soil prompt used to be caller text pasted in as-is: the
+// crop, each reading's name, unit and level, and a free "grounding" paragraph
+// of any length. Anyone holding a grower token could write their own
+// instructions there and read the model's answer back out of `summary`, which
+// made this a general LLM on our key. Now the prompt is built only from:
+//   • the crops and soil parameters the app actually has (its Crop and ParamKey
+//     enums), matched exactly — anything else is dropped or refused;
+//   • a level from the app's ParamLevel enum;
+//   • a finite number;
+//   • a unit that is a short run of unit characters;
+//   • grounding the PORTAL builds from its own corpus (advisory.ground), never
+//     the caller's copy of it. The app only ever sent back what the portal gave
+//     it, so the prompt is the same; a caller can no longer change it.
+const CROPS = ["General", "Wheat", "Rice", "Maize", "Cotton", "Sugarcane", "Vegetables", "Pulses"];
+/** App display name -> the corpus parameter key (android ParamKey). */
+const PARAMS = Object.assign(Object.create(null), {
+  "Organic carbon": "OrganicCarbon", "Moisture": "Moisture", "Clay": "Clay",
+  "Organic matter": "OrganicMatter", "CEC": "Cec", "Nitrogen (N)": "Nitrogen", "pH": "Ph",
+  "Salinity (EC)": "Salinity", "Phosphorus (P)": "Phosphorus", "Potassium (K)": "Potassium",
+});
+const LEVELS = Object.assign(Object.create(null), {
+  low: "Low", marginal: "Marginal", optimal: "Optimal", high: "High", unknown: "Unknown",
+});
+const UNIT_RE = /^[A-Za-z0-9%/ .·µ²³-]{0,12}$/;
+const MAX_READINGS = 12;
+
+/** Caller readings -> only what the prompt may contain. Unknown entries are dropped. */
+function cleanReadings(readings) {
+  const out = [];
+  for (const r of Array.isArray(readings) ? readings : []) {
+    if (out.length >= MAX_READINGS) break;
+    if (!r || typeof r !== "object") continue;
+    const display = String(r.display || "");
+    const key = PARAMS[display];
+    const value = Number(r.value);
+    if (!key || !Number.isFinite(value) || Math.abs(value) > 1e6) continue;
+    const level = LEVELS[String(r.level || "unknown").toLowerCase()] || "Unknown";
+    const unit = UNIT_RE.test(String(r.unit || "")) ? String(r.unit || "") : "";
+    out.push({ display, key, value, unit, level });
+  }
+  return out;
+}
+
+const cleanCrop = (c) => (CROPS.includes(String(c || "").trim()) ? String(c).trim() : "General");
+
+/** Cap a model string: the model's output is untrusted too. */
+const capText = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim().slice(0, max) : "");
+const REC_KINDS = ["fertilizer", "amendment", "irrigation", "practice"];
+
+/** Model recommendations -> at most 4, each of the declared shape and size. */
+function cleanRecommendations(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((r) => r && typeof r === "object")
+    .map((r) => ({
+      kind: REC_KINDS.includes(String(r.kind || "").toLowerCase()) ? String(r.kind).toLowerCase() : "practice",
+      title: capText(r.title, 120),
+      dose: capText(r.dose, 80),
+      reason: capText(r.reason, 400),
+    }))
+    .filter((r) => r.title)
+    .slice(0, 4);
+}
 
 const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : Number(v).toFixed(1));
 
-/** Readings → the one-line summary the prompt quotes. Defensive: the app is not
- *  the only possible caller and a malformed entry must not throw. */
+/** Cleaned readings (see cleanReadings) → the one-line summary the prompt quotes. */
 function readingsLine(readings) {
   return (readings || [])
     .filter((r) => r && r.display && Number.isFinite(Number(r.value)))
@@ -133,7 +200,7 @@ const parseJson = (text) => {
   try { return JSON.parse(text); } catch { return null; }
 };
 
-function registerAiRoutes(app, { anyAuth, db }) {
+function registerAiRoutes(app, { anyAuth, db, advisory = require("./advisory") }) {
   /**
    * POST /api/v1/advisory/generate
    * Body: { kind: "soil" | "leaf", crop?, languageTag?, grounding?,
@@ -160,16 +227,17 @@ function registerAiRoutes(app, { anyAuth, db }) {
 
     try {
       if (kind === "soil") {
-        const readings = Array.isArray(b.readings) ? b.readings : [];
+        const readings = cleanReadings(b.readings);
         if (!readings.length) {
-          return res.status(400).json({ error: "bad_request", message: "readings must be a non-empty array." });
+          return res.status(400).json({ error: "bad_request", message: "readings must include at least one known soil parameter." });
         }
-        const prompt = soilPrompt({
-          readings,
-          cropLabel: String(b.crop || "General"),
-          languageTag,
-          grounding: b.grounding,
-        });
+        const crop = cleanCrop(b.crop);
+        // b.grounding is ignored on purpose — see the vocabulary note above.
+        const grounding = advisory.ground({
+          crop: crop === "General" ? null : crop,
+          parameters: readings.map((r) => ({ key: r.key, level: r.level, value: r.value })),
+        }).promptContext;
+        const prompt = soilPrompt({ readings, cropLabel: crop, languageTag, grounding });
         const out = await callGemini({ parts: [{ text: prompt }], maxTokens: 900 });
         if (!out.ok) return res.status(502).json({ error: "upstream", message: `AI upstream ${out.status}.` });
         const parsed = parseJson(out.text || "");
@@ -177,10 +245,9 @@ function registerAiRoutes(app, { anyAuth, db }) {
           return res.status(502).json({ error: "unusable_response", message: "AI returned nothing usable." });
         }
         logUsage(db, req, "soil", out.usage);
-        return res.json({
-          summary: String(parsed.summary),
-          recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
-        });
+        const summary = capText(parsed.summary, 300);
+        if (!summary) return res.status(502).json({ error: "unusable_response", message: "AI returned nothing usable." });
+        return res.json({ summary, recommendations: cleanRecommendations(parsed.recommendations) });
       }
 
       if (kind === "leaf") {
@@ -195,7 +262,8 @@ function registerAiRoutes(app, { anyAuth, db }) {
         if (!out.ok) return res.status(502).json({ error: "upstream", message: `AI upstream ${out.status}.` });
         const parsed = parseJson(out.text || "");
         const findings = (parsed && Array.isArray(parsed.findings) ? parsed.findings : [])
-          .filter((f) => typeof f === "string" && f.trim())
+          .map((f) => capText(f, 300))
+          .filter(Boolean)
           .slice(0, 3);
         if (!findings.length) {
           return res.status(502).json({ error: "unusable_response", message: "AI returned nothing usable." });
@@ -227,4 +295,4 @@ function logUsage(db, req, kind, usage) {
   });
 }
 
-module.exports = { registerAiRoutes, _internals: { soilPrompt, leafPrompt, cleanLeafCodes, readingsLine, rateLimited, MAX_PER_WINDOW } };
+module.exports = { registerAiRoutes, _internals: { soilPrompt, leafPrompt, cleanLeafCodes, readingsLine, rateLimited, MAX_PER_WINDOW, cleanReadings, cleanCrop, cleanRecommendations, languageName } };

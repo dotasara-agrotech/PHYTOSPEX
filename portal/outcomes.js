@@ -354,4 +354,10 @@ function registerOutcomeRoutes(app, { requireAuth, requireStaff, anyAuth, visibl
   });
 }
 
+// Security phase 4 (#24): looked up by crop, product, unit or source id that
+// arrive in requests. With Object.prototype behind them, "constructor" or
+// "toString" would look like a known entry. No prototype, no inherited keys.
+Object.setPrototypeOf(YIELD_FACTORS, null);
+Object.setPrototypeOf(PRODUCT_CORRECTS, null);
+
 module.exports = { normalizeYield, buildOutcomeModel, summaryForModel, registerOutcomeRoutes, publicOutcome };

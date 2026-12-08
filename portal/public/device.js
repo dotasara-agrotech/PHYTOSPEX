@@ -25,7 +25,7 @@ function scoreBars(series) {
   if (!series.length) return '<p class="empty">No scored scans yet.</p>';
   return `<div class="spectrum" style="height:120px">${series.map((p) => `<div>
     <div class="bar" style="height:${Math.max(Math.round((p.score / 100) * 110), 3)}px;background:${scoreColor(p.score)}"
-         title="${esc(p.crop || "")} · score ${p.score} · ${fmtDate(p.at)}"></div>
+         title="${esc(p.crop || "")} · score ${esc(p.score)} · ${fmtDate(p.at)}"></div>
     <div class="lbl">${new Date(p.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</div></div>`).join("")}</div>`;
 }
 
