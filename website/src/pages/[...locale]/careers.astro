@@ -3,6 +3,11 @@ import Base from "../../layouts/Base.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
 import { company } from "../../data/company";
 
+// Security phase 4 (#11): JSON placed inside a <script> block. "<" is written
+// as \u003c so no string in the data — a "</script>" or "<!--" in some future
+// translation or schema field — can end the block early. Still valid JSON.
+const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
+
 /**
  * K11 — careers page → ATS.
  *
@@ -103,7 +108,7 @@ const strings = {
             </noscript>
             <p class="muted small" id="careers-boot">{t("careers.loading")}</p>
           </div>
-          <script type="application/json" id="careers-i18n" set:html={JSON.stringify(strings)}></script>
+          <script type="application/json" id="careers-i18n" set:html={jsonForScript(strings)}></script>
         </div>
 
         <aside class="careers__aside">

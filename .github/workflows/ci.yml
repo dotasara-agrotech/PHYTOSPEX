@@ -503,6 +503,15 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/no-such-page)
           echo "  /no-such-page -> $code"
           test "$code" = "404" || fail=1
+          # Security headers on a page and on the 404 (security phase 4). The 404
+          # block is its own nginx location, so it is checked separately.
+          for path in / /careers /no-such-page; do
+            h=$(curl -s -D - -o /dev/null http://localhost:18080$path)
+            for want in "content-security-policy:" "x-frame-options: DENY" "x-content-type-options: nosniff" \
+                        "referrer-policy: strict-origin-when-cross-origin" "permissions-policy: camera=()"; do
+              echo "$h" | grep -qi "^$want" || { echo "  $path is missing: $want"; fail=1; }
+            done
+          done
           docker rm -f "$id" >/dev/null
           test "$fail" = "0" || { echo "FAIL: the built image does not serve the site"; exit 1; }
 

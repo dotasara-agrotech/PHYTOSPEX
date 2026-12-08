@@ -69,7 +69,7 @@ if (!d && import.meta.env.DEV) console.warn(`[Icon] unknown name: "${name}"`);
   role={title ? "img" : undefined}
   aria-hidden={title ? undefined : "true"}
   focusable="false"
-  set:html={(title ? `<title>${title}</title>` : "") + d}
+  set:html={(title ? `<title>${String(title).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])}</title>` : "") + d}
 />
 
 <style>
