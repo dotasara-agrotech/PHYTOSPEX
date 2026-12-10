@@ -3,8 +3,11 @@ import { HTML_LANG, alternates, localePath, useTranslations, type Locale } from 
 import { company } from "../data/company";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
+import Intro from "../components/Intro.astro";
+import CursorFx from "../components/CursorFx.astro";
 import "../styles/tokens.css";
 import "../styles/base.css";
+import "../styles/motion.css";
 
 interface Props {
   locale: Locale;
@@ -22,9 +25,11 @@ interface Props {
    * one product's photograph on the careers page and the other product's page.
    */
   image?: { src: string; alt: string };
+  /** Play the opening logo sequence (home page only). */
+  intro?: boolean;
 }
 
-const { locale, path, title, description, schema, image } = Astro.props;
+const { locale, path, title, description, schema, image, intro = false } = Astro.props;
 const extraSchemas = schema ? (Array.isArray(schema) ? schema : [schema]) : [];
 const t = useTranslations(locale);
 
@@ -99,13 +104,15 @@ const orgSchema = {
     }
   </head>
 
-  <body>
+  <body class:list={{ "has-intro": intro }}>
+    {intro && <Intro />}
     <a class="skip-link" href="#main">{t("nav.skip")}</a>
     <Header locale={locale} path={path} />
     <main id="main">
       <slot />
     </main>
     <Footer locale={locale} />
+    <CursorFx />
 
     {/*
       K23 — what a printed sheet carries instead of the navigation it loses.

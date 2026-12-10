@@ -20,9 +20,11 @@ const principles = [
 
 <Base locale={locale} path="/about" title={t("about.title")} description={t("about.lede")}>
   <section class="section">
-    <div class="wrap">
-      <h1>{t("about.title")}</h1>
-      <p class="lede">{t("about.lede")}</p>
+    <div class="wrap about__intro">
+      <div class="about__title">
+        <h1>{t("about.title")}</h1>
+        <p class="lede">{t("about.lede")}</p>
+      </div>
 
       <div class="about__body">
         <p>{t("about.body1")}</p>
@@ -32,18 +34,29 @@ const principles = [
     </div>
   </section>
 
-  <section class="section section--alt">
-    <div class="wrap">
-      <h2>{t("about.principles.title")}</h2>
-      <div class="grid grid--2 about__principles">
-        {
-          principles.map((p) => (
-            <article class="card">
-              <h3>{p.title}</h3>
-              <p class="small">{p.body}</p>
-            </article>
-          ))
-        }
+  {/* Pinned section: when it reaches the top, the page holds still and the
+      four principles slide across instead; once the last one is in view the
+      page carries on. CSS scroll timeline, no JS. Where the browser has no
+      scroll timeline, or motion is reduced, it is the ordinary two-column grid
+      it always was. */}
+  <section class="section section--alt pin" style={`--n:${principles.length}`}>
+    <div class="pin__sticky">
+      <div class="wrap pin__head">
+        <h2>{t("about.principles.title")}</h2>
+        <span class="pin__progress" aria-hidden="true"><span></span></span>
+      </div>
+      <div class="wrap">
+        <div class="grid grid--2 about__principles pin__track">
+          {
+            principles.map((p, i) => (
+              <article class="card pin__card">
+                <span class="pin__num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+                <h3>{p.title}</h3>
+                <p class="small">{p.body}</p>
+              </article>
+            ))
+          }
+        </div>
       </div>
     </div>
   </section>
@@ -55,7 +68,141 @@ const principles = [
     margin-top: var(--s-8);
   }
 
+  /* Wide screens: the title stays put while the story scrolls past it. */
+  @media (min-width: 56rem) {
+    .about__intro {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: var(--s-16);
+      align-items: start;
+    }
+
+    .about__title {
+      position: sticky;
+      top: calc(var(--header-h) + var(--s-8));
+    }
+
+    .about__body {
+      margin-top: 0;
+    }
+
+    .about__body p {
+      font-size: 1.1rem;
+      padding-block: var(--s-4);
+      border-top: 1px solid var(--hairline);
+    }
+  }
+
   .about__principles {
     margin-top: var(--s-8);
+  }
+
+  .pin__num {
+    display: block;
+    font-size: 2.4rem;
+    font-weight: var(--weight-display);
+    line-height: 1;
+    color: var(--clay-dark);
+    margin-bottom: var(--s-4);
+  }
+
+  .pin__progress {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .pin {
+        view-timeline: --pin block;
+        /* One screen per card of scroll distance while the page is held. */
+        height: calc(var(--n) * 70svh + 100svh);
+        padding: 0;
+      }
+
+      .pin__sticky {
+        position: sticky;
+        top: var(--header-h);
+        height: calc(100svh - var(--header-h));
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: var(--s-8);
+      }
+
+      .pin__sticky > .wrap:last-child {
+        container-type: inline-size;
+      }
+
+      .pin__head {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        gap: var(--s-6);
+      }
+
+      .pin__head h2 {
+        margin: 0;
+        font-size: var(--step-h1);
+      }
+
+      .pin__progress {
+        display: block;
+        flex: 0 1 14rem;
+        height: 2px;
+        background: var(--hairline);
+        border-radius: 2px;
+        overflow: hidden;
+        margin-bottom: 0.6rem;
+      }
+
+      .pin__progress span {
+        display: block;
+        height: 100%;
+        background: var(--clay);
+        transform-origin: left;
+        animation: pin-progress linear both;
+      }
+
+      /* Timelines in their own rules — see motion.css for why. */
+      html .pin__progress span,
+      html .pin__track {
+        animation-timeline: --pin;
+        animation-range: contain 0% contain 100%;
+      }
+
+      .pin__track {
+        display: flex;
+        gap: var(--s-6);
+        width: max-content;
+        margin: 0;
+        animation: pin-slide linear both;
+      }
+
+      .pin__card {
+        width: min(78vw, 24rem);
+        min-height: min(40svh, 16rem);
+        flex: none;
+        /* The global reveal is replaced by the slide itself. */
+        animation: none;
+      }
+
+      /* Card text is a touch larger when the card has a stage to itself. */
+      .pin__card p {
+        font-size: 1rem;
+      }
+    }
+  }
+
+  /* Slide until the last card's right edge meets the content edge. */
+  @keyframes pin-slide {
+    to {
+      transform: translateX(calc(-100% + 100cqw));
+    }
+  }
+
+  @keyframes pin-progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
   }
 </style>

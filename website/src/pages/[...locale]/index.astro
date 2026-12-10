@@ -67,9 +67,17 @@ const audiences = [
 ];
 ---
 
-<Base locale={locale} path="/" title={t("site.name")} description={t("site.description")}>
+<Base locale={locale} path="/" title={t("site.name")} description={t("site.description")} intro>
   <!-- ── Hero ─────────────────────────────────────────────── -->
   <section class="hero">
+    {/* Living background: soft light drifting over field rows. Decorative,
+        CSS only, transform/opacity only. */}
+    <div class="hero__bg" aria-hidden="true">
+      <span class="hero__glow hero__glow--a"></span>
+      <span class="hero__glow hero__glow--b"></span>
+      <span class="hero__glow hero__glow--c"></span>
+      <span class="hero__rows"></span>
+    </div>
     <div class="wrap hero__inner">
       <div class="hero__copy">
         <p class="eyebrow">{t("home.hero.eyebrow")}</p>
@@ -163,7 +171,7 @@ const audiences = [
       <div class="home__range">
         {
           products.map((p) => (
-            <article class="card home__product">
+            <article class="card home__product fx-spot" data-cursor={t("cta.viewProduct")}>
               {p.photo && (
                 <figure class="home__productPhoto">
                   <img
@@ -263,7 +271,91 @@ const audiences = [
 
 <style>
   .hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     padding-block: var(--s-16) var(--s-16);
+  }
+
+  /* ── Animated background ── */
+  .hero__bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .hero__glow {
+    position: absolute;
+    width: 70vmax;
+    height: 70vmax;
+    border-radius: 50%;
+    opacity: 0.55;
+  }
+
+  .hero__glow--a {
+    left: -25vmax;
+    top: -30vmax;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--sage) 45%, transparent), transparent);
+  }
+
+  .hero__glow--b {
+    right: -30vmax;
+    top: -10vmax;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--clay) 35%, transparent), transparent);
+  }
+
+  .hero__glow--c {
+    left: 20%;
+    bottom: -45vmax;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--status-low) 22%, transparent), transparent);
+  }
+
+  /* Faint furrows, fading toward the top. */
+  .hero__rows {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      100deg,
+      transparent 0 46px,
+      color-mix(in srgb, var(--sage) 14%, transparent) 46px 47px
+    );
+    mask-image: linear-gradient(to top, #000, transparent 75%);
+    -webkit-mask-image: linear-gradient(to top, #000, transparent 75%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hero__glow--a { animation: drift-a 18s ease-in-out infinite alternate; }
+    .hero__glow--b { animation: drift-b 22s ease-in-out infinite alternate; }
+    .hero__glow--c { animation: drift-c 26s ease-in-out infinite alternate; }
+    .hero__rows { animation: rows 30s linear infinite; }
+
+    /* Hero content arrives as the opening curtain lifts. */
+    .hero__copy > *,
+    .hero__photo {
+      opacity: 0;
+      animation: hero-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+      animation-delay: calc(1.75s + var(--d, 0) * 0.09s);
+    }
+    .hero__copy > :nth-child(2) { --d: 1; }
+    .hero__copy > :nth-child(3) { --d: 2; }
+    .hero__copy > :nth-child(4) { --d: 3; }
+    .hero__copy > :nth-child(5) { --d: 4; }
+    .hero__copy > :nth-child(6) { --d: 5; }
+    .hero__photo { --d: 2; animation-name: hero-photo-in; }
+  }
+
+  @keyframes drift-a { to { transform: translate(18vw, 12vh) scale(1.15); } }
+  @keyframes drift-b { to { transform: translate(-14vw, 18vh) scale(0.9); } }
+  @keyframes drift-c { to { transform: translate(-10vw, -16vh) scale(1.2); } }
+  @keyframes rows { to { background-position: 470px 0; } }
+  @keyframes hero-in {
+    from { opacity: 0; transform: translateY(28px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes hero-photo-in {
+    from { opacity: 0; transform: translateY(40px) scale(0.94) rotate(1.5deg); }
+    to { opacity: 1; transform: none; }
   }
 
   .hero__inner {

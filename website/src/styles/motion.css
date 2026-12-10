@@ -1,0 +1,269 @@
+/*
+ * Motion and interaction layer.
+ *
+ * Everything here is an ENHANCEMENT on top of a page that already works:
+ *  • Scroll reveals use CSS scroll-driven animations (animation-timeline:
+ *    view()). Browsers without them (older Safari, Firefox today) show the
+ *    content exactly as before — there is no hidden-until-JS state anywhere.
+ *  • Everything that moves sits behind prefers-reduced-motion: no-preference.
+ *  • Only transform, translate, scale and opacity animate, so a cheap phone's
+ *    GPU does the work and nothing triggers layout.
+ *  • Hover states also fire on :focus-within and :active, so a tap on a phone
+ *    and a keyboard user get the same feedback as a mouse.
+ */
+
+:root {
+  /* Height of the sticky header, for things that pin underneath it. */
+  --header-h: 8.6rem;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (min-width: 60rem) {
+  :root {
+    --header-h: 6.1rem;
+  }
+}
+
+/* ── Hover: cards lift, photos zoom, icon chips flip to a contrasting fill ─── */
+
+.card,
+.home__principle {
+  transition:
+    translate 0.4s var(--ease-out),
+    box-shadow 0.4s var(--ease-out),
+    border-color 0.4s var(--ease-out);
+}
+
+.card:hover,
+.card:focus-within,
+.card:active {
+  translate: 0 -6px;
+  border-color: color-mix(in srgb, var(--sage) 55%, var(--hairline));
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 22px 44px rgba(0, 0, 0, 0.1);
+}
+
+/* The icon chip takes the brand's dark green with a light glyph — the opposite
+   of the light card it sits on — and gives a small turn. */
+.card__icon {
+  transition:
+    background-color 0.35s var(--ease-out),
+    color 0.35s var(--ease-out),
+    border-color 0.35s var(--ease-out),
+    transform 0.45s var(--ease-out);
+}
+
+.card:hover .card__icon,
+.card:focus-within .card__icon,
+.card:active .card__icon {
+  background: var(--sage-dark);
+  border-color: var(--sage-dark);
+  color: var(--cream);
+  transform: rotate(-10deg) scale(1.08);
+}
+
+/* Plain (frameless) icons become a clay chip on hover. */
+.home__principle .card__icon--plain {
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+  margin-top: -10px;
+}
+
+.home__principle:hover .card__icon--plain,
+.home__principle:active .card__icon--plain {
+  background: var(--clay-dark);
+  border-color: var(--clay-dark);
+  color: var(--cream);
+  transform: rotate(-10deg) scale(1.08);
+}
+
+.home__principle {
+  border-radius: var(--radius);
+  padding: var(--s-3);
+  margin: calc(var(--s-3) * -1);
+}
+
+.home__principle:hover,
+.home__principle:active {
+  translate: 0 -4px;
+}
+
+/* Photos zoom inside their frame. */
+.home__productPhoto,
+.hero__photo,
+.fx-zoom {
+  overflow: hidden;
+}
+
+.home__productPhoto img,
+.hero__photo img,
+.fx-zoom img {
+  transition: scale 0.7s var(--ease-out), filter 0.7s var(--ease-out);
+}
+
+.home__product:hover .home__productPhoto img,
+.home__product:focus-within .home__productPhoto img,
+.home__product:active .home__productPhoto img,
+.hero__photo:hover img,
+.fx-zoom:hover img {
+  scale: 1.06;
+  filter: saturate(1.1);
+}
+
+.btn :is(svg) {
+  transition: translate 0.25s var(--ease-out);
+}
+
+.btn:hover svg {
+  translate: 3px 0;
+}
+
+/* ── Scroll reveals (zero JS) ─────────────────────────────────────────────── */
+
+/* NOTE ON STRUCTURE: the build's CSS minifier folds animation-timeline into
+   the animation shorthand, which browsers then reject. So every timeline is
+   declared in its own rule, prefixed with `html` so it also out-ranks the
+   shorthand that would otherwise reset it. Keep them separate. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    :is(main .section__head, main .card, main .home__principle, main .home__honesty,
+      main .about__body > p, main .fx-reveal, .site-footer__grid > *, .cta-band__inner > *) {
+      animation: fx-rise linear both;
+    }
+
+    html :is(main .section__head, main .card, main .home__principle, main .home__honesty,
+      main .about__body > p, main .fx-reveal, .site-footer__grid > *, .cta-band__inner > *) {
+      animation-timeline: view();
+      animation-range: entry 0% cover 28%;
+    }
+
+    /* Stagger siblings in a grid so a row arrives left to right. */
+    html body :is(main .grid > :nth-child(3n + 2), main .home__range > :nth-child(2), .site-footer__grid > :nth-child(2)) {
+      animation-range: entry 8% cover 34%;
+    }
+
+    html body :is(main .grid > :nth-child(3n + 3), .site-footer__grid > :nth-child(3)) {
+      animation-range: entry 16% cover 40%;
+    }
+
+    /* Section headings wipe in from below their own line. */
+    :is(main .section__head h2, main .section > .wrap > h2) {
+      animation: fx-wipe linear both;
+    }
+
+    html :is(main .section__head h2, main .section > .wrap > h2) {
+      animation-timeline: view();
+      animation-range: entry 10% cover 30%;
+    }
+
+    /* Photos settle from a slight zoom as they come in. */
+    main .home__productPhoto img {
+      animation: fx-settle linear both;
+    }
+
+    html main .home__productPhoto img {
+      animation-timeline: view();
+      animation-range: entry 0% cover 45%;
+    }
+  }
+}
+
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(48px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fx-wipe {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(0.6em);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 -0.3em 0);
+    transform: none;
+  }
+}
+
+@keyframes fx-settle {
+  from {
+    transform: scale(1.18);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* ── Cursor follower (desktop pointer only; see CursorFx.astro) ───────────── */
+
+.fx-cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  width: 92px;
+  height: 92px;
+  margin: -46px 0 0 -46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 0.6rem;
+  background: var(--clay-dark);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: var(--weight-ui);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  line-height: 1.2;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.3;
+  transition: opacity 0.25s ease, scale 0.35s var(--ease-out);
+  will-change: transform;
+}
+
+.fx-cursor.is-on {
+  opacity: 1;
+  scale: 1;
+}
+
+/* A soft light that trails the cursor across a card. */
+.fx-spot {
+  position: relative;
+  isolation: isolate;
+}
+
+.fx-spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--sage) 22%, transparent),
+    transparent 60%
+  );
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.fx-spot:hover::before {
+  opacity: 1;
+}
+
+/* Only once the script is running — without it the normal cursor stays. */
+.fx-has-cursor [data-cursor],
+.fx-has-cursor [data-cursor] a {
+  cursor: none;
+}

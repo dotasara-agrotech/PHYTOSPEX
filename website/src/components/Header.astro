@@ -1,7 +1,9 @@
 ---
 import { alternates, localePath, useTranslations, type Locale } from "../i18n";
 import { company } from "../data/company";
+import { getProducts } from "../data/products";
 import Wordmark from "./Wordmark.astro";
+import Icon from "./Icon.astro";
 
 interface Props {
   locale: Locale;
@@ -10,9 +12,10 @@ interface Props {
 
 const { locale, path } = Astro.props;
 const t = useTranslations(locale);
+const products = getProducts();
 
 const nav = [
-  { href: "/products", label: t("nav.products") },
+  { href: "/products", label: t("nav.products"), children: products.map((p) => ({ href: `/products/${p.slug}`, label: p.name })) },
   { href: "/how-it-works", label: t("nav.howItWorks") },
   { href: "/faq", label: t("nav.faq") },
   { href: "/about", label: t("nav.about") },
@@ -26,133 +29,373 @@ const isCurrent = (href: string) => path === href || path.startsWith(href + "/")
 const others = alternates(path).filter((a) => a.locale !== locale);
 ---
 
-{/* No hamburger, no JS: the links wrap onto a second row on a small screen,
-    which is cheaper and more reliable than a scripted drawer on a 3G phone.
-    That was written for five links. Careers made it six, and six no longer fit
-    on one row at 375px — so the nav is two rows there, and a sticky header
-    holding two rows was taking about a sixth of the viewport permanently. The
-    header is therefore sticky only from 52rem up, where the nav is one row and
-    it costs ~70px. Below that it scrolls away like any other content. */}
+{/* Two-tier header: a slim utility bar (tagline + language) over the main bar
+    (mark, navigation, one primary action). Still no hamburger and no JS: the
+    Products dropdown opens on hover and on keyboard focus (:focus-within), and
+    "Products" itself remains a real link, so a phone that cannot hover simply
+    goes to the products page. On a phone the nav is one horizontally
+    scrollable row instead of wrapping to two, so the header stays short and can
+    be sticky at every width. The header tightens as the page scrolls using a
+    CSS scroll timeline where the browser has one; elsewhere it simply stays as
+    it is. */}
 <header class="site-header">
-  <div class="wrap site-header__inner">
-    <a class="site-header__brand" href={localePath(locale, "/")} aria-label={company.displayName}>
-      <Wordmark />
-    </a>
+  <div class="site-header__util">
+    <div class="wrap site-header__utilInner">
+      <p class="site-header__tagline">{t("site.tagline")}</p>
+      <div class="lang" role="group" aria-label={t("lang.switch")}>
+        <Icon name="language" size={15} />
+        {
+          others.map((alt) => (
+            <a class="lang__link" href={alt.href} lang={alt.lang} hreflang={alt.lang}>
+              {alt.locale === "hi" ? t("lang.hi") : t("lang.en")}
+            </a>
+          ))
+        }
+      </div>
+    </div>
+  </div>
 
-    <nav class="site-nav" aria-label={t("nav.menu")}>
-      {
-        nav.map((item) => (
-          <a
-            href={localePath(locale, item.href)}
-            class:list={["site-nav__link", { "is-current": isCurrent(item.href) }]}
-            aria-current={isCurrent(item.href) ? "page" : undefined}
-          >
-            {item.label}
-          </a>
-        ))
-      }
-    </nav>
+  <div class="site-header__main">
+    <div class="wrap site-header__inner">
+      <a class="site-header__brand" href={localePath(locale, "/")} aria-label={company.displayName}>
+        <Wordmark size={34} />
+      </a>
 
-    <div class="lang" role="group" aria-label={t("lang.switch")}>
-      {
-        others.map((alt) => (
-          <a class="lang__link" href={alt.href} lang={alt.lang} hreflang={alt.lang}>
-            {alt.locale === "hi" ? t("lang.hi") : t("lang.en")}
-          </a>
-        ))
-      }
+      <nav class="site-nav" aria-label={t("nav.menu")}>
+        <ul class="site-nav__list">
+          {
+            nav.map((item) => (
+              <li class:list={["site-nav__item", { "has-menu": item.children }]}>
+                <a
+                  href={localePath(locale, item.href)}
+                  class:list={["site-nav__link", { "is-current": isCurrent(item.href) }]}
+                  aria-current={isCurrent(item.href) ? "page" : undefined}
+                >
+                  {item.label}
+                  {item.children && <span class="site-nav__caret" aria-hidden="true"><Icon name="chevron" size={12} stroke={2} /></span>}
+                </a>
+                {item.children && (
+                  <ul class="site-nav__menu">
+                    {item.children.map((c) => (
+                      <li>
+                        <a href={localePath(locale, c.href)} class="site-nav__menuLink">
+                          <span>{c.label}</span>
+                          <Icon name="arrowRight" size={15} />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+
+      <a class="btn btn--primary site-header__cta" href={localePath(locale, "/contact")}>
+        {t("cta.enquire")}
+        <Icon name="arrowRight" size={16} />
+      </a>
     </div>
   </div>
 </header>
 
 <style>
   .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  /* --- Utility bar --- */
+  .site-header__util {
+    background: var(--sage-dark);
+    color: var(--cream);
+    font-size: var(--step-tiny);
+    letter-spacing: var(--tracking-label);
+  }
+
+  .site-header__utilInner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-4);
+    min-height: 36px;
+  }
+
+  .site-header__tagline {
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lang {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    flex: none;
+  }
+
+  .lang__link {
+    color: inherit;
+    text-decoration: none;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+    border-radius: 999px;
+    padding: 0.15rem var(--s-3);
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  .lang__link:hover {
+    background: var(--cream);
+    color: var(--sage-dark);
+  }
+
+  /* --- Main bar --- */
+  .site-header__main {
+    background: color-mix(in srgb, var(--cream) 92%, transparent);
+    backdrop-filter: saturate(1.4) blur(10px);
+    -webkit-backdrop-filter: saturate(1.4) blur(10px);
     border-bottom: 1px solid var(--hairline);
-    background: color-mix(in srgb, var(--beige) 88%, transparent);
-    backdrop-filter: blur(8px);
-    z-index: 20;
   }
 
   .site-header__inner {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      "brand cta"
+      "nav nav";
     align-items: center;
-    gap: var(--s-3) var(--s-6);
-    padding-block: var(--s-4);
+    column-gap: var(--s-6);
+    padding-block: var(--s-3) 0;
   }
 
   .site-header__brand {
+    grid-area: brand;
     text-decoration: none;
     color: var(--ink);
-    margin-right: auto;
     display: inline-flex;
     align-items: center;
     min-height: 44px;
   }
 
+  .site-header__cta {
+    grid-area: cta;
+    justify-self: end;
+    min-height: 40px;
+    padding: var(--s-2) var(--s-4);
+  }
+
+  .site-header__cta :global(svg) {
+    transition: translate 0.25s ease;
+  }
+
+  .site-header__cta:hover :global(svg) {
+    translate: 3px 0;
+  }
+
+  /* Phone: one row that scrolls sideways rather than two rows that wrap. */
   .site-nav {
+    grid-area: nav;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: calc(var(--s-4) * -1);
+    padding-inline: var(--s-4);
+    mask-image: linear-gradient(90deg, transparent 0, #000 var(--s-4), #000 calc(100% - var(--s-8)), transparent);
+  }
+
+  .site-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .site-nav__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
-    flex-wrap: wrap;
-    /* Tighter than the desktop rule below. Six links still wrap to a second row
-       at 375px, but they pack rather than sprawl — and how they split is left
-       to the browser on purpose, because it differs between English and
-       हिन्दी and pinning it for one would strand a word in the other. */
-    gap: var(--s-1) var(--s-4);
-    order: 3;
-    width: 100%;
+    gap: var(--s-5, 1.25rem);
+  }
+
+  .site-nav__item {
+    position: relative;
+    margin: 0;
+    max-width: none;
+    flex: none;
   }
 
   .site-nav__link {
+    position: relative;
     color: var(--ink);
     text-decoration: none;
     font-size: var(--step-small);
+    font-weight: var(--weight-ui);
     letter-spacing: 0.01em;
-    border-bottom: 1px solid transparent;
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    gap: 0.3rem;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  /* Underline that grows out from the centre. */
+  .site-nav__link::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 6px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--clay);
+    transform: scaleX(0);
+    transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 
   .site-nav__link:hover,
   .site-nav__link.is-current {
     color: var(--link);
-    border-bottom-color: var(--sage);
   }
 
-  .lang {
-    display: flex;
-    gap: var(--s-2);
+  .site-nav__link:hover::after,
+  .site-nav__link.is-current::after,
+  .site-nav__item:focus-within > .site-nav__link::after {
+    transform: scaleX(1);
   }
 
-  .lang__link {
-    font-size: var(--step-tiny);
-    letter-spacing: var(--tracking-label);
-    color: var(--ink-muted);
-    text-decoration: none;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    padding: 0.35rem var(--s-3);
-    /* Comfortably tappable without dominating the header. */
-    min-height: 32px;
-    display: inline-flex;
-    align-items: center;
+  .site-nav__caret {
+    display: none;
+    transform: rotate(90deg);
+    transition: transform 0.25s ease;
   }
 
-  .lang__link:hover {
-    color: var(--link);
-    border-color: var(--sage);
+  /* The dropdown is a desktop enhancement only. */
+  .site-nav__menu {
+    display: none;
   }
 
-  @media (min-width: 52rem) {
-    .site-header {
-      position: sticky;
-      top: 0;
+  @media (min-width: 60rem) {
+    .site-header__inner {
+      grid-template-columns: auto 1fr auto;
+      grid-template-areas: "brand nav cta";
+      padding-block: var(--s-2);
+      transition: padding-block 0.3s ease;
     }
 
     .site-nav {
-      order: 0;
-      width: auto;
-      gap: var(--s-2) var(--s-6);
+      overflow: visible;
+      margin: 0;
+      padding: 0;
+      mask-image: none;
+      justify-self: center;
+    }
+
+    .site-nav__list {
+      gap: var(--s-6);
+    }
+
+    .site-nav__caret {
+      display: inline-flex;
+    }
+
+    .has-menu:hover .site-nav__caret,
+    .has-menu:focus-within .site-nav__caret {
+      transform: rotate(-90deg);
+    }
+
+    .site-nav__menu {
+      display: block;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 50%;
+      min-width: 15rem;
+      list-style: none;
+      margin: 0;
+      padding: var(--s-2);
+      background: var(--cream);
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.12);
+      opacity: 0;
+      visibility: hidden;
+      transform: translate(-50%, 8px);
+      transition: opacity 0.2s ease, transform 0.25s ease, visibility 0.2s;
+    }
+
+    /* Bridges the gap so the menu does not close on the way down to it. */
+    .site-nav__menu::before {
+      content: "";
+      position: absolute;
+      inset: -10px 0 auto;
+      height: 10px;
+    }
+
+    .has-menu:hover .site-nav__menu,
+    .has-menu:focus-within .site-nav__menu {
+      opacity: 1;
+      visibility: visible;
+      transform: translate(-50%, 0);
+    }
+
+    .site-nav__menu li {
+      margin: 0;
+    }
+
+    .site-nav__menuLink {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-sm);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: var(--step-small);
+      font-weight: var(--weight-ui);
+      letter-spacing: var(--tracking-label);
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .site-nav__menuLink :global(svg) {
+      opacity: 0;
+      translate: -6px 0;
+      transition: opacity 0.2s ease, translate 0.2s ease;
+    }
+
+    .site-nav__menuLink:hover,
+    .site-nav__menuLink:focus-visible {
+      background: var(--sage-dark);
+      color: var(--cream);
+    }
+
+    .site-nav__menuLink:hover :global(svg),
+    .site-nav__menuLink:focus-visible :global(svg) {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  /* Tightens and lifts as the page scrolls — CSS scroll timeline, no JS. */
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: scroll()) {
+      .site-header__main {
+        animation: header-settle linear both;
+      }
+
+      /* Separate rule: the minifier would fold it into the shorthand. */
+      html .site-header__main {
+        animation-timeline: scroll(root);
+        animation-range: 0 160px;
+      }
+    }
+  }
+
+  @keyframes header-settle {
+    to {
+      background: color-mix(in srgb, var(--cream) 97%, transparent);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
     }
   }
 </style>
