@@ -44,7 +44,7 @@ const nowIso = () => new Date().toISOString();
 
 // `staff` is deliberately absent: staff IDENTITY moved to the shared identity
 // store (B04). `staffSessions` stays — sessions are this portal's own.
-const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staffSessions: {}, events: [], firmware: [], settings: {}, outcomes: [], audit: [], dsr: [] };
+const EMPTY = { orgs: [], users: [], scans: [], tokens: {}, staffSessions: {}, events: [], firmware: [], settings: {}, outcomes: [], audit: [], dsr: [], entoveTraps: [], entoveVillages: [] };
 
 const AUDIT_CAP = 20000; // durable-ish compliance trail (bounded so the JSON store can't grow forever)
 
@@ -391,6 +391,49 @@ module.exports = {
     d.outcomes.forEach((o) => { if (o.userId === userId) { o.userId = null; n++; } });
     if (n) write(d);
     return n;
+  },
+  // --- ENTOVE traps + villages (technician install, docs/ENTOVE_TECHNICIAN_PORTAL.md) ---
+  // A pilot fleet is tens of traps, so the registry lives here for now. Nightly
+  // counts and telemetry history do NOT: they go to Postgres with D01. Until
+  // then a trap record keeps its latest health and its last 60 photo records;
+  // the photo bytes are files under storeDir()/entove-photos.
+  storeDir() {
+    return path.dirname(FILE);
+  },
+  allTraps() {
+    return read().entoveTraps;
+  },
+  findTrap(serial) {
+    return read().entoveTraps.find((t) => t.serial === serial) || null;
+  },
+  addTraps(list) {
+    const d = read();
+    const have = new Set(d.entoveTraps.map((t) => t.serial));
+    const added = list.filter((t) => !have.has(t.serial));
+    d.entoveTraps.push(...added);
+    write(d);
+    return added;
+  },
+  /** Read-modify-write one trap in a single store write; `fn` returns the new record. */
+  updateTrap(serial, fn) {
+    const d = read();
+    const i = d.entoveTraps.findIndex((t) => t.serial === serial);
+    if (i < 0) return null;
+    d.entoveTraps[i] = fn(d.entoveTraps[i]);
+    write(d);
+    return d.entoveTraps[i];
+  },
+  allVillages() {
+    return read().entoveVillages;
+  },
+  findVillage(id) {
+    return read().entoveVillages.find((v) => v.id === id) || null;
+  },
+  addVillage(v) {
+    const d = read();
+    d.entoveVillages.push(v);
+    write(d);
+    return v;
   },
   // --- observability: append-only activity/event log (capped) ---
   addEvent(evt) {

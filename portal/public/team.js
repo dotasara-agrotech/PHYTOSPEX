@@ -18,7 +18,7 @@
 async function renderTeam() {
   const isSuper = staffMe && staffMe.role === "superadmin";
   const [list, orgs] = await Promise.all([api("/api/v1/staff"), api("/api/v1/orgs")]);
-  const roleColor = (r) => (r === "superadmin" ? C.bad : r === "admin" ? C.info : C.muted);
+  const roleColor = (r) => (r === "superadmin" ? C.bad : r === "admin" ? C.info : r === "technician" ? C.good : C.muted);
   const rows = list.map((s) => `<tr>
     <td>${esc(s.name)}</td><td>${esc(s.email)}</td>
     <td><span class="pill" style="background:${roleColor(s.role)}22;color:${roleColor(s.role)}">${esc(s.role)}</span></td>
@@ -29,8 +29,8 @@ async function renderTeam() {
   const orgSelect = isSuper
     ? `<label>Organization<select id="ns-org">${orgs.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("")}</select></label>` : "";
   const roleOptions = isSuper
-    ? '<option value="staff">Staff (read-only)</option><option value="admin">Admin (manages org)</option><option value="superadmin">Superadmin (HQ · all orgs)</option>'
-    : '<option value="staff">Staff (read-only)</option><option value="admin">Admin (manages org)</option>';
+    ? '<option value="staff">Staff (read-only)</option><option value="technician">Technician (installs traps)</option><option value="admin">Admin (manages org)</option><option value="superadmin">Superadmin (HQ · all orgs)</option>'
+    : '<option value="staff">Staff (read-only)</option><option value="technician">Technician (installs traps)</option><option value="admin">Admin (manages org)</option>';
 
   const orgsCard = isSuper ? `
       <div class="card"><h2>Organizations <span class="muted">· ${orgs.length}</span></h2>

@@ -35,7 +35,10 @@ function lockedResponse(res, gate) {
   });
 }
 
-const ROLES = ["superadmin", "admin", "staff"];
+// technician (ENTOVE): installs and services traps in their own org. Beyond the
+// staff role's access it may register traps to villages and queue trap commands
+// (requireTrapWriter in entove.js); it cannot manage the team.
+const ROLES = ["superadmin", "admin", "staff", "technician"];
 const publicStaff = (s) => {
   const org = s.orgId ? db.findOrgById(s.orgId) : null;
   return {
@@ -413,7 +416,7 @@ function registerStaffRoutes(app) {
     } else {
       // Org admins create only within their own org and can't mint superadmins.
       targetOrg = req.staff.orgId;
-      targetRole = role === "admin" ? "admin" : "staff";
+      targetRole = role === "admin" || role === "technician" ? role : "staff";
     }
     const member = db.addStaff({
       id: crypto.randomUUID(),

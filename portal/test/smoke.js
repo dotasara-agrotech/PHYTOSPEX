@@ -105,6 +105,14 @@ const call = async (method, url, { token, body, headers } = {}) => {
     assert.ok(locked, "login should lock out after repeated failures (ratelimit.js)");
   });
 
+  await check("ENTOVE routes do not exist unless ENTOVE_ENABLED=true", async () => {
+    // The smoke run leaves the flag unset, as production has it until the pilot.
+    // 404 (no route), not 401 (a route that asks for a token).
+    for (const url of ["/api/v1/entove/status", "/api/v1/entove/traps"]) {
+      assert.strictEqual((await call("GET", url)).status, 404, `${url} must not be mounted`);
+    }
+  });
+
   // ─────────────────────────── staff second factor (B02) + sessions (B08)
   console.log("\nStaff MFA is mandatory (B02)");
   const db = require("../db.js");

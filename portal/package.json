@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/smoke.js && node test/outcomes.js && node test/advisory.js && node test/fleet.js && node test/firebase-auth.js && node test/grower-auth.js"
+    "test": "node test/smoke.js && node test/outcomes.js && node test/advisory.js && node test/fleet.js && node test/firebase-auth.js && node test/grower-auth.js && node test/entove.js"
   },
   "dependencies": {
     "express": "^4.22.3"

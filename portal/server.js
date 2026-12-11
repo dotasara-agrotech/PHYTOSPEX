@@ -52,7 +52,10 @@ app.use((req, res, next) => {
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; " +
       "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
   );
-  res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=()");
+  // geolocation=(self): the ENTOVE install screen records where a technician
+  // put a trap, from their phone. Still no third-party origin, no camera (the
+  // install QR is a link the phone's own camera app opens) and no microphone.
+  res.setHeader("Permissions-Policy", "geolocation=(self), camera=(), microphone=()");
   if (useTls || req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   // API responses carry scan results and grower contact details. HR and sales
   // have said `no-store, private` on theirs since B02; this portal said nothing
@@ -172,6 +175,8 @@ app.get("/healthz", (_req, res) => res.json({ ok: true, tls: useTls }));
 db.ensureTenancy();
 staff.seedStaff();
 staff.registerStaffRoutes(app);
+// ENTOVE trap registry + technician install, only when ENTOVE_ENABLED=true.
+require("./entove").registerEntoveRoutes(app);
 
 // --- grower auth API ---
 /**
