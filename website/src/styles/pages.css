@@ -138,3 +138,132 @@
 .page-head__actions {
   margin-top: var(--s-8);
 }
+
+/* Question lists: the FAQ page and the product pages' "Common questions".
+   Each question is a rounded card. Closed cards sit flat on the page; the open
+   one lifts onto white, so the answer being read is what stands out. A small
+   number in clay keeps the place in a long list. `html body` out-ranks the
+   product component's own single-class rules wherever the two files land in
+   the bundle. */
+/* Each question is its own rounded card. Closed cards sit flat on the page;
+   the open one lifts onto white, so the answer being read is the thing that
+   stands out. A small number in clay keeps the place in a long list. */
+html body :is(.faq, .inuse-faq) {
+  max-width: 52rem;
+  display: grid;
+  gap: var(--s-3);
+  counter-reset: faq;
+}
+
+html body :is(.faq__item, .inuse-faqItem) {
+  counter-increment: faq;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--cream) 45%, transparent);
+  transition: background-color 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+html body :is(.faq__item, .inuse-faqItem):hover {
+  border-color: color-mix(in srgb, var(--sage) 55%, var(--hairline));
+}
+
+html body :is(.faq__item, .inuse-faqItem)[open] {
+  background: var(--cream);
+  box-shadow: var(--shadow-card);
+}
+
+html body :is(.faq__item, .inuse-faqItem) summary {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--s-4);
+  /* Comfortably tappable, and the whole row is the target, not just the text. */
+  min-height: 64px;
+  padding: var(--s-4) var(--s-4) var(--s-4) var(--s-6);
+  cursor: pointer;
+  font-size: clamp(1rem, 0.97rem + 0.3vw, 1.12rem);
+  list-style: none;
+}
+
+html body :is(.faq__item, .inuse-faqItem) summary::before {
+  content: counter(faq, decimal-leading-zero);
+  font-size: var(--step-tiny);
+  letter-spacing: var(--tracking-label);
+  color: var(--clay-dark);
+}
+
+/* Remove the native disclosure triangle in both engines; the chevron replaces it. */
+html body :is(.faq__item, .inuse-faqItem) summary::-webkit-details-marker { display: none; }
+html body :is(.faq__item, .inuse-faqItem) summary::marker { content: ""; }
+
+html body :is(.faq__item, .inuse-faqItem) summary:focus-visible {
+  outline: 2px solid var(--sage-dark);
+  outline-offset: 3px;
+  border-radius: var(--radius);
+}
+
+/* The chevron sits in a disc that fills with the brand green when open. */
+html body :is(.faq__chev, .inuse-faqChev) {
+  display: grid;
+  transform: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+  color: var(--ink-muted);
+  transition: transform 0.3s ease, background-color 0.3s ease, color 0.3s ease;
+}
+
+html body :is(.faq__chev, .inuse-faqChev) svg {
+  transform: rotate(90deg);
+}
+
+html body :is(.faq__item, .inuse-faqItem)[open] :is(.faq__chev, .inuse-faqChev) {
+  transform: rotate(180deg);
+  background: var(--sage-dark);
+  border-color: var(--sage-dark);
+  color: var(--cream);
+}
+
+html body :is(.faq__item, .inuse-faqItem) p {
+  margin: 0;
+  padding: 0 var(--s-8) var(--s-6) calc(var(--s-6) + 1.6rem + var(--s-4));
+  color: var(--ink-muted);
+  max-width: none;
+}
+
+@media (max-width: 36rem) {
+  html body :is(.faq__item, .inuse-faqItem) p {
+    padding-left: var(--s-6);
+    padding-right: var(--s-6);
+  }
+}
+
+/* Where the browser can animate to "auto", the answer slides open instead of
+   jumping. Elsewhere it simply opens, as before. */
+@supports (interpolate-size: allow-keywords) {
+  @media (prefers-reduced-motion: no-preference) {
+    html body :is(.faq__item, .inuse-faqItem) {
+      interpolate-size: allow-keywords;
+    }
+
+    html body :is(.faq__item, .inuse-faqItem)::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition: block-size 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), content-visibility 0.35s allow-discrete;
+    }
+
+    html body :is(.faq__item, .inuse-faqItem)[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body :is(.faq__item, .inuse-faqItem),
+  html body :is(.faq__chev, .inuse-faqChev) {
+    transition: none;
+  }
+}
+
