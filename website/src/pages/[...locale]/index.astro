@@ -9,7 +9,7 @@ import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n
 import { getProducts } from "../../data/products";
 
 /**
- * Home page: Hero → Proof → What we make → Instruments → How we build →
+ * Home page: Hero → Proof → What we make → Instruments (scroll story) → How we build →
  * Honesty → Who → CTA.
  *
  * The one deliberate departure from a standard trust-and-authority landing page
@@ -162,54 +162,7 @@ const audiences = [
     </div>
   </section>
 
-  <!-- ── The instruments ──────────────────────────────────── -->
-  <section class="section section--alt">
-    <div class="wrap">
-      <div class="section__head">
-        <h2>{t("home.range.title")}</h2>
-        <p class="lede">{t("home.range.body")}</p>
-      </div>
-
-      <div class="home__range">
-        {
-          products.map((p) => (
-            <article class="card home__product fx-spot" data-cursor={t("cta.viewProduct")}>
-              {p.photo && (
-                <figure class="home__productPhoto">
-                  <img
-                    src={p.photo.src}
-                    width={p.photo.width}
-                    height={p.photo.height}
-                    alt={t(p.photo.altKey as any)}
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </figure>
-              )}
-              <div class="home__productBody">
-                <span class={p.status === "available" ? "tag" : "tag tag--pending"}>
-                  {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
-                </span>
-                <h3>{p.name}</h3>
-                <p class="small muted">{t(p.taglineKey as any)}</p>
-                <ul class="home__productPoints">
-                  {p.benefitKeys.slice(0, 3).map((key) => (
-                    <li>{t(key as any)}</li>
-                  ))}
-                </ul>
-                <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
-                  {t("cta.viewProduct")}
-                  <Icon name="arrowRight" size={15} />
-                </a>
-              </div>
-            </article>
-          ))
-        }
-      </div>
-    </div>
-  </section>
-
-  <!-- ── Scroll story: one instrument, beat by beat ───────── -->
+  <!-- ── The instruments, as a scroll story ──────────────────── -->
   <ScrollStory locale={locale} />
 
   <!-- ── How we build ─────────────────────────────────────── -->
@@ -585,77 +538,6 @@ const audiences = [
 
   .home__pillars {
     margin-top: var(--s-4);
-  }
-
-  /* --- The instruments: photo above, detail below --- */
-  .home__range {
-    display: grid;
-    gap: var(--s-8);
-    margin-top: var(--s-4);
-  }
-
-  @media (min-width: 46rem) {
-    .home__range {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  .home__product {
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    overflow: hidden;
-  }
-
-  .home__productPhoto {
-    margin: 0;
-    background: var(--beige-alt);
-    border-bottom: 1px solid var(--hairline);
-  }
-
-  .home__productPhoto img {
-    width: 100%;
-    height: auto;
-    display: block;
-    /* The two photographs have different aspect ratios — a studio shot at 4:3
-       and a field shot at 16:9 — and two cards of different heights in one row
-       reads as a mistake. Cropping to a common ratio costs a little of each
-       image and buys a row that looks deliberate. */
-    aspect-ratio: 16 / 10;
-    object-fit: cover;
-  }
-
-  .home__productBody {
-    padding: var(--s-6);
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-  }
-
-  .home__product h3 {
-    margin-block: var(--s-3) var(--s-1);
-    font-size: 1.15rem;
-  }
-
-  .home__productPoints {
-    margin: var(--s-4) 0 var(--s-6);
-    padding-left: var(--s-4);
-    display: grid;
-    gap: var(--s-2);
-    font-size: var(--step-small);
-    color: var(--ink-muted);
-  }
-
-  .home__productPoints li {
-    margin: 0;
-    max-width: none;
-  }
-
-  /* Pushes the button to the bottom so both cards' actions line up whatever
-     the bullet text does. */
-  .home__product .btn {
-    margin-top: auto;
-    align-self: start;
   }
 
   /* --- How we build --- */

@@ -1,18 +1,19 @@
 ---
 /**
- * Scroll story — one instrument handed down the page.
+ * The instruments, as a scroll story.
  *
- * A dark band where the PHYTOSPEX photograph stays on stage (sticky) inside a
- * slowly turning orbit ring while its benefits arrive one beat at a time. The
- * stage tilts and scales with scroll; each beat carries a large dot-matrix
- * numeral. All copy is the product's existing catalogue text.
+ * A dark band where each instrument in turn takes the stage: its photograph
+ * stays put (sticky) inside a slowly turning orbit ring while its catalogue
+ * points arrive one beat at a time, each with a large dot-matrix numeral. It
+ * replaces the old two-card grid, so every product, its status, tagline,
+ * benefits and link are still here — only the presentation changed.
  *
  * CSS only: sticky positioning plus scroll-driven animations. Without
  * scroll-timeline support (or with reduced motion) it is a plain two-column
  * list beside a still photograph.
  */
 import Icon from "./Icon.astro";
-import { getProduct } from "../data/products";
+import { getProducts } from "../data/products";
 import { localePath, useTranslations, type Locale } from "../i18n";
 
 interface Props {
@@ -20,54 +21,64 @@ interface Props {
 }
 const { locale } = Astro.props;
 const t = useTranslations(locale);
-const p = getProduct("phytospex");
+const products = getProducts();
 ---
 
-{
-  p && (
-    <section class="story" aria-labelledby="story-title">
-      <div class="wrap story__inner">
-        <div class="story__stage" aria-hidden="true">
-          <div class="story__orbit">
-            <span class="story__ring" />
-            <span class="story__ring story__ring--b" />
-            {p.photo && (
-              <img
-                class="story__photo"
-                src={p.photo.src}
-                width={p.photo.width}
-                height={p.photo.height}
-                alt=""
-                loading="lazy"
-                decoding="async"
-              />
-            )}
-          </div>
-        </div>
+<section class="story" aria-labelledby="story-title">
+  <div class="wrap story__head section__head">
+    <h2 id="story-title">{t("home.range.title")}</h2>
+    <p class="lede">{t("home.range.body")}</p>
+  </div>
 
-        <div class="story__beats">
-          <header class="story__beat story__beat--intro">
-            <span class="story__num" aria-hidden="true">00</span>
-            <h2 id="story-title">{p.name}</h2>
-            <p class="story__lede">{t(p.taglineKey as any)}</p>
-          </header>
-          {p.benefitKeys.map((key, i) => (
-            <div class="story__beat">
-              <span class="story__num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
-              <p>{t(key as any)}</p>
-            </div>
-          ))}
-          <div class="story__beat story__beat--end">
-            <a class="btn btn--primary" href={localePath(locale, `/products/${p.slug}`)}>
-              {t("cta.viewProduct")}
-              <Icon name="arrowRight" size={16} />
+  {
+    products.map((p) => {
+      const href = localePath(locale, `/products/${p.slug}`);
+      return (
+        <article class="wrap story__inner" aria-labelledby={`story-${p.slug}`}>
+          <div class="story__stage" data-cursor={t("cta.viewProduct")}>
+            <a class="story__orbit" href={href} tabindex="-1" aria-hidden="true">
+              <span class="story__ring" />
+              <span class="story__ring story__ring--b" />
+              {p.photo && (
+                <img
+                  class="story__photo"
+                  src={p.photo.src}
+                  width={p.photo.width}
+                  height={p.photo.height}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+              )}
             </a>
           </div>
-        </div>
-      </div>
-    </section>
-  )
-}
+
+          <div class="story__beats">
+            <header class="story__beat story__beat--intro">
+              <span class={p.status === "available" ? "tag story__tag" : "tag tag--pending story__tag"}>
+                {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
+              </span>
+              <h3 id={`story-${p.slug}`}>{p.name}</h3>
+              <p class="story__lede">{t(p.taglineKey as any)}</p>
+            </header>
+            {p.benefitKeys.map((key, i) => (
+              <div class="story__beat">
+                <span class="story__num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+                <p>{t(key as any)}</p>
+              </div>
+            ))}
+            <div class="story__beat story__beat--end">
+              <a class="btn btn--primary" href={href}>
+                {t("cta.viewProduct")}
+                <Icon name="arrowRight" size={16} />
+              </a>
+            </div>
+          </div>
+        </article>
+      );
+    })
+  }
+</section>
 
 <style>
   .story {
@@ -80,10 +91,38 @@ const p = getProduct("phytospex");
       radial-gradient(40% 40% at 85% 80%, rgba(192, 132, 87, 0.18), transparent 70%),
       var(--st-bg);
     color: var(--st-ink);
-    view-timeline: --story block;
+  }
+
+  .story__head {
+    padding-top: var(--s-16);
+  }
+
+  .story__head h2 {
+    color: var(--st-ink);
+    font-size: var(--step-h1);
+  }
+
+  .story__head .lede {
+    color: var(--st-muted);
+  }
+
+  .story__inner + .story__inner {
+    border-top: 1px solid rgba(238, 241, 232, 0.1);
+  }
+
+  .story__orbit {
+    text-decoration: none;
+  }
+
+  .story__tag {
+    justify-self: start;
+    color: #e6cf7c;
+    border-color: rgba(230, 207, 124, 0.45);
+    background: rgba(230, 207, 124, 0.08);
   }
 
   .story__inner {
+    view-timeline: --story block;
     display: grid;
     gap: var(--s-8);
     padding-block: var(--s-16);
@@ -186,7 +225,7 @@ const p = getProduct("phytospex");
     margin: 0;
   }
 
-  .story__beat h2 {
+  .story__beat h3 {
     font-size: var(--step-display);
     font-weight: var(--weight-display);
     letter-spacing: 0.04em;
