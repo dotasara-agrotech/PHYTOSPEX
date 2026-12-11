@@ -29,8 +29,8 @@ const isCurrent = (href: string) => path === href || path.startsWith(href + "/")
 const others = alternates(path).filter((a) => a.locale !== locale);
 ---
 
-{/* Two-tier header: a slim utility bar (tagline + language) over the main bar
-    (mark, navigation, one primary action). Still no hamburger and no JS: the
+{/* Two-tier header: a slim utility bar (tagline) over the main bar
+    (mark, navigation, one primary action, language icon). Still no hamburger and no JS: the
     Products dropdown opens on hover and on keyboard focus (:focus-within), and
     "Products" itself remains a real link, so a phone that cannot hover simply
     goes to the products page. On a phone the nav is one horizontally
@@ -42,16 +42,6 @@ const others = alternates(path).filter((a) => a.locale !== locale);
   <div class="site-header__util">
     <div class="wrap site-header__utilInner">
       <p class="site-header__tagline">{t("site.tagline")}</p>
-      <div class="lang" role="group" aria-label={t("lang.switch")}>
-        <Icon name="language" size={15} />
-        {
-          others.map((alt) => (
-            <a class="lang__link" href={alt.href} lang={alt.lang} hreflang={alt.lang}>
-              {alt.locale === "hi" ? t("lang.hi") : t("lang.en")}
-            </a>
-          ))
-        }
-      </div>
     </div>
   </div>
 
@@ -96,6 +86,26 @@ const others = alternates(path).filter((a) => a.locale !== locale);
         {t("cta.enquire")}
         <Icon name="arrowRight" size={16} />
       </a>
+
+      {/* Language: one small round icon in the corner. The visible badge is
+          the target language's own short form; the full name is the
+          accessible name and the tooltip. */}
+      <div class="lang" role="group" aria-label={t("lang.switch")}>
+        {
+          others.map((alt) => (
+            <a
+              class="lang__link"
+              href={alt.href}
+              hreflang={alt.lang}
+              aria-label={alt.locale === "hi" ? t("lang.hi") : t("lang.en")}
+              title={alt.locale === "hi" ? t("lang.hi") : t("lang.en")}
+            >
+              <Icon name="language" size={20} />
+              <span class="lang__badge" lang={alt.lang} aria-hidden="true">{alt.locale === "hi" ? "हि" : "EN"}</span>
+            </a>
+          ))
+        }
+      </div>
     </div>
   </div>
 </header>
@@ -118,7 +128,7 @@ const others = alternates(path).filter((a) => a.locale !== locale);
   .site-header__utilInner {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
     gap: var(--s-4);
     min-height: 36px;
   }
@@ -131,27 +141,48 @@ const others = alternates(path).filter((a) => a.locale !== locale);
   }
 
   .lang {
+    grid-area: lang;
     display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    flex: none;
+    justify-self: end;
   }
 
   .lang__link {
-    color: inherit;
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    color: var(--sage-dark);
+    border: 1px solid var(--hairline);
+    background: var(--cream);
     text-decoration: none;
-    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
-    border-radius: 999px;
-    padding: 0.15rem var(--s-3);
-    min-height: 28px;
-    display: inline-flex;
-    align-items: center;
-    transition: background-color 0.2s ease, color 0.2s ease;
+    transition: background-color 0.25s ease, color 0.25s ease, transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 
-  .lang__link:hover {
-    background: var(--cream);
-    color: var(--sage-dark);
+  .lang__link:hover,
+  .lang__link:focus-visible {
+    background: var(--sage-dark);
+    color: var(--cream);
+    transform: rotate(-12deg);
+  }
+
+  .lang__badge {
+    position: absolute;
+    right: -6px;
+    bottom: -4px;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    background: var(--clay-dark);
+    color: #fff;
+    font-size: 0.62rem;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0;
   }
 
   /* --- Main bar --- */
@@ -164,12 +195,12 @@ const others = alternates(path).filter((a) => a.locale !== locale);
 
   .site-header__inner {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto 1fr auto;
     grid-template-areas:
-      "brand cta"
-      "nav nav";
+      "brand cta lang"
+      "nav nav nav";
     align-items: center;
-    column-gap: var(--s-6);
+    column-gap: var(--s-3);
     padding-block: var(--s-3) 0;
   }
 
@@ -278,8 +309,8 @@ const others = alternates(path).filter((a) => a.locale !== locale);
 
   @media (min-width: 60rem) {
     .site-header__inner {
-      grid-template-columns: auto 1fr auto;
-      grid-template-areas: "brand nav cta";
+      grid-template-columns: auto 1fr auto auto;
+      grid-template-areas: "brand nav cta lang";
       padding-block: var(--s-2);
       transition: padding-block 0.3s ease;
     }

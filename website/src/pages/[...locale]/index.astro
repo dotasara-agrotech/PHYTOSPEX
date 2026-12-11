@@ -5,7 +5,7 @@ import ProofStrip from "../../components/ProofStrip.astro";
 import CtaBand from "../../components/CtaBand.astro";
 import Icon from "../../components/Icon.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
-import { getProducts, getProduct } from "../../data/products";
+import { getProducts } from "../../data/products";
 
 /**
  * Home page: Hero → Proof → What we make → Instruments → How we build →
@@ -17,11 +17,9 @@ import { getProducts, getProduct } from "../../data/products";
  * tell a farmer the truth about a reading, and burying that on page four would
  * contradict the thing being sold.
  *
- * WHY THE HERO IMAGE IS PHYTOSPEX. It is the only photograph on the site of
- * hardware that has actually been built — ENTOVE's image is a generated
- * visualisation (see its catalogue record). The most prominent slot on the site
- * gets the real one. ENTOVE's appears lower down, scoped to its own card where
- * it reads as what it is: an illustration of that product.
+ * THE HERO PICTURE is a farmer broadcasting fertiliser from a sack — the
+ * moment the products exist to inform. It is an illustration until a licensed
+ * photograph replaces it; PHYTOSPEX's real photograph leads its own card below.
  *
  * WHAT THIS PAGE DELIBERATELY DOES NOT CLAIM. A manufacturing company's home
  * page usually carries plant photographs, capacity figures, quality
@@ -39,11 +37,8 @@ const locale = localeFrom(Astro.params.locale);
 const t = useTranslations(locale);
 const products = getProducts();
 
-// The hero photograph, taken from the catalogue rather than named here, so a
-// record without a photo degrades to the figure instead of a broken image.
-const hero = getProduct("phytospex");
-const heroPhoto = hero?.photo ?? null;
-const heroAlt = heroPhoto ? t(heroPhoto.altKey as any) : "";
+/** Hero background style, 1–5 (see the .hero[data-bg] rules below). */
+const heroBg = "1";
 
 const facts = [t("home.hero.fact1"), t("home.hero.fact2"), t("home.hero.fact3")];
 
@@ -69,7 +64,7 @@ const audiences = [
 
 <Base locale={locale} path="/" title={t("site.name")} description={t("site.description")} intro>
   <!-- ── Hero ─────────────────────────────────────────────── -->
-  <section class="hero">
+  <section class="hero" data-bg={heroBg}>
     {/* Living background: soft light drifting over field rows. Decorative,
         CSS only, transform/opacity only. */}
     <div class="hero__bg" aria-hidden="true">
@@ -77,6 +72,15 @@ const audiences = [
       <span class="hero__glow hero__glow--b"></span>
       <span class="hero__glow hero__glow--c"></span>
       <span class="hero__rows"></span>
+      <span class="hero__grid"></span>
+      <svg class="hero__waves" viewBox="0 0 1440 320" preserveAspectRatio="none">
+        <path class="w1" d="M0 160 C240 100 480 220 720 160 S1200 100 1440 160 V320 H0Z" />
+        <path class="w2" d="M0 210 C240 160 480 260 720 210 S1200 160 1440 210 V320 H0Z" />
+        <path class="w3" d="M0 260 C240 220 480 300 720 260 S1200 220 1440 260 V320 H0Z" />
+      </svg>
+      <span class="hero__dots"></span>
+      <span class="hero__spot"></span>
+      <span class="hero__pic"></span>
     </div>
     <div class="wrap hero__inner">
       <div class="hero__copy">
@@ -106,21 +110,20 @@ const audiences = [
       </div>
 
       <div class="hero__figure">
-        {
-          heroPhoto && (
-            <figure class="hero__photo">
-              <img
-                src={heroPhoto.src}
-                width={heroPhoto.width}
-                height={heroPhoto.height}
-                alt={heroAlt}
-                loading="eager"
-                fetchpriority="high"
-                decoding="async"
-              />
-            </figure>
-          )
-        }
+        {/* A farmer broadcasting fertiliser from a sack. Currently an SVG
+            illustration (7 kB) standing in for a real photograph; swap the
+            src for a licensed photo when one is supplied. */}
+        <figure class="hero__photo">
+          <img
+            src="/hero-farmer.svg"
+            width="800"
+            height="600"
+            alt={t("home.hero.photoAlt")}
+            loading="eager"
+            fetchpriority="high"
+            decoding="async"
+          />
+        </figure>
       </div>
     </div>
   </section>
@@ -277,51 +280,179 @@ const audiences = [
     padding-block: var(--s-16) var(--s-16);
   }
 
-  /* ── Animated background ── */
+  /* ── Animated background ──────────────────────────────────────────────
+     Five styles, chosen by data-bg on .hero. Every layer is decorative,
+     CSS-only, and animates transform, opacity or background-position. */
   .hero__bg {
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
+    overflow: hidden;
+  }
+
+  .hero__bg > * {
+    position: absolute;
+    display: none;
+  }
+
+  /* 1 — Aurora: soft sage, clay and wheat light drifting over furrows. */
+  .hero[data-bg="1"] .hero__glow,
+  .hero[data-bg="1"] .hero__rows,
+  .hero[data-bg="3"] .hero__glow--b {
+    display: block;
   }
 
   .hero__glow {
-    position: absolute;
     width: 70vmax;
     height: 70vmax;
     border-radius: 50%;
-    opacity: 0.55;
+    opacity: 0.6;
   }
 
   .hero__glow--a {
     left: -25vmax;
     top: -30vmax;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--sage) 45%, transparent), transparent);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--sage) 50%, transparent), transparent);
   }
 
   .hero__glow--b {
     right: -30vmax;
     top: -10vmax;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--clay) 35%, transparent), transparent);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--clay) 40%, transparent), transparent);
   }
 
   .hero__glow--c {
     left: 20%;
     bottom: -45vmax;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--status-low) 22%, transparent), transparent);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--status-low) 28%, transparent), transparent);
   }
 
-  /* Faint furrows, fading toward the top. */
   .hero__rows {
-    position: absolute;
     inset: 0;
-    background: repeating-linear-gradient(
-      100deg,
-      transparent 0 46px,
-      color-mix(in srgb, var(--sage) 14%, transparent) 46px 47px
-    );
+    background: repeating-linear-gradient(100deg, transparent 0 46px, color-mix(in srgb, var(--sage) 16%, transparent) 46px 47px);
     mask-image: linear-gradient(to top, #000, transparent 75%);
     -webkit-mask-image: linear-gradient(to top, #000, transparent 75%);
+  }
+
+  /* 2 — Night field: deep green, a perspective grid running to the horizon,
+     points of light like sensors across a plot. The hero switches to the
+     site's own dark-theme tokens so every text and button stays legible. */
+  .hero[data-bg="2"],
+  .hero[data-bg="5"] {
+    --beige: #101010;
+    --cream: #1b1b1b;
+    --cream-muted: #242424;
+    --sage-dark: #b3c0a1;
+    --ink: #f2f2f2;
+    --ink-muted: #b4bbab;
+    --link: #b3c0a1;
+    --link-hover: #e0ac87;
+    --hairline: rgba(255, 255, 255, 0.16);
+    color: var(--ink);
+  }
+
+  .hero[data-bg="2"] {
+    background:
+      radial-gradient(80% 60% at 70% 100%, rgba(124, 139, 106, 0.35), transparent 70%),
+      linear-gradient(180deg, #0d120b 0%, #172014 60%, #1e2a19 100%);
+  }
+
+  .hero[data-bg="2"] .hero__grid,
+  .hero[data-bg="2"] .hero__dots {
+    display: block;
+  }
+
+  .hero__grid {
+    left: -50%;
+    right: -50%;
+    bottom: -10%;
+    height: 70%;
+    background:
+      linear-gradient(rgba(157, 172, 136, 0.35) 1px, transparent 1px) 0 0 / 60px 60px,
+      linear-gradient(90deg, rgba(157, 172, 136, 0.35) 1px, transparent 1px) 0 0 / 60px 60px;
+    transform: perspective(500px) rotateX(62deg);
+    transform-origin: 50% 0;
+    mask-image: linear-gradient(to bottom, transparent, #000 40%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40%);
+  }
+
+  .hero__dots {
+    inset: 0;
+    background:
+      radial-gradient(2px 2px at 12% 22%, #e0ac87, transparent),
+      radial-gradient(2px 2px at 28% 64%, #b3c0a1, transparent),
+      radial-gradient(1.5px 1.5px at 46% 18%, #fff, transparent),
+      radial-gradient(2px 2px at 62% 42%, #b3c0a1, transparent),
+      radial-gradient(1.5px 1.5px at 78% 12%, #fff, transparent),
+      radial-gradient(2px 2px at 88% 58%, #e0ac87, transparent),
+      radial-gradient(1.5px 1.5px at 36% 38%, #fff, transparent),
+      radial-gradient(2px 2px at 70% 76%, #b3c0a1, transparent);
+  }
+
+  /* 3 — Soil waves: layered earth bands rolling slowly along the bottom. */
+  .hero[data-bg="3"] .hero__waves {
+    display: block;
+  }
+
+  .hero__waves {
+    left: 0;
+    bottom: 0;
+    width: 200%;
+    height: 70%;
+  }
+
+  .hero__waves .w1 { fill: color-mix(in srgb, var(--sage) 26%, transparent); }
+  .hero__waves .w2 { fill: color-mix(in srgb, var(--clay) 26%, transparent); }
+  .hero__waves .w3 { fill: color-mix(in srgb, var(--sage-dark) 32%, transparent); }
+
+  /* 4 — Dot matrix with a travelling spotlight: clean, technical. */
+  .hero[data-bg="4"] .hero__dots,
+  .hero[data-bg="4"] .hero__spot {
+    display: block;
+  }
+
+  .hero[data-bg="4"] .hero__dots {
+    background: radial-gradient(color-mix(in srgb, var(--ink) 22%, transparent) 1.2px, transparent 1.6px) 0 0 / 22px 22px;
+    mask-image: radial-gradient(70% 80% at 50% 40%, #000, transparent);
+    -webkit-mask-image: radial-gradient(70% 80% at 50% 40%, #000, transparent);
+  }
+
+  .hero__spot {
+    width: 60vmax;
+    height: 60vmax;
+    left: -10vmax;
+    top: -20vmax;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--sage) 40%, transparent), transparent);
+  }
+
+  /* 5 — Full-bleed picture: the illustration fills the hero behind a scrim. */
+  .hero[data-bg="5"] {
+    background: #1a1f16;
+  }
+
+  .hero[data-bg="5"] .hero__pic {
+    display: block;
+    inset: 0;
+    background: url("/hero-farmer.svg") 65% 60% / cover no-repeat;
+  }
+
+  .hero[data-bg="5"] .hero__bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(14, 18, 11, 0.92) 0%, rgba(14, 18, 11, 0.72) 45%, rgba(14, 18, 11, 0.1) 80%);
+  }
+
+  .hero[data-bg="5"] .hero__figure {
+    display: none;
+  }
+
+  @media (max-width: 56rem) {
+    .hero[data-bg="5"] .hero__bg::after {
+      background: rgba(14, 18, 11, 0.78);
+    }
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -329,6 +460,12 @@ const audiences = [
     .hero__glow--b { animation: drift-b 22s ease-in-out infinite alternate; }
     .hero__glow--c { animation: drift-c 26s ease-in-out infinite alternate; }
     .hero__rows { animation: rows 30s linear infinite; }
+    .hero__grid { animation: grid-run 4s linear infinite; }
+    .hero[data-bg="2"] .hero__dots { animation: twinkle 3.5s ease-in-out infinite alternate; }
+    .hero__waves { animation: waves 16s linear infinite; }
+    .hero__waves .w2 { animation: bob 6s ease-in-out infinite alternate; }
+    .hero__spot { animation: spot 14s ease-in-out infinite alternate; }
+    .hero__pic { animation: kenburns 24s ease-in-out infinite alternate; }
 
     /* Hero content arrives as the opening curtain lifts. */
     .hero__copy > *,
@@ -345,6 +482,12 @@ const audiences = [
     .hero__photo { --d: 2; animation-name: hero-photo-in; }
   }
 
+  @keyframes grid-run { to { background-position: 0 60px, 0 60px; } }
+  @keyframes twinkle { from { opacity: 0.35; } to { opacity: 1; } }
+  @keyframes waves { to { transform: translateX(-50%); } }
+  @keyframes bob { to { transform: translateY(14px); } }
+  @keyframes spot { to { transform: translate(55vw, 25vh); } }
+  @keyframes kenburns { to { transform: scale(1.12) translate(-2%, 1%); } }
   @keyframes drift-a { to { transform: translate(18vw, 12vh) scale(1.15); } }
   @keyframes drift-b { to { transform: translate(-14vw, 18vh) scale(0.9); } }
   @keyframes drift-c { to { transform: translate(-10vw, -16vh) scale(1.2); } }

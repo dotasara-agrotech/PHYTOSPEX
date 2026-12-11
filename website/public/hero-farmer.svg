@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <style>
+    .g { animation: fly 2.6s cubic-bezier(.3,.6,.4,1) infinite; transform-box: fill-box; }
+    .g:nth-child(3n) { animation-delay: .4s } .g:nth-child(3n+1) { animation-delay: .9s } .g:nth-child(4n) { animation-delay: 1.5s }
+    @keyframes fly { 0% { opacity: 0; transform: translate(0,0) } 15% { opacity: 1 } 85% { opacity: .9 } 100% { opacity: 0; transform: translate(-14px, 22px) } }
+    @media (prefers-reduced-motion: reduce) { .g { animation: none } }
+  </style>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6d9a8"/><stop offset=".55" stop-color="#f3e6cf"/><stop offset="1" stop-color="#e9e3cf"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.78" cy="0.42" r="0.35">
+      <stop offset="0" stop-color="#fff4d6"/><stop offset=".25" stop-color="#ffd58a" stop-opacity=".9"/><stop offset="1" stop-color="#ffd58a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="soil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9c7650"/><stop offset="1" stop-color="#6e4d31"/>
+    </linearGradient>
+    <linearGradient id="kurta" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fbf8f1"/><stop offset="1" stop-color="#ddd6c6"/>
+    </linearGradient>
+    <linearGradient id="sack" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9dde0"/>
+    </linearGradient>
+    <pattern id="weave" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 0 H6 M0 3 H6" stroke="#b5bcc2" stroke-width=".6"/><path d="M0 0 V6 M3 0 V6" stroke="#c9cfd4" stroke-width=".5"/>
+    </pattern>
+    <clipPath id="field"><rect x="0" y="300" width="800" height="300"/></clipPath>
+  </defs>
+
+  <!-- sky, sun, distant trees -->
+  <rect width="800" height="600" fill="url(#sky)"/>
+  <rect width="800" height="600" fill="url(#sun)"/>
+  <path d="M0 300 Q60 270 120 285 T240 278 T360 290 T480 276 T600 288 T720 272 T800 284 V310 H0Z" fill="#7d8a66" opacity=".55"/>
+  <g fill="#5f6d4c" opacity=".8">
+    <ellipse cx="90" cy="282" rx="34" ry="22"/><rect x="87" y="285" width="5" height="18"/>
+    <ellipse cx="655" cy="279" rx="28" ry="20"/><rect x="652" y="282" width="5" height="18"/>
+    <ellipse cx="300" cy="288" rx="20" ry="13"/>
+  </g>
+
+  <!-- field: soil with converging crop rows -->
+  <rect x="0" y="298" width="800" height="302" fill="url(#soil)"/>
+  <g clip-path="url(#field)">
+    <g fill="#7f9a4e">
+      <path d="M400 300 L-420 600 H-330 Z"/><path d="M400 300 L-200 600 H-110 Z"/><path d="M400 300 L20 600 H110 Z"/>
+      <path d="M400 300 L240 600 H330 Z"/><path d="M400 300 L460 600 H550 Z"/><path d="M400 300 L680 600 H770 Z"/>
+      <path d="M400 300 L900 600 H990 Z"/><path d="M400 300 L1120 600 H1210 Z"/>
+    </g>
+    <g fill="#9cb664" opacity=".7">
+      <path d="M400 300 L-380 600 H-350 Z"/><path d="M400 300 L-160 600 H-130 Z"/><path d="M400 300 L60 600 H90 Z"/>
+      <path d="M400 300 L280 600 H310 Z"/><path d="M400 300 L500 600 H530 Z"/><path d="M400 300 L720 600 H750 Z"/><path d="M400 300 L940 600 H970 Z"/>
+    </g>
+    <rect x="0" y="300" width="800" height="26" fill="#e9dcc0" opacity=".18"/>
+  </g>
+
+  <!-- ground shadow -->
+  <ellipse cx="500" cy="548" rx="95" ry="12" fill="#3d2a1a" opacity=".35"/>
+
+  <!-- farmer, facing left, broadcasting from a sack -->
+  <g>
+    <!-- legs / dhoti -->
+    <path d="M462 410 C455 460 448 500 440 540 L462 542 C470 505 482 465 490 425 Z" fill="#efe9dc"/>
+    <path d="M490 412 C505 455 520 495 538 536 L560 532 C545 490 530 448 515 405 Z" fill="#e2dbcb"/>
+    <path d="M436 538 h30 l2 9 h-36 Z" fill="#3a2a1e"/>
+    <path d="M536 532 h28 l4 9 h-34 Z" fill="#3a2a1e"/>
+    <!-- kurta -->
+    <path d="M458 280 C448 320 446 370 452 425 L522 425 C528 372 524 322 512 280 C498 270 472 270 458 280 Z" fill="url(#kurta)"/>
+    <path d="M484 282 v40" stroke="#c9c0ac" stroke-width="2"/>
+    <!-- back arm holding the sack -->
+    <path d="M507 286 C522 310 528 340 524 368" stroke="url(#kurta)" stroke-width="20" stroke-linecap="round" fill="none"/>
+    <circle cx="524" cy="372" r="8" fill="#8a5a3c"/>
+    <!-- sack (kaata): woven poly bag, mouth rolled open, sagging with weight -->
+    <path d="M497 352 C508 342 548 340 562 350 C574 384 578 420 566 444 C548 458 506 456 494 440 C486 414 488 380 497 352 Z" fill="url(#sack)"/>
+    <path d="M497 352 C508 342 548 340 562 350 C574 384 578 420 566 444 C548 458 506 456 494 440 C486 414 488 380 497 352 Z" fill="url(#weave)" opacity=".5"/>
+    <path d="M500 410 C520 418 550 418 572 410" stroke="#3f6fa3" stroke-width="6" fill="none"/>
+    <path d="M498 424 C520 432 550 432 571 424" stroke="#3f6fa3" stroke-width="2.5" fill="none"/>
+    <path d="M492 352 C505 336 552 334 566 348 C560 356 548 352 540 356 C528 360 514 354 504 360 C498 358 494 356 492 352 Z" fill="#f2f0ea"/>
+    <path d="M504 350 C518 346 540 346 554 350" stroke="#e7e4dc" stroke-width="5" fill="none"/>
+    <path d="M515 365 C518 395 516 420 512 446 M545 364 C550 392 552 420 548 450" stroke="#c4c9ce" stroke-width="1.5" fill="none"/>
+    <!-- strap -->
+    <path d="M462 282 C480 300 500 330 504 348" stroke="#c9c0ac" stroke-width="5" fill="none"/>
+    <!-- throwing arm -->
+    <path d="M462 290 C440 300 420 304 402 296 C392 292 382 284 374 276" stroke="url(#kurta)" stroke-width="19" stroke-linecap="round" fill="none"/>
+    <path d="M378 279 C372 273 364 270 357 271" stroke="#8a5a3c" stroke-width="11" stroke-linecap="round" fill="none"/>
+    <!-- neck, head, turban -->
+    <rect x="478" y="256" width="14" height="22" rx="5" fill="#7d5034"/>
+    <ellipse cx="482" cy="243" rx="19" ry="22" fill="#8a5a3c"/>
+    <path d="M466 248 c4 4 10 5 14 2" stroke="#2b1d14" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <circle cx="471" cy="238" r="2" fill="#2b1d14"/>
+    <path d="M461 232 C458 208 500 200 506 226 C508 232 500 234 492 230 C482 226 470 228 461 232 Z" fill="#d1542b"/>
+    <path d="M462 226 C470 214 494 210 504 222" stroke="#e98a35" stroke-width="5" fill="none"/>
+    <path d="M504 226 C516 236 520 252 512 268 L506 266 C510 252 506 240 500 232 Z" fill="#c0461f"/>
+  </g>
+
+  <!-- fertiliser granules flying out in a fan -->
+  <g fill="#ffffff">
+    <circle class="g" cx="345" cy="270" r="3"/><circle class="g" cx="330" cy="262" r="2.5"/><circle class="g" cx="318" cy="276" r="3"/>
+    <circle class="g" cx="305" cy="266" r="2"/><circle class="g" cx="292" cy="284" r="3"/><circle class="g" cx="280" cy="272" r="2.5"/>
+    <circle class="g" cx="268" cy="294" r="3"/><circle class="g" cx="255" cy="282" r="2"/><circle class="g" cx="246" cy="306" r="3"/>
+    <circle class="g" cx="232" cy="296" r="2.5"/><circle class="g" cx="224" cy="320" r="2.5"/><circle class="g" cx="210" cy="310" r="2"/>
+    <circle class="g" cx="204" cy="336" r="3"/><circle class="g" cx="190" cy="326" r="2.5"/><circle class="g" cx="186" cy="352" r="2"/>
+    <circle class="g" cx="172" cy="344" r="3"/><circle class="g" cx="170" cy="370" r="2.5"/><circle class="g" cx="155" cy="362" r="2"/>
+    <circle class="g" cx="312" cy="292" r="2"/><circle class="g" cx="276" cy="308" r="2.5"/><circle class="g" cx="240" cy="330" r="2"/>
+    <circle class="g" cx="214" cy="352" r="2.5"/><circle class="g" cx="196" cy="378" r="2"/><circle class="g" cx="338" cy="282" r="2"/>
+  </g>
+</svg>
