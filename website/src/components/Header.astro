@@ -217,7 +217,7 @@ const others = alternates(path).filter((a) => a.locale !== locale);
     margin: 0;
     padding: 0;
     display: flex;
-    gap: var(--s-5, 1.25rem);
+    gap: var(--s-1);
   }
 
   .site-nav__item {
@@ -229,6 +229,7 @@ const others = alternates(path).filter((a) => a.locale !== locale);
 
   .site-nav__link {
     position: relative;
+    isolation: isolate;
     color: var(--ink);
     text-decoration: none;
     font-size: var(--step-small);
@@ -237,33 +238,47 @@ const others = alternates(path).filter((a) => a.locale !== locale);
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-    min-height: 44px;
+    min-height: 40px;
+    padding-inline: var(--s-3);
+    border-radius: 999px;
     white-space: nowrap;
+    transition: color 0.25s ease;
   }
 
-  /* Underline that grows out from the centre. */
-  .site-nav__link::after {
+  /* A rounded pill that grows in behind the word on hover; the word turns
+     white on it. The current page keeps a soft tinted pill. */
+  .site-nav__link::before {
     content: "";
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 6px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--clay);
-    transform: scaleX(0);
-    transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--sage-dark);
+    opacity: 0;
+    transform: scale(0.7);
+    transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.25s ease;
   }
 
-  .site-nav__link:hover,
   .site-nav__link.is-current {
     color: var(--link);
   }
 
-  .site-nav__link:hover::after,
-  .site-nav__link.is-current::after,
-  .site-nav__item:focus-within > .site-nav__link::after {
-    transform: scaleX(1);
+  .site-nav__link.is-current::before {
+    background: var(--tint-sage);
+    opacity: 1;
+    transform: none;
+  }
+
+  .site-nav__link:hover,
+  .site-nav__item:focus-within > .site-nav__link {
+    color: var(--cream);
+  }
+
+  .site-nav__link:hover::before,
+  .site-nav__item:focus-within > .site-nav__link::before {
+    background: var(--sage-dark);
+    opacity: 1;
+    transform: none;
   }
 
   .site-nav__caret {
@@ -294,7 +309,7 @@ const others = alternates(path).filter((a) => a.locale !== locale);
     }
 
     .site-nav__list {
-      gap: var(--s-6);
+      gap: var(--s-1);
     }
 
     .site-nav__caret {
