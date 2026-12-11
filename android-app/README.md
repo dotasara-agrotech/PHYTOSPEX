@@ -5,26 +5,30 @@ Beige "Soil & Sage" theme, thin/light typography, responsive (phone → tablet).
 
 ## Build & run
 
-This project targets **JDK 17** and **AGP 8.7** — use **Android Studio**
-(Ladybug or newer), which bundles a compatible JDK and Gradle.
+**Toolchain:**
 
-1. Open the `android-app/` folder in Android Studio.
-2. Let it sync. On first sync it will offer to **create the Gradle wrapper** and
-   to **install SDK Platform 35** (this machine has 34 and 36.1 but not 35) —
-   accept both.
-3. Pick a device/emulator (minSdk 26 / Android 8.0+) and press **Run**.
+| Item | Version |
+|---|---|
+| JDK | 17 |
+| Gradle (wrapper) | 9.6.0 |
+| Android Gradle Plugin | 9.5.3 |
+| Kotlin | 2.4.21, through AGP's built-in Kotlin, so there is no `kotlin-android` plugin |
+| KSP | 2.3.15 |
+| compileSdk | 37 (minor release 1) |
+| targetSdk | 36 |
+| minSdk | 29 |
 
-CLI alternative (needs a local Gradle 8.11+ and JDK 17 on PATH):
+Moving targetSdk to 37 is a separate change; see the comment in `app/build.gradle.kts`.
+
+1. Open the `android-app/` folder in a current Android Studio. The IDE must support AGP 9.5.
+2. Let it sync. AGP downloads SDK Platform 37.1 if it is missing.
+3. Pick a device or emulator running Android 10 or newer, and press **Run**.
+
+CLI alternative (JDK 17 on PATH or in `JAVA_HOME`; the wrapper is committed):
 ```bash
 cd android-app
-gradle wrapper            # one-time: generates ./gradlew + wrapper jar
-./gradlew assembleDebug   # build the debug APK
+./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
-
-> Note: the binary `gradle/wrapper/gradle-wrapper.jar` is intentionally not
-> committed here; Android Studio (or `gradle wrapper`) generates it. Everything
-> else — `settings.gradle.kts`, `gradle.properties`, the version catalog, and
-> `gradle-wrapper.properties` — is in place.
 
 ## Configuration
 
