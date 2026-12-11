@@ -121,28 +121,32 @@
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     :is(main .section__head, main .card, main .home__principle, main .home__honesty,
-      main .proof__head, main .proof__item, main .about__body > p, main .fx-reveal, .site-footer__grid > *, .cta-band__inner > *) {
+      main .proof__head, main .proof__item, main .about__body > p, main .fx-reveal, .cta-band__inner > *) {
       animation: fx-rise linear both;
     }
 
     html :is(main .section__head, main .card, main .home__principle, main .home__honesty,
-      main .proof__head, main .proof__item, main .about__body > p, main .fx-reveal, .site-footer__grid > *, .cta-band__inner > *) {
+      main .proof__head, main .proof__item, main .about__body > p, main .fx-reveal, .cta-band__inner > *) {
       animation-timeline: view();
-      animation-range: entry 0% cover 28%;
+      /* Finished by the time the element is fully on screen. A range that ends
+         later ("cover 28%") never completed for things near the end of a page,
+         which left them half-faded: the footer was the worst of it, so it no
+         longer fades in at all. */
+      animation-range: entry 0% entry 80%;
     }
 
     /* Stagger siblings in a grid so a row arrives left to right. */
-    html body :is(main .grid > :nth-child(3n + 2), .site-footer__grid > :nth-child(2)) {
-      animation-range: entry 8% cover 34%;
+    html body main .grid > :nth-child(3n + 2) {
+      animation-range: entry 10% entry 90%;
     }
 
-    html body :is(main .grid > :nth-child(3n + 3), .site-footer__grid > :nth-child(3)) {
-      animation-range: entry 16% cover 40%;
+    html body main .grid > :nth-child(3n + 3) {
+      animation-range: entry 20% entry 100%;
     }
 
     /* The second card in each row of the proof grid arrives a beat later. */
     html body main .proof__item:nth-child(2n) {
-      animation-range: entry 8% cover 34%;
+      animation-range: entry 10% entry 90%;
     }
 
     /* The proof section's contour lines drift slowly against the scroll. */
@@ -162,7 +166,7 @@
 
     html :is(main .section__head h2, main .section > .wrap > h2) {
       animation-timeline: view();
-      animation-range: entry 10% cover 30%;
+      animation-range: entry 10% entry 90%;
     }
 
   }
