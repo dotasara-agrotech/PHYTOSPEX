@@ -203,7 +203,6 @@ tbody tr.click:hover { background: var(--cream-muted); }
 @media (max-width: 900px) {
   /* R06 — minmax(0, 1fr): a plain 1fr track will not shrink below its content. */
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  /* Phones: a slim sticky bar (brand + Menu); switcher and nav open below it. */
   .sidebar { position: sticky; top: 0; z-index: 20; flex-direction: row; flex-wrap: wrap; align-items: center;
     padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--hair); }
   .sidebar .brand { margin: 0; flex: 1; }
@@ -211,6 +210,10 @@ tbody tr.click:hover { background: var(--cream-muted); }
   .menu-btn { display: inline-block; }
   .side-menu { display: none; flex-basis: 100%; padding-top: 12px; }
   .sidebar.open .side-menu { display: block; }
+  nav button { width: auto; white-space: nowrap; }
+  nav { flex-direction: row; margin-left: 12px; }
+  .side-menu nav { flex-direction: column; margin: 0; }
+  .side-menu nav button { width: 100%; }
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .cards, .detailgrid { grid-template-columns: 1fr; }
   /* R06 — the topbar actions were 420px and did not wrap, which was the last
