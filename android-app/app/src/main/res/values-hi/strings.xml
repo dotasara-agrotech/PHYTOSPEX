@@ -3,9 +3,8 @@
          Proper nouns (PHYTOSPEX, Dotasara Agrotech) and contact data stay as-is.
          NOTE: many in-screen strings are still hard-coded in Kotlin and need
          externalising for full Hindi coverage (tracked as Phase 7 follow-up). -->
-    <string name="app_tagline">मिट्टी को समझें।</string>
+    <string name="app_tagline">आपके खेतों के लिए मिट्टी जाँच और कीट निगरानी।</string>
 
-    <string name="brand_byline">डोटासरा एग्रोटेक का उत्पाद</string>
     <string name="brand_copyright">© डोटासरा एग्रोटेक प्राइवेट लिमिटेड</string>
 
     <!-- Opening hours are prose, so they translate; the email/phone/website/address
