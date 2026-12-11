@@ -261,7 +261,7 @@
   --font-display: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
 }
 
-html[lang^="en"] :is(.hero h1, main > .section:first-child h1, main .section__head h2, .pin__head h2, .cta-band h2, .home__honesty h2) {
+html[lang^="en"] :is(.hero h1, main > .section:first-child h1, main .section__head h2, .pin__head h2, .cta-band h2, .home__honesty h2, .story__beat h3, .story__beat p) {
   font-family: var(--font-display);
   font-style: italic;
   font-weight: 400;
@@ -321,4 +321,17 @@ html[lang^="en"] :is(.hero h1, main > .section:first-child h1, main .section__he
 @keyframes fx-progress {
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
+}
+
+/* In the instruments story the display face carries the product name and its
+   points; it reads larger than the sans at the same size, so step it up a
+   touch and drop the wide tracking the sans needed. (Selectors are long only
+   to out-rank the shared display-font rule above.) */
+html[lang^="en"] body .story .story__beat h3 {
+  letter-spacing: 0;
+}
+
+html[lang^="en"] body .story .story__beat p {
+  font-size: clamp(1.3rem, 1.1rem + 0.9vw, 1.8rem);
+  line-height: 1.25;
 }
