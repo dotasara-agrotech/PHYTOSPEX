@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../components/PageHead.astro";
 import Base from "../../layouts/Base.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
 import { company } from "../../data/company";
@@ -29,10 +30,9 @@ const t = useTranslations(locale);
 ---
 
 <Base locale={locale} path="/contact" title={t("contact.title")} description={t("contact.lede")}>
+  <PageHead title={t("contact.title")} lede={t("contact.lede")} />
   <section class="section">
     <div class="wrap">
-      <h1>{t("contact.title")}</h1>
-      <p class="lede">{t("contact.lede")}</p>
 
       <div class="contact__grid">
         <article class="card">
@@ -57,7 +57,7 @@ const t = useTranslations(locale);
           <a class="btn btn--primary" href={`mailto:${company.email}`}>{t("cta.enquire")}</a>
         </article>
 
-        <div class="contact__aside">
+        <div class="contact__aside fx-dark">
           <h2>{t("home.cta.title")}</h2>
           <p>{t("home.cta.body")}</p>
           <p class="small muted">
@@ -98,6 +98,21 @@ const t = useTranslations(locale);
 
   .contact__details dd {
     margin: 0;
+  }
+
+  /* The address is the one thing on this page people came for. */
+  .contact__details dd a {
+    font-size: clamp(1rem, 0.95rem + 0.4vw, 1.2rem);
+  }
+
+  /* The pilot note as a dark card, the same surface as the page head. */
+  .contact__aside {
+    border-radius: var(--radius);
+    padding: var(--s-8);
+  }
+
+  .contact__aside > :last-child {
+    margin-bottom: 0;
   }
 
   .contact__seam {

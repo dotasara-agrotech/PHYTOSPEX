@@ -1,5 +1,6 @@
 ---
 import CtaBand from "../../components/CtaBand.astro";
+import PageHead from "../../components/PageHead.astro";
 import Base from "../../layouts/Base.astro";
 import { localeFrom, localePaths, useTranslations } from "../../i18n";
 
@@ -19,13 +20,9 @@ const principles = [
 ---
 
 <Base locale={locale} path="/about" title={t("about.title")} description={t("about.lede")}>
+  <PageHead title={t("about.title")} lede={t("about.lede")} />
   <section class="section">
     <div class="wrap about__intro">
-      <div class="about__title">
-        <h1>{t("about.title")}</h1>
-        <p class="lede">{t("about.lede")}</p>
-      </div>
-
       <div class="about__body">
         <p>{t("about.body1")}</p>
         <p>{t("about.body2")}</p>
@@ -64,32 +61,35 @@ const principles = [
 </Base>
 
 <style>
+  /* The story in three short columns on a wide screen, each under a hairline
+     with its number, so it reads as three steps rather than one block. */
   .about__body {
-    margin-top: var(--s-8);
+    display: grid;
+    gap: var(--s-8);
+    counter-reset: about;
   }
 
-  /* Wide screens: the title stays put while the story scrolls past it. */
+  .about__body p {
+    counter-increment: about;
+    max-width: none;
+    margin: 0;
+    padding-top: var(--s-4);
+    border-top: 1px solid var(--hairline);
+  }
+
+  .about__body p::before {
+    content: counter(about, decimal-leading-zero);
+    display: block;
+    margin-bottom: var(--s-3);
+    font-size: var(--step-tiny);
+    letter-spacing: var(--tracking-label);
+    color: var(--clay-dark);
+  }
+
   @media (min-width: 56rem) {
-    .about__intro {
-      display: grid;
-      grid-template-columns: 0.9fr 1.1fr;
-      gap: var(--s-16);
-      align-items: start;
-    }
-
-    .about__title {
-      position: sticky;
-      top: calc(var(--header-h) + var(--s-8));
-    }
-
     .about__body {
-      margin-top: 0;
-    }
-
-    .about__body p {
-      font-size: 1.1rem;
-      padding-block: var(--s-4);
-      border-top: 1px solid var(--hairline);
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--s-12);
     }
   }
 

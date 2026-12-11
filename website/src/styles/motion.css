@@ -285,7 +285,8 @@
   --font-display: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
 }
 
-html[lang^="en"] :is(.hero h1, main > .section:first-child h1, main .section__head h2, .pin__head h2, .cta-band h2, .home__honesty h2, .proof__head h2, .story__beat h3, .story__beat p) {
+html[lang^="en"] :is(.hero h1, main > .section:first-child h1, .page-head h1, main .section__head h2,
+  main .section > .wrap > h2, .product__limits > h2, .product__specsHead > h2, .product__inuse > h2, .how__productTitle, .products__card h2, .pin__head h2, .cta-band h2, .home__honesty h2, .proof__head h2, .story__beat h3, .story__beat p) {
   font-family: var(--font-display);
   font-style: italic;
   font-weight: 400;

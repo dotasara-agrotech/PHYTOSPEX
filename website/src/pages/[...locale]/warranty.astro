@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../components/PageHead.astro";
 import Base from "../../layouts/Base.astro";
 import CtaBand from "../../components/CtaBand.astro";
 import { localeFrom, localePaths, localePath, useTranslations } from "../../i18n";
@@ -38,12 +39,9 @@ const path = "/warranty";
   title={t("warranty.title")}
   description={t("warranty.lede")}
 >
+  <PageHead title={t("warranty.title")} lede={t("warranty.lede")} />
   <section class="section">
     <div class="wrap">
-      <div class="section__head">
-        <h1>{t("warranty.title")}</h1>
-        <p class="lede">{t("warranty.lede")}</p>
-      </div>
 
       <div class="grid grid--2">
         <section class="card">

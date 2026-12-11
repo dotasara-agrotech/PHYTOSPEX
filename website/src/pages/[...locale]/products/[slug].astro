@@ -75,8 +75,10 @@ const schema = [
   schema={schema}
   image={product.photo && photoAlt ? { src: product.photo.src, alt: photoAlt } : undefined}
 >
-  <section class="section">
-    <div class="wrap">
+  {/* The product's head sits in the same dark band as every other page's
+      title (pages.css), with the photograph framed on the right. */}
+  <header class="page-head product-hero">
+    <div class="wrap page-head__inner">
       {/* K23 — its own class because print.css hides the breadcrumb, and hiding
           the LINK alone leaves an empty paragraph holding its margin: 63px at
           the top of a sheet that is trying to be one page. `.eyebrow` cannot be
@@ -119,7 +121,11 @@ const schema = [
           )
         }
       </div>
+    </div>
+  </header>
 
+  <section class="section">
+    <div class="wrap">
       <div class="product__body">
         {product.bodyKeys.map((key) => <p>{t(key as any)}</p>)}
       </div>
@@ -212,7 +218,12 @@ const schema = [
     color: var(--link);
   }
 
+  /* The sheet download as one band, so it reads as a thing to take away. */
   .product__specsHead {
+    padding: var(--s-6);
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
     display: flex;
     flex-wrap: wrap;
     gap: var(--s-2) var(--s-4);
@@ -236,7 +247,7 @@ const schema = [
     display: grid;
     gap: var(--s-8);
     align-items: center;
-    margin-block: var(--s-6) var(--s-12);
+    margin-top: var(--s-4);
   }
 
   @media (min-width: 56rem) {
@@ -250,22 +261,22 @@ const schema = [
     margin-block: var(--s-4) var(--s-6);
   }
 
-  /* Framed like the diagrams it replaces, so a page with a photo and a page
-     with a chart sit at the same visual weight. */
+  /* A light frame on the dark band: the photographs have pale backgrounds and
+     would otherwise sit on it as a hard white block. */
   .product__photo {
     margin: 0;
-    background: var(--cream);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius);
-    padding: var(--s-4);
-    box-shadow: var(--shadow-card);
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: calc(var(--radius) + 4px);
+    padding: var(--s-3);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
   }
 
   .product__photo img {
     width: 100%;
     height: auto;
     display: block;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
   }
 
   .product__body {
@@ -283,22 +294,70 @@ const schema = [
     margin-bottom: var(--s-2);
   }
 
+  /* What it does: each point on its own card with a ticked disc. */
   .product__benefits {
-    margin-bottom: var(--s-12);
+    list-style: none;
+    padding: 0;
+    margin: 0 0 var(--s-12);
+    display: grid;
+    gap: var(--s-3);
+  }
+
+  @media (min-width: 44rem) {
+    .product__benefits {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .product__benefits li {
+    position: relative;
+    max-width: none;
+    margin: 0;
+    padding: var(--s-4) var(--s-4) var(--s-4) 3.4rem;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
+  }
+
+  .product__benefits li::before {
+    content: "";
+    position: absolute;
+    left: var(--s-4);
+    top: 1.05rem;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 50%;
+    background: var(--sage-dark);
+  }
+
+  .product__benefits li::after {
+    content: "";
+    position: absolute;
+    left: calc(var(--s-4) + 0.58rem);
+    top: 1.38rem;
+    width: 0.42rem;
+    height: 0.75rem;
+    border: solid var(--cream);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
   }
 
   /* The limits sit in clay, the same colour the home page gives "what we will
-     not claim" — so the two read as the same voice rather than as a disclaimer
-     somebody was made to add. */
+     not claim", so the two read as the same voice rather than as a disclaimer
+     somebody was made to add. A tinted card now, rather than a bare rule. */
   .product__limits {
-    border-left: 2px solid var(--clay);
-    padding-left: var(--s-6);
+    border: 1px solid color-mix(in srgb, var(--clay) 35%, transparent);
+    border-left: 3px solid var(--clay);
+    background: color-mix(in srgb, var(--clay) 7%, var(--cream));
+    border-radius: var(--radius-sm);
+    padding: var(--s-6);
     max-width: var(--measure);
     margin-bottom: var(--s-12);
   }
 
   .product__limits h2 {
-    font-size: var(--step-h3);
+    font-size: var(--step-h2);
     margin-bottom: var(--s-3);
   }
 

@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../components/PageHead.astro";
 import Base from "../../layouts/Base.astro";
 import CtaBand from "../../components/CtaBand.astro";
 import Icon from "../../components/Icon.astro";
@@ -45,12 +46,9 @@ const schema = {
 ---
 
 <Base locale={locale} path="/faq" title={t("faq.title")} description={t("faq.lede")} schema={schema}>
+  <PageHead title={t("faq.title")} lede={t("faq.lede")} />
   <section class="section">
     <div class="wrap">
-      <div class="section__head">
-        <h1>{t("faq.title")}</h1>
-        <p class="lede">{t("faq.lede")}</p>
-      </div>
 
       <div class="faq">
         {
@@ -77,61 +75,125 @@ const schema = {
 </Base>
 
 <style>
+  /* Each question is its own rounded card. Closed cards sit flat on the page;
+     the open one lifts onto white, so the answer being read is the thing that
+     stands out. A small number in clay keeps the place in a long list. */
   .faq {
-    max-width: 62rem;
-    border-top: 1px solid var(--hairline);
+    max-width: 52rem;
+    display: grid;
+    gap: var(--s-3);
+    counter-reset: faq;
   }
 
   .faq__item {
-    border-bottom: 1px solid var(--hairline);
+    counter-increment: faq;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--cream) 45%, transparent);
+    transition: background-color 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+  }
+
+  .faq__item:hover {
+    border-color: color-mix(in srgb, var(--sage) 55%, var(--hairline));
+  }
+
+  .faq__item[open] {
+    background: var(--cream);
+    box-shadow: var(--shadow-card);
   }
 
   .faq__item summary {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--s-6);
-    /* Comfortably tappable, and the whole row is the target — not just the text. */
-    min-height: 60px;
-    padding-block: var(--s-4);
+    gap: var(--s-4);
+    /* Comfortably tappable, and the whole row is the target, not just the text. */
+    min-height: 64px;
+    padding: var(--s-4) var(--s-4) var(--s-4) var(--s-6);
     cursor: pointer;
     font-size: clamp(1rem, 0.97rem + 0.3vw, 1.12rem);
     list-style: none;
+  }
+
+  .faq__item summary::before {
+    content: counter(faq, decimal-leading-zero);
+    font-size: var(--step-tiny);
+    letter-spacing: var(--tracking-label);
+    color: var(--clay-dark);
   }
 
   /* Remove the native disclosure triangle in both engines; the chevron replaces it. */
   .faq__item summary::-webkit-details-marker { display: none; }
   .faq__item summary::marker { content: ""; }
 
-  .faq__item summary:hover {
-    color: var(--link);
-  }
-
   .faq__item summary:focus-visible {
     outline: 2px solid var(--sage-dark);
     outline-offset: 3px;
-    border-radius: 4px;
+    border-radius: var(--radius);
   }
 
+  /* The chevron sits in a disc that fills with the brand green when open. */
   .faq__chev {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    border: 1px solid var(--hairline);
     color: var(--ink-muted);
+    transition: transform 0.3s ease, background-color 0.3s ease, color 0.3s ease;
+  }
+
+  .faq__chev :global(svg) {
     transform: rotate(90deg);
-    transition: transform 0.18s ease;
   }
 
   .faq__item[open] .faq__chev {
-    transform: rotate(-90deg);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .faq__chev { transition: none; }
+    transform: rotate(180deg);
+    background: var(--sage-dark);
+    border-color: var(--sage-dark);
+    color: var(--cream);
   }
 
   .faq__item p {
-    margin: 0 0 var(--s-6);
-    padding-right: var(--s-8);
+    margin: 0;
+    padding: 0 var(--s-8) var(--s-6) calc(var(--s-6) + 1.6rem + var(--s-4));
     color: var(--ink-muted);
-    max-width: var(--measure);
+    max-width: none;
+  }
+
+  @media (max-width: 36rem) {
+    .faq__item p {
+      padding-left: var(--s-6);
+      padding-right: var(--s-6);
+    }
+  }
+
+  /* Where the browser can animate to "auto", the answer slides open instead of
+     jumping. Elsewhere it simply opens, as before. */
+  @supports (interpolate-size: allow-keywords) {
+    @media (prefers-reduced-motion: no-preference) {
+      .faq__item {
+        interpolate-size: allow-keywords;
+      }
+
+      .faq__item::details-content {
+        block-size: 0;
+        overflow: clip;
+        transition: block-size 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), content-visibility 0.35s allow-discrete;
+      }
+
+      .faq__item[open]::details-content {
+        block-size: auto;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .faq__item,
+    .faq__chev {
+      transition: none;
+    }
   }
 
   .faq__more {

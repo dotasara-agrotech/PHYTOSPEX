@@ -270,4 +270,32 @@
   .print-contact__name {
     font-weight: 500;
   }
+
+  /* The dark page head (pages.css) prints as plain black on white: no band,
+     no contour lines, and the shared colour names put back to their light
+     values inside it. */
+  .page-head {
+    --ink: #000;
+    --ink-muted: #333;
+    --cream: #fff;
+    --hairline: #ccc;
+    background: none !important;
+    color: #000 !important;
+    padding: 0 !important;
+  }
+
+  .page-head::before {
+    display: none !important;
+  }
+
+  .page-head h1 {
+    font-size: 18pt;
+  }
+
+  .product__photo {
+    box-shadow: none !important;
+    background: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
 }
