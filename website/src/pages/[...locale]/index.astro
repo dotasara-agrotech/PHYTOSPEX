@@ -18,9 +18,8 @@ import { getProducts } from "../../data/products";
  * tell a farmer the truth about a reading, and burying that on page four would
  * contradict the thing being sold.
  *
- * THE HERO PICTURE is a farmer broadcasting fertiliser from a sack — the
- * moment the products exist to inform. It is an illustration until a licensed
- * photograph replaces it; PHYTOSPEX's real photograph leads its own card below.
+ * THE HERO PICTURE is the company's own field photograph of a farmer at work;
+ * PHYTOSPEX's real photograph leads its own card below.
  *
  * WHAT THIS PAGE DELIBERATELY DOES NOT CLAIM. A manufacturing company's home
  * page usually carries plant photographs, capacity figures, quality
@@ -111,14 +110,13 @@ const audiences = [
       </div>
 
       <div class="hero__figure">
-        {/* A farmer broadcasting fertiliser from a sack. Currently an SVG
-            illustration (7 kB) standing in for a real photograph; swap the
-            src for a licensed photo when one is supplied. */}
+        {/* The company's own field photograph (1200x675 WebP, ~95 kB). Background
+            style 5 reuses the same file, so it is downloaded once. */}
         <figure class="hero__photo">
           <img
-            src="/hero-farmer.svg"
-            width="800"
-            height="600"
+            src="/hero-farmer.webp"
+            width="1200"
+            height="675"
             alt={t("home.hero.photoAlt")}
             loading="eager"
             fetchpriority="high"
@@ -439,7 +437,7 @@ const audiences = [
   .hero[data-bg="5"] .hero__pic {
     display: block;
     inset: 0;
-    background: url("/hero-farmer.svg") 65% 60% / cover no-repeat;
+    background: url("/hero-farmer.webp") 75% 60% / cover no-repeat;
   }
 
   .hero[data-bg="5"] .hero__bg::after {
@@ -573,6 +571,9 @@ const audiences = [
   .hero__photo img {
     width: 100%;
     height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    object-position: 72% 50%;
     display: block;
     border-radius: var(--radius-sm);
   }
