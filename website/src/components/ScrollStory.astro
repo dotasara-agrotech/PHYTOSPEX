@@ -35,8 +35,11 @@ const products = getProducts();
       const href = localePath(locale, `/products/${p.slug}`);
       return (
         <article class="wrap story__inner" aria-labelledby={`story-${p.slug}`}>
-          <div class="story__stage" data-cursor={t("cta.viewProduct")}>
-            <a class="story__orbit" href={href} tabindex="-1" aria-hidden="true">
+          {/* Decorative stage. The cursor label (desktop mouse only, fx.js)
+              sends a click here to data-href; keyboard and screen-reader users
+              have the real "View details" link below. */}
+          <div class="story__stage" data-cursor={t("cta.viewProduct")} data-href={href} aria-hidden="true">
+            <span class="story__orbit">
               <span class="story__ring" />
               <span class="story__ring story__ring--b" />
               {p.photo && (
@@ -50,7 +53,7 @@ const products = getProducts();
                   decoding="async"
                 />
               )}
-            </a>
+            </span>
           </div>
 
           <div class="story__beats">
@@ -110,10 +113,6 @@ const products = getProducts();
     border-top: 1px solid rgba(238, 241, 232, 0.1);
   }
 
-  .story__orbit {
-    text-decoration: none;
-  }
-
   .story__tag {
     justify-self: start;
     color: #e6cf7c;
@@ -152,7 +151,7 @@ const products = getProducts();
 
   .story__orbit {
     position: relative;
-    width: min(100%, 30rem);
+    width: min(100%, 36rem);
     aspect-ratio: 1;
     display: grid;
     place-items: center;
@@ -186,7 +185,7 @@ const products = getProducts();
 
   .story__photo {
     position: relative;
-    width: 72%;
+    width: 84%;
     height: auto;
     aspect-ratio: 1;
     object-fit: cover;
@@ -201,27 +200,41 @@ const products = getProducts();
 
   .story__beat {
     display: grid;
-    align-content: center;
-    gap: var(--s-3);
-    padding-block: var(--s-8);
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--s-2) var(--s-6);
+    padding-block: var(--s-6);
+    border-top: 1px solid rgba(238, 241, 232, 0.1);
+  }
+
+  .story__beat--intro,
+  .story__beat--end {
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 0;
   }
 
   @media (min-width: 56rem) {
-    .story__beat {
-      min-height: 80svh;
+    .story__beats {
+      align-content: center;
+      padding-block: 18svh;
     }
+
+    .story__beat {
+      min-height: 22svh;
+    }
+
     .story__beat--end {
-      min-height: 40svh;
-      align-content: start;
+      min-height: 0;
+      padding-top: var(--s-8);
     }
   }
 
   .story__beat p {
-    font-size: clamp(1.25rem, 1rem + 1.2vw, 1.9rem);
+    font-size: clamp(1.15rem, 1rem + 0.8vw, 1.6rem);
     font-weight: var(--weight-display);
     line-height: 1.3;
     color: var(--st-ink);
-    max-width: 22ch;
+    max-width: 28ch;
     margin: 0;
   }
 
@@ -240,7 +253,7 @@ const products = getProducts();
   /* Dot-matrix numerals: the digits are cut out of a field of dots. */
   .story__num {
     font-family: var(--font-mono);
-    font-size: clamp(4.5rem, 3rem + 6vw, 8rem);
+    font-size: clamp(3rem, 2rem + 3vw, 4.75rem);
     font-weight: 800;
     line-height: 0.9;
     letter-spacing: -0.04em;
@@ -273,7 +286,7 @@ const products = getProducts();
       }
       html .story__beat {
         animation-timeline: view();
-        animation-range: entry 10% exit 90%;
+        animation-range: cover 0% cover 100%;
       }
     }
   }
@@ -282,14 +295,14 @@ const products = getProducts();
   @keyframes orbit-b { to { transform: rotateX(70deg) rotateY(-18deg) rotateZ(360deg); } }
 
   @keyframes stage-turn {
-    0% { transform: scale(0.8) rotate(-10deg); filter: saturate(0.6); }
+    0% { transform: scale(0.92) rotate(-8deg); filter: saturate(0.7); }
     50% { transform: scale(1) rotate(0deg); filter: saturate(1); }
-    100% { transform: scale(0.9) rotate(8deg); filter: saturate(0.8); }
+    100% { transform: scale(0.95) rotate(6deg); filter: saturate(0.85); }
   }
 
   @keyframes beat {
-    0% { opacity: 0; transform: translateY(60px); }
-    25%, 75% { opacity: 1; transform: none; }
-    100% { opacity: 0.15; transform: translateY(-40px); }
+    0% { opacity: 0.2; transform: translateX(-12px); }
+    35%, 65% { opacity: 1; transform: none; }
+    100% { opacity: 0.35; transform: none; }
   }
 </style>

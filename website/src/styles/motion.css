@@ -90,17 +90,15 @@
 }
 
 /* Photos zoom inside their frame. */
-.hero__photo,
+
 .fx-zoom {
   overflow: hidden;
 }
 
-.hero__photo img,
 .fx-zoom img {
   transition: scale 0.7s var(--ease-out), filter 0.7s var(--ease-out);
 }
 
-.hero__photo:hover img,
 .fx-zoom:hover img {
   scale: 1.06;
   filter: saturate(1.1);
@@ -179,7 +177,6 @@
   }
 }
 
-
 /* ── Cursor follower (desktop pointer only; see CursorFx.astro) ───────────── */
 
 .fx-cursor {
@@ -247,7 +244,8 @@
 }
 
 /* ── Display italic for headings (English only) ──────────────────────────────
-   Bodoni Moda Italic, SIL Open Font License, self-hosted (16 kB, Latin only).
+   Bodoni Moda Italic, SIL Open Font License (text in website/licenses/),
+   self-hosted (16 kB, Latin only).
    Hindi headings keep the system Devanagari face: this font has no Devanagari
    and mixing scripts inside one heading reads badly. font-display: swap means
    the heading shows at once in the system font and swaps when the file lands. */

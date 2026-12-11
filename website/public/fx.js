@@ -36,8 +36,8 @@
     addEventListener("click", (e) => {
       const host = e.target.closest && e.target.closest("[data-cursor]");
       if (!host || e.target.closest("a, button")) return;
-      const a = host.querySelector("a[href]");
-      if (a) a.click();
+      if (host.dataset.href) location.href = host.dataset.href;
+      else host.querySelector("a[href]")?.click();
     });
     document.addEventListener("pointerleave", () => {
       on = false;
