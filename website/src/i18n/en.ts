@@ -178,6 +178,80 @@ export const en = {
   "product.entove.limit6":
     "The advice built on these counts is decision support, aligned to CIB&RC-registered label claims and routed through SAU, KVK and NPSS guidance. It is not an independent prescription and does not replace your agricultural officer.",
 
+  /* ENTOVE in use. Same rule as above: what the node does and what comes out of
+     it, never how it is built. Nothing here may name the lure mechanism, the
+     emitters, the capture subsystem or the catch handling — those are under a
+     patent filing (target 31 Jan 2027) and India has no general grace period. */
+  "product.entove.steps.title": "How a night goes",
+  "product.entove.output.title": "What you receive",
+  "product.entove.output.body":
+    "A short report for every night the trap ran, carrying the trend so far and where it stands against the threshold. The example is illustrative: no node has been deployed yet, so it shows no real field data.",
+  "product.entove.targets.title": "Pests it is being set up to watch",
+  "product.entove.targets.note":
+    "Each pest needs its own lure, and each is being validated in the field before we offer it. Tell us which pest matters most where you farm: that decides what we validate next.",
+  "product.entove.target1.name": "Pink bollworm",
+  "product.entove.target1.crop": "Cotton",
+  "product.entove.target2.name": "Fall armyworm",
+  "product.entove.target2.crop": "Maize",
+  "product.entove.target3.name": "Yellow stem borer",
+  "product.entove.target3.crop": "Paddy",
+  "product.entove.target4.name": "Gram pod borer (American bollworm)",
+  "product.entove.target4.crop": "Cotton, chickpea, tomato",
+  "product.entove.audience.title": "Who it is for",
+  "product.entove.audience1":
+    "FPOs and cooperatives that want one view of pest pressure across their members' plots, without sending someone out to read every trap.",
+  "product.entove.audience2":
+    "KVKs and state extension running pest surveillance, who need counts that are photographed, located and timestamped rather than written down later.",
+  "product.entove.audience3":
+    "Agricultural universities and research institutions comparing pest pressure across plots, seasons and practices.",
+  "product.entove.audience4":
+    "Growers of a high-value crop with a known pest, who want to see pressure building before the damage shows.",
+
+  "products.stepByStep": "See it step by step",
+  "products.faqTitle": "Common questions",
+  "product.entove.faq.q1": "Will it reduce the pests in my field?",
+  "product.entove.faq.a1":
+    "No. ENTOVE is a monitoring trap: it takes a small sample of what flies in so that it can be counted. What it gives you is warning, when pressure is building and when it has crossed the published threshold, so that any action is taken at the right time and only when it is needed.",
+  "product.entove.faq.q2": "Which pests can it watch for?",
+  "product.entove.faq.a2":
+    "Night-flying adult moths that respond to a lure. The pests listed above are where we are starting. The lure decides which pest is watched, so changing it changes the target. Sucking pests, larvae and soil stages do not come to a trap like this.",
+  "product.entove.faq.q3": "Do I need a smartphone, or internet at the field?",
+  "product.entove.faq.a3":
+    "No. The node carries its own mobile connection, so it needs no Wi-Fi, no mains power and no phone at the field. Alerts are being designed to reach an ordinary mobile phone, so a smartphone is not required.",
+  "product.entove.faq.q4": "What if there is no mobile signal at the plot?",
+  "product.entove.faq.a4":
+    "It keeps counting and holds each night's result until it has a link, then sends it with the original time and place. A weak signal delays a report; it does not change what the report says.",
+  "product.entove.faq.q5": "How often does someone need to visit it?",
+  "product.entove.faq.a5":
+    "Rarely. During a season the lure is replaced on its recommended schedule, usually every few weeks, and the collection tray is emptied on the same visit. During a pilot, we make those visits.",
+  "product.entove.faq.q6": "How is this different from the pheromone traps we already use?",
+  "product.entove.faq.a6":
+    "The trap count is the same one ICAR and state extension already recommend. The difference is who reads it. A manual trap is counted when someone walks out to it, and often nobody does. ENTOVE counts every night, keeps a photograph of what it counted, and sends the result with the time and place, so the season's trend has no gaps and can be checked.",
+  "product.entove.faq.q7": "Can I buy one?",
+  "product.entove.faq.a7":
+    "Not yet. ENTOVE is completing WPC/ETA and BIS certification alongside its field validation. Pilot placements are open to FPOs, KVKs, state extension and institutions. Write to us with your district, your crop and the pest you want to watch.",
+
+  /* Figure labels. Short on purpose: they are drawn inside an SVG at 10px. */
+  "figure.night.alt":
+    "A timeline of one night from sunset to sunrise. Shortly after dark the trap's light comes on for a set window. When the window ends the catch is photographed and counted, and the night's report is sent over the mobile network before sunrise.",
+  "figure.night.heading": "ONE NIGHT",
+  "figure.night.sunset": "sunset",
+  "figure.night.window": "light on",
+  "figure.night.count": "photo + count",
+  "figure.night.sent": "report sent",
+  "figure.night.sunrise": "sunrise",
+  "figure.report.alt":
+    "An illustrative night report for one cotton plot watching pink bollworm. It shows 22 moths in the trap last night, marked as above the threshold for the first time, with a small chart of the last eleven nights rising across a dashed threshold line, and a note that the report was sent before dawn with its location and time.",
+  "figure.report.heading": "NIGHT REPORT",
+  "figure.report.example": "illustrative",
+  "figure.report.plot": "Plot A-14 · cotton",
+  "figure.report.pest": "Pink bollworm",
+  "figure.report.unit": "in the trap last night",
+  "figure.report.status": "Above threshold · first night",
+  "figure.report.trend": "last 11 nights",
+  "figure.report.threshold": "threshold",
+  "figure.report.footer": "Sent 04:10 · location and time attached",
+
 
   // The title is shared; the body is not. PHYTOSPEX is gated on lab validation
   // (H07) as well as certification; ENTOVE carries a cellular radio, so its

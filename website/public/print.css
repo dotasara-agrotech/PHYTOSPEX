@@ -61,6 +61,7 @@
   .lang,
   .btn,
   .product__crumb,
+  .product__inuse,
   nav {
     display: none !important;
   }

@@ -1,0 +1,283 @@
+---
+/**
+ * A product in use: how one cycle runs, what the buyer receives, which targets
+ * it is being validated for, who it is for, and the questions people ask about
+ * it. Each part comes from the catalogue record and renders nothing when the
+ * record leaves it null or empty (see ProductSteps in data/products.ts), so no
+ * product name appears here.
+ *
+ * Its own component, with UNSCOPED styles under a `inuse-` prefix, for weight
+ * rather than tidiness: a scoped style makes Astro stamp a data-astro-cid
+ * attribute on every element, and on ENTOVE's page that was 7 kB a locale
+ * against a site budget of 800 kB. Hidden on paper by `.product__inuse` in
+ * print.css: the printed page is a one-page sheet, these sections explain.
+ */
+import Icon from "./Icon.astro";
+import SpectrumFigure from "./SpectrumFigure.astro";
+import PressureFigure from "./PressureFigure.astro";
+import NightCycleFigure from "./NightCycleFigure.astro";
+import NightReportFigure from "./NightReportFigure.astro";
+import { localePath, useTranslations, type Locale } from "../i18n";
+import type { Product } from "../data/products";
+
+interface Props {
+  product: Product;
+  locale: Locale;
+}
+const { product, locale } = Astro.props;
+const t = useTranslations(locale);
+
+const FIGURES = {
+  spectrum: SpectrumFigure,
+  pressure: PressureFigure,
+  night: NightCycleFigure,
+  report: NightReportFigure,
+} as const;
+const StepsFigure = product.steps ? FIGURES[product.steps.figure] : null;
+const outputFigures = product.output ? product.output.figures.map((f) => FIGURES[f]) : [];
+const faq = product.faq.map(({ qKey, aKey }) => ({ q: t(qKey as any), a: t(aKey as any) }));
+---
+
+{
+  product.steps && StepsFigure && (
+    <section class="product__inuse inuse-steps" aria-labelledby="product-steps">
+      <h2 id="product-steps">{t(product.steps.titleKey as any)}</h2>
+      <div class="inuse-stepsGrid">
+        <StepsFigure locale={locale} />
+        <div>
+          <p class="inuse-sectionLede">{t(product.steps.bodyKey as any)}</p>
+          <a class="inuse-more" href={localePath(locale, product.steps.moreHref)}>
+            {t("products.stepByStep")}
+            <Icon name="arrowRight" size={16} />
+          </a>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+{
+  product.output && (
+    <section class="product__inuse" aria-labelledby="product-output">
+      <h2 id="product-output">{t(product.output.titleKey as any)}</h2>
+      <div class="inuse-stepsGrid">
+        <div class="inuse-figures">
+          {outputFigures.map((F) => <F locale={locale} />)}
+        </div>
+        <p class="inuse-sectionLede">{t(product.output.bodyKey as any)}</p>
+      </div>
+    </section>
+  )
+}
+
+{
+  product.targets && (
+    <section class="product__inuse" aria-labelledby="product-targets">
+      <h2 id="product-targets">{t(product.targets.titleKey as any)}</h2>
+      <ul class="inuse-targets">
+        {product.targets.items.map((item) => (
+          <li class="card">
+            <p class="inuse-targetName">{t(item.nameKey as any)}</p>
+            <p class="small muted">{t(item.cropKey as any)}</p>
+          </li>
+        ))}
+      </ul>
+      <p class="small muted inuse-sectionNote">{t(product.targets.noteKey as any)}</p>
+    </section>
+  )
+}
+
+{
+  product.audience && (
+    <section class="product__inuse" aria-labelledby="product-audience">
+      <h2 id="product-audience">{t(product.audience.titleKey as any)}</h2>
+      <ul class="inuse-audience">
+        {product.audience.itemKeys.map((key) => (
+          <li>
+            <Icon name="check" size={18} class="inuse-audienceIcon" />
+            <span>{t(key as any)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+{
+  faq.length > 0 && (
+    <section class="product__inuse" aria-labelledby="product-faq">
+      <h2 id="product-faq">{t("products.faqTitle")}</h2>
+      <div class="inuse-faq">
+        {faq.map((item) => (
+          <details class="inuse-faqItem">
+            <summary>
+              <span>{item.q}</span>
+              <span class="inuse-faqChev" aria-hidden="true">
+                <Icon name="chevron" size={18} />
+              </span>
+            </summary>
+            <p>{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+<style is:global>
+  /* ── in-use sections ─────────────────────────────────────────────────── */
+  .product__inuse {
+    margin-bottom: var(--s-16);
+  }
+
+  .inuse-sectionLede {
+    max-width: var(--measure);
+    color: var(--ink-muted);
+  }
+
+  .inuse-sectionNote {
+    max-width: var(--measure);
+    margin-top: var(--s-4);
+  }
+
+  .inuse-stepsGrid {
+    display: grid;
+    gap: var(--s-8);
+    align-items: start;
+  }
+
+  @media (min-width: 56rem) {
+    .inuse-stepsGrid {
+      grid-template-columns: 1fr 1fr;
+      gap: var(--s-12);
+      align-items: center;
+    }
+  }
+
+  .inuse-more {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: 34px;
+    margin-top: var(--s-2);
+  }
+
+  .inuse-figures {
+    display: grid;
+    gap: var(--s-6);
+  }
+
+
+  .inuse-targets {
+    list-style: none;
+    padding: 0;
+    margin: var(--s-6) 0 0;
+    display: grid;
+    gap: var(--s-4);
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  }
+
+  .inuse-targets li {
+    margin: 0;
+  }
+
+  .inuse-targets p {
+    margin: 0;
+  }
+
+  .inuse-targetName {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-1) !important;
+  }
+
+  .inuse-audience {
+    list-style: none;
+    padding: 0;
+    margin: var(--s-6) 0 0;
+    display: grid;
+    gap: var(--s-4) var(--s-8);
+    max-width: 62rem;
+  }
+
+  @media (min-width: 52rem) {
+    .inuse-audience {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .inuse-audience li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--s-3);
+    margin: 0;
+  }
+
+  .inuse-audienceIcon {
+    color: var(--sage-dark);
+    margin-top: 0.2rem;
+  }
+
+  /* Same disclosure pattern as the site FAQ (faq.astro): native <details>,
+     zero JavaScript, the whole row is the tap target. */
+  .inuse-faq {
+    max-width: 62rem;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .inuse-faqItem {
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .inuse-faqItem summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-6);
+    min-height: 60px;
+    padding-block: var(--s-4);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .inuse-faqItem summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .inuse-faqItem summary::marker {
+    content: "";
+  }
+
+  .inuse-faqItem summary:hover {
+    color: var(--link);
+  }
+
+  .inuse-faqItem summary:focus-visible {
+    outline: 2px solid var(--sage-dark);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  .inuse-faqChev {
+    color: var(--ink-muted);
+    transform: rotate(90deg);
+    transition: transform 0.18s ease;
+  }
+
+  .inuse-faqItem[open] .inuse-faqChev {
+    transform: rotate(-90deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .inuse-faqChev {
+      transition: none;
+    }
+  }
+
+  .inuse-faqItem p {
+    margin: 0 0 var(--s-6);
+    padding-right: var(--s-8);
+    color: var(--ink-muted);
+    max-width: var(--measure);
+  }
+
+</style>

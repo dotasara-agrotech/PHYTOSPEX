@@ -3,6 +3,7 @@ import CtaBand from "../../../components/CtaBand.astro";
 import Base from "../../../layouts/Base.astro";
 import SpectrumFigure from "../../../components/SpectrumFigure.astro";
 import PressureFigure from "../../../components/PressureFigure.astro";
+import ProductInUse from "../../../components/ProductInUse.astro";
 import { LOCALES, localeFrom, localePath, useTranslations } from "../../../i18n";
 import { company } from "../../../data/company";
 import { getProducts } from "../../../data/products";
@@ -31,8 +32,10 @@ const path = `/products/${product.slug}`;
 // Which diagram heads the page is a catalogue decision, not a template one.
 // Until ENTOVE this rendered SpectrumFigure unconditionally, which on a pest
 // trap would have drawn a soil reflectance curve and called it the product.
+// Only the two figures that can head a page; the in-use figures are drawn by
+// ProductInUse.
 const FIGURES = { spectrum: SpectrumFigure, pressure: PressureFigure } as const;
-const Figure = FIGURES[product.figure];
+const Figure = FIGURES[product.figure as keyof typeof FIGURES] ?? SpectrumFigure;
 
 // A photograph, where one exists, outranks the diagram at the head of the page:
 // somebody who has just clicked a product name is asking what the thing IS, and
@@ -150,6 +153,12 @@ const schema = [
           </div>
         )
       }
+
+      {/* How a cycle runs, what comes out, what it is aimed at, who it is for,
+          and its questions. After the limits, so "what it does" and "what it
+          does not do" stay side by side. Renders nothing for a product that
+          carries none of them. */}
+      <ProductInUse product={product} locale={locale} />
 
       <div class="product__specsHead">
         <h2>{product.specs.length > 0 ? t("products.specs") : t("products.sheetTitle")}</h2>

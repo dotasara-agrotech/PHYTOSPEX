@@ -144,6 +144,22 @@ export const GET: APIRoute = ({ props }) => {
     layout.list(doc, product.limitKeys.map((k) => printable(t(k as never))));
   }
 
+  // --- what it is aimed at, and for whom ----------------------------------
+  // The page's in-use sections that a dealer would quote from. The figures and
+  // the questions stay on the web: the sheet specifies, the page explains.
+  if (product.targets) {
+    layout.heading(doc, printable(t(product.targets.titleKey as never)), { rule: true });
+    layout.list(
+      doc,
+      product.targets.items.map((i) => printable(`${t(i.nameKey as never)} (${t(i.cropKey as never)})`)),
+    );
+    layout.para(doc, printable(t(product.targets.noteKey as never)));
+  }
+  if (product.audience) {
+    layout.heading(doc, printable(t(product.audience.titleKey as never)), { rule: true });
+    layout.list(doc, product.audience.itemKeys.map((k) => printable(t(k as never))));
+  }
+
   // --- specifications -----------------------------------------------------
   // One table per group, exactly the grouping the page renders as cards.
   for (const group of product.specs) {

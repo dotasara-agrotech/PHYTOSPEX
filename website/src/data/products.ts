@@ -58,7 +58,7 @@ export type ProductStatus = "available" | "in-development";
  * instrument OUTPUTS, which is the thing being sold and the thing we can
  * honestly draw.
  */
-export type ProductFigure = "spectrum" | "pressure";
+export type ProductFigure = "spectrum" | "pressure" | "night" | "report";
 
 /**
  * A photograph of the actual hardware, served from public/.
@@ -85,6 +85,54 @@ export interface SpecGroup {
   /** i18n key for the group heading, e.g. "spec.optics" */
   labelKey: string;
   rows: Array<{ labelKey: string; value: string }>;
+}
+
+/**
+ * The sections below "what it does" that explain a product in use rather than
+ * list its claims: how one cycle runs, what the buyer actually receives, which
+ * targets it is being validated for, who it is for, and the questions people ask
+ * about it.
+ *
+ * Every one is optional by being null or empty, and the template renders nothing
+ * for a product that does not carry it. They arrived with ENTOVE, whose page had
+ * one generated image and a list of claims; PHYTOSPEX leaves them empty for now
+ * rather than gaining sections nobody asked for in the same change.
+ *
+ * None of them may describe internals. ENTOVE is published features-only (see
+ * its record), and its mechanism is under a patent filing that India gives no
+ * grace period for — so these sections show what the node DOES and what comes
+ * out of it, never how it is built.
+ */
+export interface ProductSteps {
+  titleKey: string;
+  /** One paragraph beside the figure. */
+  bodyKey: string;
+  figure: ProductFigure;
+  /**
+   * Where the full steps live (the how-it-works page). They are linked, not
+   * repeated: repeated, they cost 4-6 kB a locale against the site budget and
+   * gave two places to keep in step.
+   */
+  moreHref: string;
+}
+
+export interface ProductOutput {
+  titleKey: string;
+  bodyKey: string;
+  /** Rendered side by side, in this order. */
+  figures: ProductFigure[];
+}
+
+export interface ProductTargets {
+  titleKey: string;
+  /** Says plainly that these are being validated, not offered. */
+  noteKey: string;
+  items: Array<{ nameKey: string; cropKey: string }>;
+}
+
+export interface ProductAudience {
+  titleKey: string;
+  itemKeys: string[];
 }
 
 export interface Product {
@@ -117,6 +165,14 @@ export interface Product {
   photo: ProductPhoto | null;
   /** i18n key for the "before you order" body. Certification gates differ. */
   noticeKey: string;
+
+  /* --- In-use sections (see ProductSteps). Null / empty renders nothing. --- */
+  steps: ProductSteps | null;
+  output: ProductOutput | null;
+  targets: ProductTargets | null;
+  audience: ProductAudience | null;
+  /** Product-specific questions, shown on the product page under its limits. */
+  faq: Array<{ qKey: string; aKey: string }>;
 
   /* --- Commerce (owned by I03 once the sales portal exists) --- */
   sku: string | null;
@@ -186,6 +242,11 @@ export const products: Product[] = [
       altKey: "product.phytospex.photoAlt",
     },
     noticeKey: "product.phytospex.notice",
+    steps: null,
+    output: null,
+    targets: null,
+    audience: null,
+    faq: [],
     sku: null,
     hsn: null,
     gstRatePct: null,
@@ -247,6 +308,53 @@ export const products: Product[] = [
       altKey: "product.entove.photoAlt",
     },
     noticeKey: "product.entove.notice",
+    steps: {
+      titleKey: "product.entove.steps.title",
+      bodyKey: "how.entove.body",
+      figure: "night",
+      moreHref: "/how-it-works#entove",
+    },
+    /**
+     * Illustrative, and it says so on the page: no node has been deployed, so
+     * there is no real report to show. The season chart (PressureFigure) is not
+     * repeated beside it: the report already carries the trend and the
+     * threshold, and the chart is on the home and how-it-works pages.
+     */
+    output: {
+      titleKey: "product.entove.output.title",
+      bodyKey: "product.entove.output.body",
+      figures: ["report"],
+    },
+    /**
+     * Night-flying moths with a commercial pheromone lure in India and a
+     * published ICAR / state economic threshold — the pests the existing copy
+     * already promises. Fruit flies are left out on purpose: they fly by day,
+     * which limit4 calls a secondary capability, and a headline list is not the
+     * place to blur that.
+     */
+    targets: {
+      titleKey: "product.entove.targets.title",
+      noteKey: "product.entove.targets.note",
+      items: [
+        { nameKey: "product.entove.target1.name", cropKey: "product.entove.target1.crop" },
+        { nameKey: "product.entove.target2.name", cropKey: "product.entove.target2.crop" },
+        { nameKey: "product.entove.target3.name", cropKey: "product.entove.target3.crop" },
+        { nameKey: "product.entove.target4.name", cropKey: "product.entove.target4.crop" },
+      ],
+    },
+    audience: {
+      titleKey: "product.entove.audience.title",
+      itemKeys: [
+        "product.entove.audience1",
+        "product.entove.audience2",
+        "product.entove.audience3",
+        "product.entove.audience4",
+      ],
+    },
+    faq: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      qKey: `product.entove.faq.q${n}`,
+      aKey: `product.entove.faq.a${n}`,
+    })),
     sku: null,
     hsn: null,
     gstRatePct: null,

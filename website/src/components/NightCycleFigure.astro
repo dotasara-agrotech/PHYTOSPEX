@@ -1,0 +1,159 @@
+---
+/**
+ * ENTOVE's night, drawn as a timeline: sunset, a window with the light on, the
+ * catch photographed and counted, the report sent, sunrise.
+ *
+ * Same reasoning as PressureFigure: it shows what the node DOES over a night,
+ * not what it looks like or how it is built. Keep it that way. The mechanism is
+ * under a patent filing (target 31 Jan 2027) and India has no general grace
+ * period, so nothing here may show how the lure is presented, how the catch is
+ * handled or what the emitters are. One light window, one count, one report.
+ *
+ * The times are illustrative. Windows differ by pest and season, and the figure
+ * labels no window with a clock time for that reason: only the axis has hours.
+ *
+ * Labels come through t() so the Hindi page draws Hindi. Font weights stay
+ * light: the site never uses bold.
+ */
+import { useTranslations, type Locale } from "../i18n";
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+
+const W = 460;
+const H = 176;
+const x0 = 34;
+const x1 = W - 34;
+const hours = 12; // 18:00 → 06:00
+// Rounded to 0.1 px: unrounded, every coordinate printed 16 digits into the page.
+const r = (n: number) => Math.round(n * 10) / 10;
+const x = (h: number) => r(x0 + ((x1 - x0) * h) / hours);
+
+const bandY = 84;
+const bandH = 26;
+const mid = bandY + bandH / 2;
+const labelY = bandY - 14;
+
+const sunset = 0.7;
+const windowFrom = 1.5;
+const windowTo = 5.5;
+const counted = 5.75;
+const sent = 9.6;
+const sunrise = 11.5;
+
+const ticks = [0, 3, 6, 9, 12].map((h) => ({
+  h,
+  label: `${String((18 + h) % 24).padStart(2, "0")}:00`,
+}));
+
+const winMid = r((x(windowFrom) + x(windowTo)) / 2);
+const id = "night-cycle";
+---
+
+<figure class="nightfig">
+  <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={`${id}-title`} class="nightfig__svg" font-size="10">
+    <title id={`${id}-title`}>{t("figure.night.alt")}</title>
+    <defs>
+      <linearGradient id={`${id}-sky`} x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0" stop-color="var(--clay)" stop-opacity="0.45"></stop>
+        <stop offset="0.1" stop-color="var(--ink)" stop-opacity="0.82"></stop>
+        <stop offset="0.9" stop-color="var(--ink)" stop-opacity="0.82"></stop>
+        <stop offset="1" stop-color="var(--status-low)" stop-opacity="0.5"></stop>
+      </linearGradient>
+    </defs>
+
+    <text x={x0} y={18} fill="var(--ink-muted)" letter-spacing="0.06em">
+      {t("figure.night.heading")}
+    </text>
+
+    {/* the night itself */}
+    <rect x={x0} y={bandY} width={x1 - x0} height={bandH} rx={bandH / 2} fill={`url(#${id}-sky)`}></rect>
+
+    {/* the one window the light is on */}
+    <rect
+      x={x(windowFrom)}
+      y={bandY + 4}
+      width={x(windowTo) - x(windowFrom)}
+      height={bandH - 8}
+      rx={(bandH - 8) / 2}
+      fill="var(--status-low)"
+      opacity="0.85"
+    ></rect>
+    <text x={winMid} y={labelY} text-anchor="middle" fill="var(--ink)">
+      {t("figure.night.window")}
+    </text>
+    <line
+      x1={winMid}
+      x2={winMid}
+      y1={labelY + 4}
+      y2={bandY + 3}
+      stroke="var(--hairline)"
+    ></line>
+
+    {/* events on the night: count, then send */}
+    {
+      [
+        { h: counted, label: t("figure.night.count") },
+        { h: sent, label: t("figure.night.sent") },
+      ].map((e) => (
+        <g>
+          <line x1={x(e.h)} x2={x(e.h)} y1={labelY + 4} y2={mid - 5} stroke="var(--hairline)"></line>
+          <circle cx={x(e.h)} cy={mid} r="4.5" fill="var(--cream)" stroke="var(--sage)" stroke-width="1.5"></circle>
+          <text x={x(e.h)} y={labelY} text-anchor="middle" fill="var(--ink)">
+            {e.label}
+          </text>
+        </g>
+      ))
+    }
+
+    {/* the ends of the night, labelled under the band so they never collide
+        with the event labels above it */}
+    <circle cx={x(sunset)} cy={mid} r="3" fill="var(--cream)" opacity="0.9"></circle>
+    <circle cx={x(sunrise)} cy={mid} r="3" fill="var(--cream)" opacity="0.9"></circle>
+    <text x={x0} y={bandY + bandH + 18} fill="var(--ink-muted)">{t("figure.night.sunset")}</text>
+    <text x={x1} y={bandY + bandH + 18} text-anchor="end" fill="var(--ink-muted)">
+      {t("figure.night.sunrise")}
+    </text>
+
+    {/* the clock */}
+    <line x1={x0} x2={x1} y1={H - 28} y2={H - 28} stroke="var(--hairline)"></line>
+    {
+      ticks.map((k) => (
+        <g>
+          <line x1={x(k.h)} x2={x(k.h)} y1={H - 31} y2={H - 25} stroke="var(--hairline)"></line>
+          <text
+            x={x(k.h)}
+            y={H - 10}
+            text-anchor={k.h === 0 ? "start" : k.h === hours ? "end" : "middle"}
+
+            fill="var(--ink-muted)"
+            letter-spacing="0.04em"
+          >
+            {k.label}
+          </text>
+        </g>
+      ))
+    }
+  </svg>
+</figure>
+
+<style is:global>
+  /* Unscoped: a scoped style stamps an attribute on every SVG element. */
+  .nightfig {
+    margin: 0;
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: var(--s-4);
+    box-shadow: var(--shadow-card);
+  }
+
+  .nightfig__svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+</style>
