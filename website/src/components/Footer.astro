@@ -85,11 +85,12 @@ const year = new Date().getFullYear();
 </footer>
 
 <style>
+  /* Mint, with a rolling wave along the top edge (bright.css). */
   .site-footer {
-    border-top: 1px solid var(--hairline);
-    background: var(--beige-alt);
+    position: relative;
+    background: linear-gradient(180deg, #eaf5e6 0%, #f4f9ef 100%);
     padding-block: var(--s-12) var(--s-8);
-    margin-top: var(--s-16);
+    margin-top: var(--s-24);
   }
 
   .site-footer__grid {

@@ -249,7 +249,7 @@ const schema = procedures.map((proc) => ({
   }
 
   .steps::after {
-    background: var(--sage-dark);
+    background: linear-gradient(180deg, var(--leaf), var(--sun));
     transform-origin: top;
     transform: scaleY(0);
     display: none;
@@ -273,10 +273,10 @@ const schema = procedures.map((proc) => ({
     height: 2.8rem;
     border-radius: 50%;
     border: 1px solid var(--hairline);
-    background: var(--beige);
+    background: #fff;
     font-size: 0.95rem;
     font-weight: var(--weight-ui);
-    color: var(--sage-dark);
+    color: var(--leaf-ink);
     line-height: 1;
   }
 
@@ -361,14 +361,14 @@ const schema = procedures.map((proc) => ({
 
       @keyframes step-disc {
         from {
-          background: var(--beige);
-          color: var(--sage-dark);
+          background: #fff;
+          color: var(--leaf-ink);
           border-color: var(--hairline);
         }
         to {
-          background: var(--sage-dark);
-          color: var(--cream);
-          border-color: var(--sage-dark);
+          background: var(--leaf);
+          color: #fff;
+          border-color: var(--leaf);
         }
       }
 

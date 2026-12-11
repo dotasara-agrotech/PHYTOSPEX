@@ -1,35 +1,21 @@
 /*
- * Inner pages: the dark page head (PageHead.astro, and the product pages' own
- * head, which reuses it). It carries the home hero's colours onto every other
- * page without a photograph: deep field green, sage and clay light pooled in
- * two corners, and the same fine contour lines as the proof section on the
- * home page. CSS only, so no request and very few bytes.
- *
- * The band sets dark values for the shared colour names inside itself only, as
- * the home hero does, so buttons, links and muted text all read correctly on
- * it without their own overrides. `.fx-dark` is the same surface for a card
+ * Inner pages: the bright page head (PageHead.astro, and the product pages'
+ * own head, which reuses it). Morning light from the top-left, fresh green
+ * from the bottom-right, a touch of sky, and fine green contour lines like a
+ * soil-survey map. Two colour pools drift slowly behind the title. CSS only,
+ * so no request and very few bytes. `.fx-sunny` is the same surface for a card
  * (the contact page's pilot note).
  */
 .page-head,
-.fx-dark {
-  --beige: #101010;
-  --cream: #1b1b1b;
-  --cream-muted: #242424;
-  --sage: #9dac88;
-  --sage-dark: #b3c0a1;
-  --ink: #f2f2f2;
-  --ink-muted: #c9cfc0;
-  --link: #b3c0a1;
-  --link-hover: #e0ac87;
-  --hairline: rgba(255, 255, 255, 0.2);
+.fx-sunny {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   color: var(--ink);
   background:
-    radial-gradient(55% 85% at 0% 0%, rgba(124, 139, 106, 0.42), transparent 70%),
-    radial-gradient(45% 75% at 100% 100%, rgba(192, 132, 87, 0.28), transparent 72%),
-    #141a11;
+    radial-gradient(55% 85% at 0% 0%, rgba(245, 194, 66, 0.32), transparent 70%),
+    radial-gradient(45% 75% at 100% 100%, rgba(124, 176, 105, 0.32), transparent 72%),
+    linear-gradient(160deg, #fff7de 0%, #f5faef 55%, #e8f4f5 100%);
 }
 
 .page-head {
@@ -45,11 +31,28 @@
   background: repeating-radial-gradient(
     ellipse 90% 80% at 104% 0%,
     transparent 0 34px,
-    rgba(242, 242, 242, 0.13) 35px,
+    rgba(46, 122, 69, 0.22) 35px,
     transparent 36.5px 38px
   );
   -webkit-mask-image: linear-gradient(100deg, transparent 30%, #000 80%);
   mask-image: linear-gradient(100deg, transparent 30%, #000 80%);
+}
+
+/* Two soft pools of colour that drift (see the motion block below). */
+.page-head::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 38rem;
+  max-width: 70vw;
+  aspect-ratio: 1;
+  right: 8%;
+  top: -40%;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 35% 35%, rgba(255, 214, 102, 0.45), transparent 55%),
+    radial-gradient(circle at 70% 70%, rgba(118, 186, 214, 0.28), transparent 55%);
 }
 
 .page-head h1 {
@@ -59,7 +62,7 @@
 }
 
 .page-head .lede {
-  color: var(--ink-muted);
+  color: #3e4636;
   opacity: 1;
   max-width: 52ch;
   margin-bottom: 0;
@@ -67,15 +70,6 @@
 
 .page-head__inner > :last-child {
   margin-bottom: 0;
-}
-
-.page-head .eyebrow,
-.page-head .eyebrow a {
-  color: var(--ink-muted);
-}
-
-.page-head .eyebrow a:hover {
-  color: var(--link-hover);
 }
 
 /* The content after a page head starts a little closer: the band already
@@ -101,6 +95,10 @@
 
   .page-head__inner > :nth-child(n + 4) {
     animation-delay: 0.24s;
+  }
+
+  .page-head::after {
+    animation: pools-drift 18s ease-in-out infinite alternate;
   }
 
   @supports (animation-timeline: view()) {
@@ -197,7 +195,7 @@ html body :is(.faq__item, .inuse-faqItem) summary::-webkit-details-marker { disp
 html body :is(.faq__item, .inuse-faqItem) summary::marker { content: ""; }
 
 html body :is(.faq__item, .inuse-faqItem) summary:focus-visible {
-  outline: 2px solid var(--sage-dark);
+  outline: 2px solid var(--leaf);
   outline-offset: 3px;
   border-radius: var(--radius);
 }
@@ -221,8 +219,8 @@ html body :is(.faq__chev, .inuse-faqChev) svg {
 
 html body :is(.faq__item, .inuse-faqItem)[open] :is(.faq__chev, .inuse-faqChev) {
   transform: rotate(180deg);
-  background: var(--sage-dark);
-  border-color: var(--sage-dark);
+  background: var(--leaf);
+  border-color: var(--leaf);
   color: var(--cream);
 }
 

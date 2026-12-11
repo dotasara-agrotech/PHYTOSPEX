@@ -9,6 +9,7 @@ import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/motion.css";
 import "../styles/pages.css";
+import "../styles/bright.css";
 
 interface Props {
   locale: Locale;
@@ -56,7 +57,7 @@ const orgSchema = {
 ---
 
 <!doctype html>
-<html lang={HTML_LANG[locale]}>
+<html lang={HTML_LANG[locale]} data-theme="light-only">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -86,8 +87,7 @@ const orgSchema = {
     <meta property="og:image" content={new URL(image?.src ?? "/mark-512.png", company.siteUrl).href} />
     <meta property="og:image:alt" content={image?.alt ?? `${company.displayName} logo`} />
 
-    <meta name="theme-color" content="#f3ece0" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#211e19" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fdfbf4" />
     {/* K01 — the real identity. The .ico is listed first and without a type so
         the browsers that go looking for /favicon.ico anyway are answered, and
         the PNG covers everything modern. og:image is the mark rather than the

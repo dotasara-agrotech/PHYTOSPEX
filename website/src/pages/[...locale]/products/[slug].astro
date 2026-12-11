@@ -75,7 +75,7 @@ const schema = [
   schema={schema}
   image={product.photo && photoAlt ? { src: product.photo.src, alt: photoAlt } : undefined}
 >
-  {/* The product's head sits in the same dark band as every other page's
+  {/* The product's head sits in the same bright band as every other page's
       title (pages.css), with the photograph framed on the right. */}
   <header class="page-head product-hero">
     <div class="wrap page-head__inner">
@@ -261,15 +261,25 @@ const schema = [
     margin-block: var(--s-4) var(--s-6);
   }
 
-  /* A light frame on the dark band: the photographs have pale backgrounds and
-     would otherwise sit on it as a hard white block. */
+  /* A white frame that floats gently on the bright band. */
   .product__photo {
     margin: 0;
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: calc(var(--radius) + 4px);
+    background: #fff;
+    border: 1px solid rgba(46, 122, 69, 0.12);
+    border-radius: calc(var(--radius) + 6px);
     padding: var(--s-3);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 30px 60px rgba(46, 122, 69, 0.18), 0 6px 16px rgba(0, 0, 0, 0.06);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .product__photo {
+      animation: photo-float 7s ease-in-out infinite;
+    }
+  }
+
+  @keyframes photo-float {
+    0%, 100% { transform: translateY(0) rotate(-0.4deg); }
+    50% { transform: translateY(-12px) rotate(0.4deg); }
   }
 
   .product__photo img {
@@ -328,7 +338,7 @@ const schema = [
     width: 1.6rem;
     height: 1.6rem;
     border-radius: 50%;
-    background: var(--sage-dark);
+    background: var(--leaf);
   }
 
   .product__benefits li::after {

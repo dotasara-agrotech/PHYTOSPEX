@@ -84,15 +84,16 @@ const products = getProducts();
 </section>
 
 <style>
+  /* Bright: a morning wash from mint to warm paper to a touch of sky, with
+     soft light pooled where the photograph sits. */
   .story {
-    --st-bg: #0e120c;
-    --st-ink: #eef1e8;
-    --st-muted: #a9b39c;
+    --st-ink: var(--ink);
+    --st-muted: #4f5a43;
     position: relative;
     background:
-      radial-gradient(60% 50% at 25% 40%, rgba(124, 139, 106, 0.28), transparent 70%),
-      radial-gradient(40% 40% at 85% 80%, rgba(192, 132, 87, 0.18), transparent 70%),
-      var(--st-bg);
+      radial-gradient(55% 45% at 25% 40%, rgba(245, 194, 66, 0.22), transparent 70%),
+      radial-gradient(40% 40% at 85% 80%, rgba(124, 176, 105, 0.22), transparent 70%),
+      linear-gradient(180deg, #eef7ea 0%, #fffaf0 50%, #eaf4f6 100%);
     color: var(--st-ink);
   }
 
@@ -110,14 +111,14 @@ const products = getProducts();
   }
 
   .story__inner + .story__inner {
-    border-top: 1px solid rgba(238, 241, 232, 0.1);
+    border-top: 1px solid rgba(46, 122, 69, 0.15);
   }
 
   .story__tag {
     justify-self: start;
-    color: #e6cf7c;
-    border-color: rgba(230, 207, 124, 0.45);
-    background: rgba(230, 207, 124, 0.08);
+    color: var(--leaf-ink);
+    border-color: rgba(245, 194, 66, 0.7);
+    background: var(--sun-soft);
   }
 
   .story__inner {
@@ -157,11 +158,20 @@ const products = getProducts();
     place-items: center;
   }
 
+  /* A sunny glow behind the photograph. */
+  .story__orbit::before {
+    content: "";
+    position: absolute;
+    inset: 2%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 234, 168, 0.9) 0 45%, rgba(255, 234, 168, 0) 70%);
+  }
+
   .story__ring {
     position: absolute;
     inset: 4%;
     border-radius: 50%;
-    border: 1px solid rgba(238, 241, 232, 0.18);
+    border: 2px dashed rgba(46, 122, 69, 0.35);
     transform: rotateX(70deg);
   }
 
@@ -173,13 +183,13 @@ const products = getProducts();
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    background: #e0ac87;
-    box-shadow: 0 0 18px #e0ac87;
+    background: var(--sun);
+    box-shadow: 0 0 18px rgba(245, 194, 66, 0.9);
   }
 
   .story__ring--b {
     inset: 14%;
-    border-color: rgba(157, 172, 136, 0.3);
+    border: 2px dotted rgba(245, 194, 66, 0.7);
     transform: rotateX(70deg) rotateY(-18deg);
   }
 
@@ -190,7 +200,8 @@ const products = getProducts();
     aspect-ratio: 1;
     object-fit: cover;
     border-radius: 50%;
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(238, 241, 232, 0.12);
+    border: 8px solid #fff;
+    box-shadow: 0 30px 60px rgba(46, 122, 69, 0.22);
   }
 
   /* --- Beats --- */
@@ -204,7 +215,7 @@ const products = getProducts();
     align-items: center;
     gap: var(--s-2) var(--s-6);
     padding-block: var(--s-6);
-    border-top: 1px solid rgba(238, 241, 232, 0.1);
+    border-top: 1px solid rgba(46, 122, 69, 0.15);
   }
 
   .story__beat--intro,
@@ -258,16 +269,13 @@ const products = getProducts();
     line-height: 0.9;
     letter-spacing: -0.04em;
     color: transparent;
-    background: radial-gradient(circle, #e0ac87 1.4px, transparent 1.8px) 0 0 / 6px 6px;
+    background: radial-gradient(circle, var(--leaf) 1.4px, transparent 1.8px) 0 0 / 6px 6px;
     -webkit-background-clip: text;
     background-clip: text;
   }
 
   .story__beat--end .btn {
     justify-self: start;
-    background: #b3c0a1;
-    border-color: #b3c0a1;
-    color: #10140d;
   }
 
   /* --- Motion --- */
