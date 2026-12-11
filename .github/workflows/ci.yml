@@ -503,6 +503,23 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/no-such-page)
           echo "  /no-such-page -> $code"
           test "$code" = "404" || fail=1
+          # ENTOVE farmer QR. Only nginx can prove this: the build has one
+          # template per locale and the serial is put in at serve time. A
+          # well-formed serial must come back filled in with no token left;
+          # anything else under /t/ must be the plain page, naming no serial.
+          for path in /t/ENT-000123 /hi/t/ENT-000123 /t/ENT-000123/; do
+            body=$(curl -s http://localhost:18080$path)
+            n=$(printf '%s' "$body" | grep -o 'ENT-000123' | wc -l | tr -d ' ')
+            echo "  $path -> serial x$n"
+            test "$n" -gt 0 || fail=1
+            printf '%s' "$body" | grep -q '__ENTOVE_SERIAL__' && { echo "    token left in page"; fail=1; }
+          done
+          for path in /t/ /t/ENT-12 /t/ent-000123 /t/ENT-0001234 /t/serial /hi/t/whatever; do
+            code=$(curl -s -o /tmp/trap.html -w '%{http_code}' http://localhost:18080$path)
+            echo "  $path -> $code"
+            test "$code" = "200" || fail=1
+            grep -q -E '__ENTOVE_SERIAL__|ENT-[0-9]' /tmp/trap.html && { echo "    names a serial"; fail=1; }
+          done
           docker rm -f "$id" >/dev/null
           test "$fail" = "0" || { echo "FAIL: the built image does not serve the site"; exit 1; }
 

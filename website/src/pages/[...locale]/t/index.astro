@@ -1,0 +1,17 @@
+---
+import TrapLanding from "../../../components/TrapLanding.astro";
+import { localeFrom, localePaths } from "../../../i18n";
+
+/**
+ * /t/ — the farmer QR page with no serial. nginx serves this file for /t/ and
+ * for any /t/… that is not a well-formed serial, so a damaged or mistyped code
+ * still explains the trap and how to reach us. See src/data/trap.ts.
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+---
+
+<TrapLanding locale={locale} serial={null} />

@@ -1,0 +1,168 @@
+---
+import Base from "../layouts/Base.astro";
+import { alternates, localePath, useTranslations, type Locale } from "../i18n";
+import { company } from "../data/company";
+import { openInAppUrl, playUrl } from "../data/trap";
+
+/**
+ * The page behind the ENTOVE farmer QR. See src/data/trap.ts for how one
+ * static file answers every serial.
+ *
+ * DISCLOSURE. Same rule as the ENTOVE product record (`specs: []`) and
+ * stricter: a farmer standing at the pole needs to know what the thing is and
+ * how to follow it, and nothing more. So this page carries no counts and no
+ * trap data, and adds no detail about how the trap works beyond what the
+ * product page already says. Its copy is the `trap.*` keys plus one already
+ * published limit (product.entove.limit2); keep it that way.
+ */
+interface Props {
+  locale: Locale;
+  /** The serial, or SERIAL_TOKEN for the template nginx fills in. Null for the
+   *  plain page served when the URL has no well-formed serial. */
+  serial: string | null;
+}
+
+const { locale, serial } = Astro.props;
+const t = useTranslations(locale);
+const path = serial ? `/t/${serial}` : "/t";
+const other = alternates(path).find((a) => a.locale !== locale)!;
+
+const subject = encodeURIComponent(serial ? `ENTOVE ${serial}` : "ENTOVE");
+const mailto = `mailto:${company.email}?subject=${subject}`;
+---
+
+<Base locale={locale} path={path} title={t("trap.title")} description={t("trap.description")} noindex>
+  <section class="section">
+    <div class="wrap trap">
+      <p class="trap__lang">
+        <a href={other.href} lang={other.lang} hreflang={other.lang}>{t("trap.otherLang")}</a>
+      </p>
+
+      <p class="eyebrow">{t("trap.eyebrow")}</p>
+      <h1>{t("trap.title")}</h1>
+      {
+        serial && (
+          <p class="trap__serial">
+            <span class="small muted">{t("trap.numberLabel")}</span>
+            <span class="trap__serialValue">{serial}</span>
+          </p>
+        )
+      }
+      <p class="lede">{t("trap.lede")}</p>
+
+      <section class="card trap__follow" aria-labelledby="trap-follow">
+        <h2 id="trap-follow">{t("trap.follow.title")}</h2>
+        <p>{t("trap.follow.body")}</p>
+        <ol>
+          <li>{t("trap.follow.step1")}</li>
+          <li>{serial ? t("trap.follow.step2") : t("trap.follow.step2NoSerial")}</li>
+        </ol>
+        <div class="trap__actions">
+          <a class="btn btn--primary" href={playUrl(serial)}>{t("trap.follow.play")}</a>
+          {serial && <a class="btn btn--ghost" href={openInAppUrl(serial)}>{t("trap.follow.open")}</a>}
+        </div>
+        <p class="small muted">{t("trap.follow.androidOnly")}</p>
+        <p class="small">{t("trap.follow.pilot")}</p>
+        {!serial && <p class="small">{t("trap.noNumber")}</p>}
+      </section>
+
+      <div class="trap__limits">
+        <h2>{t("products.whatItDoesNot")}</h2>
+        <ul>
+          <li>{t("trap.monitorOnly")}</li>
+          <li>{t("product.entove.limit2")}</li>
+        </ul>
+      </div>
+
+      <div class="grid grid--2">
+        <section class="card" aria-labelledby="trap-care">
+          <h2 id="trap-care">{t("trap.care.title")}</h2>
+          <p>{t("trap.care.body")}</p>
+        </section>
+
+        <section class="card" aria-labelledby="trap-contact">
+          <h2 id="trap-contact">{t("trap.contact.title")}</h2>
+          <p>{t("trap.contact.body")}</p>
+          <p><a class="trap__mail" href={mailto}>{company.email}</a></p>
+          <p class="small">
+            <a href={localePath(locale, "/contact")}>{t("trap.contact.more")}</a>
+            ·
+            <a href={localePath(locale, "/products/entove")}>{t("trap.product")}</a>
+          </p>
+        </section>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .trap {
+    max-width: 48rem;
+  }
+
+  .trap__lang {
+    margin: 0 0 var(--s-4);
+    text-align: right;
+  }
+
+  .trap__lang a,
+  .trap__mail {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .trap__mail {
+    overflow-wrap: anywhere;
+  }
+
+  .trap__serial {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s-2) var(--s-3);
+    margin: var(--s-2) 0 var(--s-6);
+  }
+
+  .trap__serialValue {
+    font-size: var(--step-h3);
+    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .trap__follow {
+    margin-block: var(--s-8);
+  }
+
+  .trap__follow ol {
+    padding-left: 1.25rem;
+  }
+
+  .trap__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-3);
+    margin-block: var(--s-6) var(--s-3);
+  }
+
+  /* Same clay rule the product page gives its limits, so the two read as one voice. */
+  .trap__limits {
+    border-left: 2px solid var(--clay);
+    padding-left: var(--s-6);
+    margin-bottom: var(--s-8);
+  }
+
+  .trap__limits h2 {
+    font-size: var(--step-h3);
+    margin-bottom: var(--s-3);
+  }
+
+  .trap__limits ul {
+    margin-bottom: 0;
+  }
+
+  .trap__limits li {
+    font-size: var(--step-small);
+    color: var(--ink-muted);
+  }
+</style>

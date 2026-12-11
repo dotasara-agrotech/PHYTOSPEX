@@ -20,7 +20,14 @@ export default defineConfig({
     locales: ["en", "hi"],
     routing: { prefixDefaultLocale: false },
   },
-  integrations: [sitemap({ i18n: { defaultLocale: "en", locales: { en: "en-IN", hi: "hi-IN" } } })],
+  integrations: [
+    sitemap({
+      i18n: { defaultLocale: "en", locales: { en: "en-IN", hi: "hi-IN" } },
+      // The ENTOVE farmer QR pages (/t/, and the /t/serial template nginx
+      // fills in) are noindex: they exist for somebody standing at a trap.
+      filter: (page) => !/^\/(hi\/)?t\//.test(new URL(page).pathname),
+    }),
+  ],
   build: { inlineStylesheets: "auto" },
   compressHTML: true,
 });
