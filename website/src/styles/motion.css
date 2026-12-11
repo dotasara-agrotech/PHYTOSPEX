@@ -209,17 +209,17 @@
   left: 0;
   top: 0;
   z-index: 40;
-  width: 92px;
-  height: 92px;
-  margin: -46px 0 0 -46px;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   text-align: center;
-  padding: 0.6rem;
+  padding: 0.4rem;
   background: var(--clay-dark);
   color: #fff;
-  font-size: 0.72rem;
+  font-size: 0.58rem;
   font-weight: var(--weight-ui);
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
@@ -291,4 +291,58 @@ html[lang^="en"] :is(.hero h1, main > .section:first-child h1, main .section__he
   font-weight: 400;
   letter-spacing: -0.01em;
   line-height: 1.08;
+}
+
+/* Compact secondary button on product cards. */
+.home__product .btn {
+  min-height: 40px;
+  padding: var(--s-2) var(--s-4);
+  font-size: var(--step-tiny);
+}
+
+/* A light sweep across primary buttons on hover. */
+.btn--primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.btn--primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
+  translate: -120% 0;
+  transition: translate 0.7s var(--ease-out);
+}
+
+.btn--primary:hover::after {
+  translate: 120% 0;
+}
+
+/* Reading progress: a thin clay line along the bottom of the header. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .site-header::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--clay);
+      transform-origin: left;
+      animation: fx-progress linear both;
+    }
+
+    html .site-header::after {
+      animation-timeline: scroll(root);
+    }
+  }
+}
+
+@keyframes fx-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
