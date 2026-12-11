@@ -14,13 +14,13 @@
 
 :root {
   /* Height of the sticky header, for things that pin underneath it. */
-  --header-h: 8.6rem;
+  --header-h: 6.35rem;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 @media (min-width: 60rem) {
   :root {
-    --header-h: 6.1rem;
+    --header-h: 3.85rem;
   }
 }
 

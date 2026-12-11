@@ -29,8 +29,7 @@ const isCurrent = (href: string) => path === href || path.startsWith(href + "/")
 const others = alternates(path).filter((a) => a.locale !== locale);
 ---
 
-{/* Two-tier header: a slim utility bar (tagline) over the main bar
-    (mark, navigation, one primary action, language icon). Still no hamburger and no JS: the
+{/* One bar: mark, navigation, one primary action, language icon. Still no hamburger and no JS: the
     Products dropdown opens on hover and on keyboard focus (:focus-within), and
     "Products" itself remains a real link, so a phone that cannot hover simply
     goes to the products page. On a phone the nav is one horizontally
@@ -39,12 +38,6 @@ const others = alternates(path).filter((a) => a.locale !== locale);
     CSS scroll timeline where the browser has one; elsewhere it simply stays as
     it is. */}
 <header class="site-header">
-  <div class="site-header__util">
-    <div class="wrap site-header__utilInner">
-      <p class="site-header__tagline">{t("site.tagline")}</p>
-    </div>
-  </div>
-
   <div class="site-header__main">
     <div class="wrap site-header__inner">
       <a class="site-header__brand" href={localePath(locale, "/")} aria-label={company.displayName}>
@@ -115,29 +108,6 @@ const others = alternates(path).filter((a) => a.locale !== locale);
     position: sticky;
     top: 0;
     z-index: 30;
-  }
-
-  /* --- Utility bar --- */
-  .site-header__util {
-    background: var(--sage-dark);
-    color: var(--cream);
-    font-size: var(--step-tiny);
-    letter-spacing: var(--tracking-label);
-  }
-
-  .site-header__utilInner {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--s-4);
-    min-height: 36px;
-  }
-
-  .site-header__tagline {
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .lang {
