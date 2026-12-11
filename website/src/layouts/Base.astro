@@ -22,9 +22,12 @@ interface Props {
    * one product's photograph on the careers page and the other product's page.
    */
   image?: { src: string; alt: string };
+  /** Keep the page out of search. For the farmer QR pages: one per trap, with
+   *  nothing on them a search result should lead to. */
+  noindex?: boolean;
 }
 
-const { locale, path, title, description, schema, image } = Astro.props;
+const { locale, path, title, description, schema, image, noindex } = Astro.props;
 const extraSchemas = schema ? (Array.isArray(schema) ? schema : [schema]) : [];
 const t = useTranslations(locale);
 
@@ -57,6 +60,7 @@ const orgSchema = {
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
 
     {/* hreflang — tells search engines these are translations, not duplicates. */}
     {

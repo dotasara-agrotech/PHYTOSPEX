@@ -1,0 +1,19 @@
+---
+import TrapLanding from "../../../components/TrapLanding.astro";
+import { localeFrom, localePaths } from "../../../i18n";
+import { SERIAL_TOKEN } from "../../../data/trap";
+
+/**
+ * The template behind /t/ENT-NNNNNN. Built once per locale with SERIAL_TOKEN
+ * where the serial goes; nginx serves it for a well-formed serial and replaces
+ * the token. Asked for by its own name (/t/serial) it is just a malformed
+ * serial, and nginx serves the plain /t/ page instead. See src/data/trap.ts.
+ */
+export function getStaticPaths() {
+  return localePaths();
+}
+
+const locale = localeFrom(Astro.params.locale);
+---
+
+<TrapLanding locale={locale} serial={SERIAL_TOKEN} />

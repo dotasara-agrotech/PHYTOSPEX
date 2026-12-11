@@ -538,6 +538,45 @@ export const en = {
   "careers.privacy": "How we handle your data",
   "careers.noOpenings": "Applications are closed at the moment.",
 
+  /* --- ENTOVE farmer QR (/t/ENT-NNNNNN) ---
+   * The page a farmer reaches from the sticker on a trap's pole. Plain words,
+   * no counts, no trap data, and no detail about how the trap works beyond
+   * what the product page already says.
+   * Punjabi (planned for this page) waits for a pa locale, which means a
+   * whole catalogue — see the website README. */
+  "trap.title": "ENTOVE pest trap",
+  "trap.description":
+    "What the ENTOVE trap on this pole is, and how farmers nearby can follow it in the Dotasara Agrotech app.",
+  "trap.otherLang": "हिन्दी में पढ़ें",
+  "trap.eyebrow": "From the code on the pole",
+  "trap.numberLabel": "Trap number",
+  "trap.lede":
+    "This is an ENTOVE trap from Dotasara Agrotech. It runs on solar power and watches this plot for crop pests, counting the ones that come to it. Over the season those counts show whether pest pressure here is rising or falling, so the farmers around it can see when it is time to act.",
+  "trap.follow.title": "Follow this trap on your phone",
+  "trap.follow.body":
+    "Farmers near this trap can follow it in the Dotasara Agrotech app, and get an alert when pest pressure on this plot calls for action.",
+  "trap.follow.step1": "Install the Dotasara Agrotech app from Google Play.",
+  "trap.follow.step2":
+    "Tap “Open this trap in the app” below — or open the app, choose “Join a trap” and scan the code on the pole.",
+  "trap.follow.step2NoSerial": "Open the app, choose “Join a trap” and scan the code on the pole.",
+  "trap.follow.play": "Get the app on Google Play",
+  "trap.follow.open": "Open this trap in the app",
+  "trap.follow.androidOnly": "The app is for Android phones.",
+  "trap.follow.pilot":
+    "Trap alerts in the app are opening to pilot farmers first. If you cannot join this trap yet, write to us with the trap number and we will add you.",
+  "trap.noNumber":
+    "We could not read a trap number from this link. Tell us the name of your village and we will find the trap.",
+  "trap.monitorOnly":
+    "It is a monitor, not a pest control: it does not protect the crop by itself. The advice built on it is decision support that sits alongside your agricultural officer, not in place of them.",
+  "trap.care.title": "Please leave the trap as it is",
+  "trap.care.body":
+    "Don’t open, move or cover it. If it looks damaged or has fallen, let us know — with the trap number if you can.",
+  "trap.contact.title": "Questions, or want to join the pilot?",
+  "trap.contact.body":
+    "This trap is part of a Dotasara Agrotech pilot with farmers, FPOs and KVKs. Write to us and a person will reply.",
+  "trap.contact.more": "More ways to reach us",
+  "trap.product": "About ENTOVE",
+
   /* --- Errors --- */
   "404.title": "Page not found",
   "404.body": "That page does not exist, or has moved.",

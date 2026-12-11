@@ -7,13 +7,13 @@ That one is `/careers` (K11). Its questions are held by HR in the portal and
 edited there, so a static build cannot bake them in without going stale the
 first time somebody adds a hiring domain — the page fetches them instead. It is
 4.7 kB gzipped, deferred, same-origin, and the page states its content and an
-email route before the script runs. CI enforces the split: 25 of 27 built pages
+email route before the script runs. CI enforces the split: 31 of 33 built pages
 must execute nothing at all, and a second bundle fails the build.
 
 ```bash
 npm install
 npm run dev      # http://localhost:4321
-npm run build    # → dist/ (27 pages)
+npm run build    # → dist/ (33 pages)
 npm run preview  # serve the built output
 ```
 
@@ -27,12 +27,15 @@ a measurable claim, so the build is held to it:
 | JS shipped to the browser | **1 file** (`careers.js`, `/careers` only) | 8 kB gzipped |
 | Home page | 7.3 kB gzipped (+ 2 photos, see below) | 12 kB |
 | Hindi home page | 8.2 kB gzipped | — |
-| Whole site (27 pages, both locales) | **702 kB** | 800 kB |
+| Whole site (33 pages, both locales) | **756 kB** | 800 kB |
 
 Re-measure after anything that adds a page or an asset — these were written at
 19 pages and 284 kB and were two products and two photographs out of date before
-anybody looked. **98 kB of headroom**, 106 kB of it spent by the two product
-photographs.
+anybody looked. **44 kB of headroom** (2026-12-11). The four farmer-QR pages
+(below) cost 55 kB, and were paid for by re-saving the three PNG marks as
+palette PNGs: they hold 64 colours each, so the pixels are identical and the
+files are 50 kB smaller. `logo-full.png` is in every page's footer, so that also
+took 26 kB off every first load.
 
 The home page now carries those photographs too — one eager in the hero, one
 lazy in the instruments row — so its *document* is 7.3 kB but its full first
@@ -110,7 +113,10 @@ replace `getProducts()` with a catalog API call.
 English at `/`, Hindi at `/hi/`. One template serves both via a `[...locale]`
 rest param. `src/i18n/hi.ts` is typed against `en.ts`, so **a missing translation
 is a build error**, not a silently English page. Adding Marathi/Punjabi/Telugu
-(`K03`) is a new catalog file plus a `LOCALES` entry.
+(`K03`) is a new catalog file plus a `LOCALES` entry — and, because of that
+typing, a translation of every key, plus the `/hi`-specific routing in
+`i18n/index.ts` and `astro.config.mjs`. That is why the farmer-QR page, which
+wants Punjabi, ships in English and Hindi for now.
 
 ## SEO & structured data (K09)
 
@@ -140,6 +146,15 @@ while the statutory work completes, and must be reissued before orders.
 The terms are scoped to the *website*, not a sale — there is no storefront and no
 entity to contract as. Section 2 (agricultural information is not professional
 advice) is the one that matters most; `A13`'s legal opinion should firm it up.
+
+## The ENTOVE farmer QR (`/t/ENT-NNNNNN`)
+
+The sticker on every trap's pole points at `dotasaraagrotech.in/t/<serial>`. One
+template per locale is built with a token where the serial goes, and nginx fills
+it in for a well-formed serial; anything else under `/t/` gets a plain page that
+names no serial. No lookup, no counts, no trap data, no script, `noindex`. How it
+works, what it may and may not say, and the intent filter the app will need:
+`docs/ENTOVE_FARMER_QR.md`.
 
 ## What is deliberately not built
 
