@@ -336,7 +336,7 @@ html[lang^="en"] :is(.hero h1, main > .section:first-child h1, .page-head h1, ma
       right: 0;
       bottom: 0;
       height: 2px;
-      background: var(--clay);
+      background: linear-gradient(90deg, var(--leaf), var(--sun));
       transform-origin: left;
       animation: fx-progress linear both;
     }
