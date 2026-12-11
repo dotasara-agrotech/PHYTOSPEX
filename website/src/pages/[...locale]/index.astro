@@ -3,6 +3,7 @@ import Base from "../../layouts/Base.astro";
 import RangeFigure from "../../components/RangeFigure.astro";
 import ProofStrip from "../../components/ProofStrip.astro";
 import CtaBand from "../../components/CtaBand.astro";
+import ScrollStory from "../../components/ScrollStory.astro";
 import Icon from "../../components/Icon.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
 import { getProducts } from "../../data/products";
@@ -209,6 +210,9 @@ const audiences = [
       </div>
     </div>
   </section>
+
+  <!-- ── Scroll story: one instrument, beat by beat ───────── -->
+  <ScrollStory locale={locale} />
 
   <!-- ── How we build ─────────────────────────────────────── -->
   <section class="section">
