@@ -80,5 +80,15 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!--
+          Firebase Cloud Messaging is linked (for ENTOVE pest alerts) but must not
+          create a token or register this install until the push feature asks the
+          user and sets FirebaseMessaging.isAutoInitEnabled = true. A token tied
+          to a farmer's phone is personal data under DPDP: no consent, no token.
+        -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
     </application>
 </manifest>

@@ -1,8 +1,8 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -47,7 +47,14 @@ fun secret(key: String, default: String = ""): String = localProps.getProperty(k
 
 android {
     namespace = "com.dotasara.phytospex"
-    compileSdk = 36
+    // Compile against API 37.1 (Compose 1.13 needs the 37.1 minor release; core
+    // 1.19 needs 37); the app still TARGETS 36 below. Moving targetSdk to 37 is its own change: it turns on
+    // ACCESS_LOCAL_NETWORK, which the device SoftAP link needs, and removes the
+    // orientation lock on screens >= 600 dp. Play is expected to require it
+    // from about Aug 2027.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.dotasara.phytospex"
@@ -140,7 +147,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 
     buildFeatures {
         compose = true
@@ -170,6 +176,10 @@ android {
     }
 }
 
+// AGP 9 compiles Kotlin itself (built-in Kotlin); this replaces kotlinOptions.
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
 
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -192,9 +202,12 @@ dependencies {
     // Navigation
     implementation(libs.androidx.navigation.compose)
 
-    // Firebase — Phone Auth only, pinned below 24.0.0 for Kotlin metadata
-    // compatibility. The version catalog explains why.
+    // Firebase through the BoM: Phone Auth, and Cloud Messaging for ENTOVE pest
+    // alerts. Messaging auto-init is OFF in the manifest, so no FCM token is
+    // created until the push feature asks the user and turns it on (DPDP consent).
+    implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
+    implementation(libs.firebase.messaging)
 
     // Hilt
     implementation(libs.hilt.android)
