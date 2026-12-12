@@ -37,11 +37,42 @@ const t = useTranslations(locale);
 </section>
 
 <style>
+  /* A sunny band: warm light on the left, fresh green on the right, and a
+     pool of light that drifts slowly behind the words. */
   .cta-band {
-    border-top: 1px solid var(--hairline);
-    border-bottom: 1px solid var(--hairline);
-    background: var(--cream);
-    padding-block: var(--s-12);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background:
+      radial-gradient(50% 120% at 0% 50%, rgba(245, 194, 66, 0.35), transparent 70%),
+      radial-gradient(45% 110% at 100% 50%, rgba(124, 176, 105, 0.35), transparent 70%),
+      linear-gradient(90deg, #fff6dc, #eff8ea);
+    padding-block: var(--s-16);
+  }
+
+  .cta-band::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: 30%;
+    top: -60%;
+    width: 28rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.7), transparent 60%);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .cta-band::after {
+      animation: cta-drift 16s ease-in-out infinite alternate;
+    }
+  }
+
+  @keyframes cta-drift {
+    to {
+      transform: translate(40%, 30%) scale(1.2);
+    }
   }
 
   .cta-band__inner {
@@ -64,7 +95,7 @@ const t = useTranslations(locale);
 
   .cta-band p {
     margin-bottom: 0;
-    color: var(--ink-muted);
+    color: #3e4636;
   }
 
   .cta-band__actions {
@@ -80,7 +111,7 @@ const t = useTranslations(locale);
     gap: var(--s-2);
     min-height: 34px;
     font-size: var(--step-small);
-    color: var(--ink-muted);
+    color: var(--leaf-ink);
     text-decoration: none;
   }
 

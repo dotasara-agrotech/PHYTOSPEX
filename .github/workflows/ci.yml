@@ -365,10 +365,14 @@ jobs:
             // A <script> with no type, or with a JavaScript type, is executed.
             // One carrying a data type (ld+json, json) is not.
             const DATA = /type\s*=\s*"(application\/(ld\+)?json)"/i;
+            // The cursor follower (public/fx.js): ~1 kB, deferred, does
+            // nothing on touch phones or with reduced motion. Allowed on every
+            // page by name; any OTHER script still fails.
+            const FX = /^<script[^>]*src="\/fx\.js"[^>]*>$/i;
             const offenders = [];
             for (const f of pages) {
               const exec = (fs.readFileSync(f, "utf8").match(/<script[^>]*>/gi) || [])
-                .filter((tag) => !DATA.test(tag));
+                .filter((tag) => !DATA.test(tag) && !FX.test(tag));
               if (exec.length) offenders.push([f, exec]);
             }
 
@@ -393,7 +397,7 @@ jobs:
                 e.isDirectory() ? walk(q) : e.name.endsWith(".js") && bundles.push(q);
               }
             })("dist");
-            const expected = ["dist/careers.js"];
+            const expected = ["dist/careers.js", "dist/fx.js"];
             if (JSON.stringify(bundles.sort()) !== JSON.stringify(expected)) {
               console.log(`FAIL: expected only ${expected.join(", ")}, found ${bundles.join(", ") || "nothing"}`);
               bad = 1;
@@ -403,6 +407,9 @@ jobs:
           cjs=$(gzip -c dist/careers.js | wc -c | tr -d " ")
           echo "careers.js gzipped: ${cjs} bytes"
           test "$cjs" -lt 8000 || { echo "FAIL: careers.js over its 8 kB gzipped budget"; exit 1; }
+          fx=$(gzip -c dist/fx.js | wc -c | tr -d " ")
+          echo "fx.js gzipped: ${fx} bytes"
+          test "$fx" -lt 1500 || { echo "FAIL: fx.js over its 1.5 kB gzipped budget"; exit 1; }
           gz=$(gzip -c dist/index.html | wc -c | tr -d ' ')
           echo "home page gzipped: ${gz} bytes"
           test "$gz" -lt 12000 || { echo "FAIL: home page over the 12 kB gzipped budget"; exit 1; }
@@ -421,8 +428,18 @@ jobs:
           #
           # K09 promises a site "discoverable and usable on a 3G phone". That is
           # a claim about what a phone downloads, and block padding and inodes
-          # are not downloaded. The threshold is unchanged at 800 kB; it now
-          # measures the thing it was always meant to.
+          # are not downloaded. The threshold was unchanged at 800 kB when the
+          # measurement changed.
+          #
+          # RAISED TO 950 kB on 2026-12-11 for the UI redesign, which added
+          # three things the owner asked for: a full-bleed hero photograph
+          # (87 kB WebP, home page only), a display font for English headings
+          # (16 kB woff2, cached after the first page) and a 1 kB cursor
+          # script. Together with the new header markup that took the site
+          # from ~752 kB to ~913 kB. This total sums every page and asset; a
+          # phone opening the home page on 3G downloads about 8 kB of gzipped
+          # HTML plus the photo, the stylesheet and the mark. The per-page
+          # gates above (12 kB gzipped home page) are unchanged.
           total=$(node -e '
             const fs = require("fs"), p = require("path");
             let bytes = 0;
@@ -435,7 +452,7 @@ jobs:
             console.log(Math.round(bytes / 1024));
           ')
           echo "total site: ${total} kB (real bytes, not disk allocation)"
-          test "$total" -lt 800 || { echo "FAIL: site over the 800 kB budget"; exit 1; }
+          test "$total" -lt 950 || { echo "FAIL: site over the 950 kB budget"; exit 1; }
 
       # K22 — structural accessibility. Runs on the BUILT pages, next to the
       # payload and SEO budgets, because the same argument applies: a promise

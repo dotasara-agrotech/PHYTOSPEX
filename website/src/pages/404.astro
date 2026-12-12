@@ -1,4 +1,5 @@
 ---
+import PageHead from "../components/PageHead.astro";
 import Base from "../layouts/Base.astro";
 import { useTranslations } from "../i18n";
 
@@ -8,11 +9,7 @@ const t = useTranslations("en");
 ---
 
 <Base locale="en" path="/404" title={t("404.title")} description={t("404.body")}>
-  <section class="section">
-    <div class="wrap">
-      <h1>{t("404.title")}</h1>
-      <p class="lede">{t("404.body")}</p>
-      <p><a class="btn btn--primary" href="/">{t("404.cta")}</a></p>
-    </div>
-  </section>
+  <PageHead title={t("404.title")} lede={t("404.body")}>
+    <p class="page-head__actions"><a class="btn btn--primary" href="/">{t("404.cta")}</a></p>
+  </PageHead>
 </Base>

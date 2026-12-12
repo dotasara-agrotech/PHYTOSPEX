@@ -1,0 +1,366 @@
+/*
+ * Motion and interaction layer.
+ *
+ * Everything here is an ENHANCEMENT on top of a page that already works:
+ *  • Scroll reveals use CSS scroll-driven animations (animation-timeline:
+ *    view()). Browsers without them (older Safari, Firefox today) show the
+ *    content exactly as before — there is no hidden-until-JS state anywhere.
+ *  • Everything that moves sits behind prefers-reduced-motion: no-preference.
+ *  • Only transform, translate, scale and opacity animate, so a cheap phone's
+ *    GPU does the work and nothing triggers layout.
+ *  • Hover states also fire on :focus-within and :active, so a tap on a phone
+ *    and a keyboard user get the same feedback as a mouse.
+ */
+
+:root {
+  /* Height of the sticky header, for things that pin underneath it. */
+  --header-h: 6.35rem;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (min-width: 60rem) {
+  :root {
+    --header-h: 3.85rem;
+  }
+}
+
+/* ── Hover: cards lift, photos zoom, icon chips flip to a contrasting fill ─── */
+
+.card,
+.home__principle {
+  transition:
+    translate 0.4s var(--ease-out),
+    box-shadow 0.4s var(--ease-out),
+    border-color 0.4s var(--ease-out);
+}
+
+.card:hover,
+.card:focus-within,
+.card:active {
+  translate: 0 -6px;
+  border-color: color-mix(in srgb, var(--sage) 55%, var(--hairline));
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 22px 44px rgba(0, 0, 0, 0.1);
+}
+
+/* The icon chip takes the brand's dark green with a light glyph — the opposite
+   of the light card it sits on — and gives a small turn. */
+.card__icon {
+  transition:
+    background-color 0.35s var(--ease-out),
+    color 0.35s var(--ease-out),
+    border-color 0.35s var(--ease-out),
+    transform 0.45s var(--ease-out);
+}
+
+.card:hover .card__icon,
+.card:focus-within .card__icon,
+.card:active .card__icon {
+  background: var(--sage-dark);
+  border-color: var(--sage-dark);
+  color: var(--cream);
+  transform: rotate(-10deg) scale(1.08);
+}
+
+/* Plain (frameless) icons become a clay chip on hover. */
+.home__principle .card__icon--plain {
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+  margin-top: -10px;
+}
+
+.home__principle:hover .card__icon--plain,
+.home__principle:active .card__icon--plain {
+  background: var(--clay-dark);
+  border-color: var(--clay-dark);
+  color: var(--cream);
+  transform: rotate(-10deg) scale(1.08);
+}
+
+.home__principle {
+  border-radius: var(--radius);
+  padding: var(--s-3);
+  margin: calc(var(--s-3) * -1);
+}
+
+.home__principle:hover,
+.home__principle:active {
+  translate: 0 -4px;
+}
+
+/* Photos zoom inside their frame. */
+
+.fx-zoom {
+  overflow: hidden;
+}
+
+.fx-zoom img {
+  transition: scale 0.7s var(--ease-out), filter 0.7s var(--ease-out);
+}
+
+.fx-zoom:hover img {
+  scale: 1.06;
+  filter: saturate(1.1);
+}
+
+.btn :is(svg) {
+  transition: translate 0.25s var(--ease-out);
+}
+
+.btn:hover svg {
+  translate: 3px 0;
+}
+
+/* ── Scroll reveals (zero JS) ─────────────────────────────────────────────── */
+
+/* NOTE ON STRUCTURE: the build's CSS minifier folds animation-timeline into
+   the animation shorthand, which browsers then reject. So every timeline is
+   declared in its own rule, prefixed with `html` so it also out-ranks the
+   shorthand that would otherwise reset it. Keep them separate. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    :is(main .section__head, main .card, main .home__principle, main .home__honesty,
+      main .proof__head, main .proof__item, main .about__body > p, main .fx-reveal, .cta-band__inner > *) {
+      animation: fx-rise linear both;
+    }
+
+    html :is(main .section__head, main .card, main .home__principle, main .home__honesty,
+      main .proof__head, main .proof__item, main .about__body > p, main .fx-reveal, .cta-band__inner > *) {
+      animation-timeline: view();
+      /* Finished by the time the element is fully on screen. A range that ends
+         later ("cover 28%") never completed for things near the end of a page,
+         which left them half-faded: the footer was the worst of it, so it no
+         longer fades in at all. */
+      animation-range: entry 0% entry 80%;
+    }
+
+    /* Stagger siblings in a grid so a row arrives left to right. */
+    html body main .grid > :nth-child(3n + 2) {
+      animation-range: entry 10% entry 90%;
+    }
+
+    html body main .grid > :nth-child(3n + 3) {
+      animation-range: entry 20% entry 100%;
+    }
+
+    /* The second card in each row of the proof grid arrives a beat later. */
+    html body main .proof__item:nth-child(2n) {
+      animation-range: entry 10% entry 90%;
+    }
+
+    /* The proof section's contour lines drift slowly against the scroll. */
+    .proof::before {
+      animation: fx-drift linear both;
+    }
+
+    html .proof::before {
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+
+    /* Section headings wipe in from below their own line. */
+    :is(main .section__head h2, main .section > .wrap > h2) {
+      animation: fx-wipe linear both;
+    }
+
+    html :is(main .section__head h2, main .section > .wrap > h2) {
+      animation-timeline: view();
+      animation-range: entry 10% entry 90%;
+    }
+
+  }
+}
+
+@keyframes fx-drift {
+  from {
+    transform: translateY(-7%);
+  }
+  to {
+    transform: translateY(7%);
+  }
+}
+
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(48px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fx-wipe {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(0.6em);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 -0.3em 0);
+    transform: none;
+  }
+}
+
+/* ── Cursor follower (desktop pointer only; see CursorFx.astro) ───────────── */
+
+.fx-cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 0.4rem;
+  background: var(--clay-dark);
+  color: #fff;
+  font-size: 0.58rem;
+  font-weight: var(--weight-ui);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  line-height: 1.2;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.3;
+  transition: opacity 0.25s ease, scale 0.35s var(--ease-out);
+  will-change: transform;
+}
+
+.fx-cursor.is-on {
+  opacity: 1;
+  scale: 1;
+}
+
+/* A soft light that trails the cursor across a card. */
+.fx-spot {
+  position: relative;
+  isolation: isolate;
+}
+
+.fx-spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--sage) 22%, transparent),
+    transparent 60%
+  );
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.fx-spot:hover::before {
+  opacity: 1;
+}
+
+/* Only once the script is running — without it the normal cursor stays. */
+.fx-has-cursor [data-cursor],
+.fx-has-cursor [data-cursor] a {
+  cursor: none;
+}
+
+/* ── Display italic for headings (English only) ──────────────────────────────
+   Bodoni Moda Italic, SIL Open Font License (text in website/licenses/),
+   self-hosted (16 kB, Latin only).
+   Hindi headings keep the system Devanagari face: this font has no Devanagari
+   and mixing scripts inside one heading reads badly. font-display: swap means
+   the heading shows at once in the system font and swaps when the file lands. */
+@font-face {
+  font-family: "Bodoni Moda";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/bodoni-moda-latin-400-italic.woff2") format("woff2");
+}
+
+:root {
+  --font-display: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
+}
+
+html[lang^="en"] :is(.hero h1, main > .section:first-child h1, .page-head h1, main .section__head h2,
+  main .section > .wrap > h2, .product__limits > h2, .product__specsHead > h2, .product__inuse > h2, .how__productTitle, .products__card h2, .pin__head h2, .cta-band h2, .home__honesty h2, .proof__head h2, .story__beat h3, .story__beat p) {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.08;
+}
+
+/* Compact "View details" button in the instruments story. */
+.story__beat--end .btn {
+  min-height: 40px;
+  padding: var(--s-2) var(--s-4);
+  font-size: var(--step-tiny);
+}
+
+/* A light sweep across primary buttons on hover. */
+.btn--primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.btn--primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
+  translate: -120% 0;
+  transition: translate 0.7s var(--ease-out);
+}
+
+.btn--primary:hover::after {
+  translate: 120% 0;
+}
+
+/* Reading progress: a thin clay line along the bottom of the header. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .site-header::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--leaf), var(--sun));
+      transform-origin: left;
+      animation: fx-progress linear both;
+    }
+
+    html .site-header::after {
+      animation-timeline: scroll(root);
+    }
+  }
+}
+
+@keyframes fx-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* In the instruments story the display face carries the product name and its
+   points; it reads larger than the sans at the same size, so step it up a
+   touch and drop the wide tracking the sans needed. (Selectors are long only
+   to out-rank the shared display-font rule above.) */
+html[lang^="en"] body .story .story__beat h3 {
+  letter-spacing: 0;
+}
+
+html[lang^="en"] body .story .story__beat p {
+  font-size: clamp(1.3rem, 1.1rem + 0.9vw, 1.8rem);
+  line-height: 1.25;
+}

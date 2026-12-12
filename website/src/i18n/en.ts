@@ -57,6 +57,7 @@ export const en = {
   // notice. Nothing here is a credential we do not hold — there is no factory
   // tour, no ISO number and no customer count, because there is no factory,
   // no certificate and no customer yet.
+  "home.hero.photoAlt": "A farmer carrying a bundle of sugarcane through a field at sunset",
   "home.hero.fact1": "Designed and built in India",
   "home.hero.fact2": "No mains, no signal required",
   "home.hero.fact3": "English and हिन्दी throughout",
