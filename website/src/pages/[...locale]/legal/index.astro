@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../../components/PageHead.astro";
 import Base from "../../../layouts/Base.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../../i18n";
 
@@ -22,10 +23,9 @@ const policies = [
 ---
 
 <Base locale={locale} path="/legal" title={t("legal.title")} description={t("legal.lede")}>
+  <PageHead title={t("legal.title")} lede={t("legal.lede")} />
   <section class="section">
     <div class="wrap">
-      <h1>{t("legal.title")}</h1>
-      <p class="lede">{t("legal.lede")}</p>
 
       <div class="grid grid--2 legal__grid">
         {

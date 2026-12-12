@@ -1,5 +1,6 @@
 ---
 import CtaBand from "../../../components/CtaBand.astro";
+import PageHead from "../../../components/PageHead.astro";
 import Base from "../../../layouts/Base.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../../i18n";
 import { getProducts } from "../../../data/products";
@@ -49,17 +50,20 @@ const compareRows = comparable.length
 ---
 
 <Base locale={locale} path="/products" title={t("products.title")} description={t("products.lede")}>
+  <PageHead title={t("products.title")} lede={t("products.lede")} />
   <section class="section">
     <div class="wrap">
-      <h1>{t("products.title")}</h1>
-      <p class="lede">{t("products.lede")}</p>
 
       {/* Driven entirely by the catalog: a new record renders a new card and a
           new page, with no change here. */}
       <div class="grid grid--2 products__grid">
         {
           products.map((p) => (
-            <article class="card products__card">
+            <article
+              class="card products__card"
+              data-cursor={t("cta.viewProduct")}
+              data-href={localePath(locale, `/products/${p.slug}`)}
+            >
               {p.photo && (
                 <figure class="products__photo">
                   <img
@@ -173,8 +177,14 @@ const compareRows = comparable.length
     margin-inline: var(--s-6);
   }
 
+  /* The status as a small pill rather than a loose label. */
   .products__card > .eyebrow {
+    align-self: flex-start;
     margin-top: var(--s-6);
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    background: var(--sun-soft);
+    color: var(--status-good-ink);
   }
 
   .products__card > :last-child {
@@ -183,6 +193,7 @@ const compareRows = comparable.length
 
   .products__photo {
     margin: 0;
+    overflow: hidden;
     background: var(--beige-alt);
     border-bottom: 1px solid var(--hairline);
   }
@@ -195,10 +206,22 @@ const compareRows = comparable.length
        images rather than two different framings of them. */
     aspect-ratio: 16 / 10;
     object-fit: cover;
+    transition: scale 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  /* The photo leans in when the card is pointed at. */
+  .products__card:hover .products__photo img {
+    scale: 1.06;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .products__photo img {
+      transition: none;
+    }
   }
 
   .products__grid h2 {
-    font-size: var(--step-h3);
+    font-size: var(--step-h2);
     margin-bottom: var(--s-1);
   }
 

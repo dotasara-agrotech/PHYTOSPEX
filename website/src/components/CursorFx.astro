@@ -1,0 +1,15 @@
+---
+/**
+ * Cursor follower — a round label that trails the mouse over anything marked
+ * data-cursor="…", plus a soft light (--mx/--my) on .fx-spot cards.
+ *
+ * Desktop mouse only: on a touch phone, with reduced motion, or with scripts
+ * off, this does nothing and the page is unchanged. ~1 kB, no dependencies,
+ * one requestAnimationFrame loop that runs only while the label is visible.
+ * Lives in public/fx.js so it is downloaded once and cached across pages; CI
+ * allows exactly this script on every page (see .github/workflows/ci.yml).
+ */
+---
+
+<div class="fx-cursor" aria-hidden="true"></div>
+<script is:inline src="/fx.js" defer></script>

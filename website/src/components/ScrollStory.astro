@@ -1,0 +1,319 @@
+---
+/**
+ * The instruments, as a scroll story.
+ *
+ * A dark band where each instrument in turn takes the stage: its photograph
+ * stays put (sticky) inside a slowly turning orbit ring while its catalogue
+ * points arrive one beat at a time, each with a large dot-matrix numeral. It
+ * replaces the old two-card grid, so every product, its status, tagline,
+ * benefits and link are still here — only the presentation changed.
+ *
+ * CSS only: sticky positioning plus scroll-driven animations. Without
+ * scroll-timeline support (or with reduced motion) it is a plain two-column
+ * list beside a still photograph.
+ */
+import Icon from "./Icon.astro";
+import { getProducts } from "../data/products";
+import { localePath, useTranslations, type Locale } from "../i18n";
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+const products = getProducts();
+---
+
+<section class="story" aria-labelledby="story-title">
+  <div class="wrap story__head section__head">
+    <h2 id="story-title">{t("home.range.title")}</h2>
+    <p class="lede">{t("home.range.body")}</p>
+  </div>
+
+  {
+    products.map((p) => {
+      const href = localePath(locale, `/products/${p.slug}`);
+      return (
+        <article class="wrap story__inner" aria-labelledby={`story-${p.slug}`}>
+          {/* Decorative stage. The cursor label (desktop mouse only, fx.js)
+              sends a click here to data-href; keyboard and screen-reader users
+              have the real "View details" link below. */}
+          <div class="story__stage" data-cursor={t("cta.viewProduct")} data-href={href} aria-hidden="true">
+            <span class="story__orbit">
+              <span class="story__ring" />
+              <span class="story__ring story__ring--b" />
+              {p.photo && (
+                <img
+                  class="story__photo"
+                  src={p.photo.src}
+                  width={p.photo.width}
+                  height={p.photo.height}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+              )}
+            </span>
+          </div>
+
+          <div class="story__beats">
+            <header class="story__beat story__beat--intro">
+              <span class={p.status === "available" ? "tag story__tag" : "tag tag--pending story__tag"}>
+                {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
+              </span>
+              <h3 id={`story-${p.slug}`}>{p.name}</h3>
+              <p class="story__lede">{t(p.taglineKey as any)}</p>
+            </header>
+            {p.benefitKeys.map((key, i) => (
+              <div class="story__beat">
+                <span class="story__num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+                <p>{t(key as any)}</p>
+              </div>
+            ))}
+            <div class="story__beat story__beat--end">
+              <a class="btn btn--primary" href={href}>
+                {t("cta.viewProduct")}
+                <Icon name="arrowRight" size={16} />
+              </a>
+            </div>
+          </div>
+        </article>
+      );
+    })
+  }
+</section>
+
+<style>
+  /* Bright: a morning wash from mint to warm paper to a touch of sky, with
+     soft light pooled where the photograph sits. */
+  .story {
+    --st-ink: var(--ink);
+    --st-muted: #4f5a43;
+    position: relative;
+    background:
+      radial-gradient(55% 45% at 25% 40%, rgba(245, 194, 66, 0.22), transparent 70%),
+      radial-gradient(40% 40% at 85% 80%, rgba(124, 176, 105, 0.22), transparent 70%),
+      linear-gradient(180deg, #eef7ea 0%, #fffaf0 50%, #eaf4f6 100%);
+    color: var(--st-ink);
+  }
+
+  .story__head {
+    padding-top: var(--s-16);
+  }
+
+  .story__head h2 {
+    color: var(--st-ink);
+    font-size: var(--step-h1);
+  }
+
+  .story__head .lede {
+    color: var(--st-muted);
+  }
+
+  .story__inner + .story__inner {
+    border-top: 1px solid rgba(46, 122, 69, 0.15);
+  }
+
+  .story__tag {
+    justify-self: start;
+    color: var(--leaf-ink);
+    border-color: rgba(245, 194, 66, 0.7);
+    background: var(--sun-soft);
+  }
+
+  .story__inner {
+    view-timeline: --story block;
+    display: grid;
+    gap: var(--s-8);
+    padding-block: var(--s-16);
+  }
+
+  @media (min-width: 56rem) {
+    .story__inner {
+      grid-template-columns: 1fr 1fr;
+      gap: var(--s-16);
+      padding-block: 0;
+    }
+  }
+
+  /* --- Stage --- */
+  .story__stage {
+    display: grid;
+    place-items: center;
+  }
+
+  @media (min-width: 56rem) {
+    .story__stage {
+      position: sticky;
+      top: var(--header-h);
+      height: calc(100svh - var(--header-h));
+    }
+  }
+
+  .story__orbit {
+    position: relative;
+    width: min(100%, 36rem);
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+  }
+
+  /* A sunny glow behind the photograph. */
+  .story__orbit::before {
+    content: "";
+    position: absolute;
+    inset: 2%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 234, 168, 0.9) 0 45%, rgba(255, 234, 168, 0) 70%);
+  }
+
+  .story__ring {
+    position: absolute;
+    inset: 4%;
+    border-radius: 50%;
+    border: 2px dashed rgba(46, 122, 69, 0.35);
+    transform: rotateX(70deg);
+  }
+
+  .story__ring::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: 50%;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--sun);
+    box-shadow: 0 0 18px rgba(245, 194, 66, 0.9);
+  }
+
+  .story__ring--b {
+    inset: 14%;
+    border: 2px dotted rgba(245, 194, 66, 0.7);
+    transform: rotateX(70deg) rotateY(-18deg);
+  }
+
+  .story__photo {
+    position: relative;
+    width: 84%;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 8px solid #fff;
+    box-shadow: 0 30px 60px rgba(46, 122, 69, 0.22);
+  }
+
+  /* --- Beats --- */
+  .story__beats {
+    display: grid;
+  }
+
+  .story__beat {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--s-2) var(--s-6);
+    padding-block: var(--s-6);
+    border-top: 1px solid rgba(46, 122, 69, 0.15);
+  }
+
+  .story__beat--intro,
+  .story__beat--end {
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 0;
+  }
+
+  @media (min-width: 56rem) {
+    .story__beats {
+      align-content: center;
+      padding-block: 18svh;
+    }
+
+    .story__beat {
+      min-height: 22svh;
+    }
+
+    .story__beat--end {
+      min-height: 0;
+      padding-top: var(--s-8);
+    }
+  }
+
+  .story__beat p {
+    font-size: clamp(1.15rem, 1rem + 0.8vw, 1.6rem);
+    font-weight: 400;
+    line-height: 1.3;
+    color: var(--st-ink);
+    max-width: 28ch;
+    margin: 0;
+  }
+
+  .story__beat h3 {
+    font-size: var(--step-display);
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    margin: 0;
+    color: var(--st-ink);
+  }
+
+  .story__lede {
+    color: var(--st-muted) !important;
+    font-weight: 400 !important;
+  }
+
+  /* Dot-matrix numerals: the digits are cut out of a field of dots. */
+  .story__num {
+    font-family: var(--font-mono);
+    font-size: clamp(3rem, 2rem + 3vw, 4.75rem);
+    font-weight: 800;
+    line-height: 0.9;
+    letter-spacing: -0.04em;
+    color: transparent;
+    background: radial-gradient(circle, var(--leaf) 1.4px, transparent 1.8px) 0 0 / 6px 6px;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+
+  .story__beat--end .btn {
+    justify-self: start;
+  }
+
+  /* --- Motion --- */
+  @media (prefers-reduced-motion: no-preference) {
+    .story__ring { animation: orbit 14s linear infinite; }
+    .story__ring--b { animation: orbit-b 22s linear infinite reverse; }
+
+    @supports (animation-timeline: view()) {
+      .story__photo { animation: stage-turn linear both; }
+      .story__beat { animation: beat linear both; }
+
+      /* Timelines in their own rules — see motion.css for why. */
+      html .story__photo {
+        animation-timeline: --story;
+        animation-range: contain 0% contain 100%;
+      }
+      html .story__beat {
+        animation-timeline: view();
+        animation-range: entry 0% entry 100%;
+      }
+    }
+  }
+
+  @keyframes orbit { to { transform: rotateX(70deg) rotateZ(360deg); } }
+  @keyframes orbit-b { to { transform: rotateX(70deg) rotateY(-18deg) rotateZ(360deg); } }
+
+  @keyframes stage-turn {
+    0% { transform: scale(0.92) rotate(-8deg); filter: saturate(0.7); }
+    50% { transform: scale(1) rotate(0deg); filter: saturate(1); }
+    100% { transform: scale(0.95) rotate(6deg); filter: saturate(0.85); }
+  }
+
+  /* Each point slides in as it arrives and then stays fully solid. (On the
+     old dark background the points also dimmed again as they passed; on the
+     bright one that left grey, hard-to-read lines, so they no longer do.) */
+  @keyframes beat {
+    0% { opacity: 0.3; transform: translateX(-16px); }
+    100% { opacity: 1; transform: none; }
+  }
+</style>

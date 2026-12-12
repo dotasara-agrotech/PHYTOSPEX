@@ -3,8 +3,13 @@ import { HTML_LANG, alternates, localePath, useTranslations, type Locale } from 
 import { company } from "../data/company";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
+import Intro from "../components/Intro.astro";
+import CursorFx from "../components/CursorFx.astro";
 import "../styles/tokens.css";
 import "../styles/base.css";
+import "../styles/motion.css";
+import "../styles/pages.css";
+import "../styles/bright.css";
 
 // Security phase 4 (#11): JSON placed inside a <script> block. "<" is written
 // as \u003c so no string in the data — a "</script>" or "<!--" in some future
@@ -27,9 +32,11 @@ interface Props {
    * one product's photograph on the careers page and the other product's page.
    */
   image?: { src: string; alt: string };
+  /** Play the opening logo sequence (home page only). */
+  intro?: boolean;
 }
 
-const { locale, path, title, description, schema, image } = Astro.props;
+const { locale, path, title, description, schema, image, intro = false } = Astro.props;
 const extraSchemas = schema ? (Array.isArray(schema) ? schema : [schema]) : [];
 const t = useTranslations(locale);
 
@@ -55,7 +62,7 @@ const orgSchema = {
 ---
 
 <!doctype html>
-<html lang={HTML_LANG[locale]}>
+<html lang={HTML_LANG[locale]} data-theme="light-only">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -85,8 +92,7 @@ const orgSchema = {
     <meta property="og:image" content={new URL(image?.src ?? "/mark-512.png", company.siteUrl).href} />
     <meta property="og:image:alt" content={image?.alt ?? `${company.displayName} logo`} />
 
-    <meta name="theme-color" content="#f3ece0" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#211e19" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fdfbf4" />
     {/* K01 — the real identity. The .ico is listed first and without a type so
         the browsers that go looking for /favicon.ico anyway are answered, and
         the PNG covers everything modern. og:image is the mark rather than the
@@ -104,13 +110,15 @@ const orgSchema = {
     }
   </head>
 
-  <body>
+  <body class:list={{ "has-intro": intro }}>
+    {intro && <Intro />}
     <a class="skip-link" href="#main">{t("nav.skip")}</a>
     <Header locale={locale} path={path} />
     <main id="main">
       <slot />
     </main>
     <Footer locale={locale} />
+    <CursorFx />
 
     {/*
       K23 — what a printed sheet carries instead of the navigation it loses.

@@ -1,0 +1,267 @@
+/*
+ * Inner pages: the bright page head (PageHead.astro, and the product pages'
+ * own head, which reuses it). Morning light from the top-left, fresh green
+ * from the bottom-right, a touch of sky, and fine green contour lines like a
+ * soil-survey map. Two colour pools drift slowly behind the title. CSS only,
+ * so no request and very few bytes. `.fx-sunny` is the same surface for a card
+ * (the contact page's pilot note).
+ */
+.page-head,
+.fx-sunny {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--ink);
+  background:
+    radial-gradient(55% 85% at 0% 0%, rgba(245, 194, 66, 0.32), transparent 70%),
+    radial-gradient(45% 75% at 100% 100%, rgba(124, 176, 105, 0.32), transparent 72%),
+    linear-gradient(160deg, #fff7de 0%, #f5faef 55%, #e8f4f5 100%);
+}
+
+.page-head {
+  padding-block: clamp(3.5rem, 2.5rem + 6vh, 6rem) clamp(3rem, 2rem + 5vh, 5rem);
+}
+
+.page-head::before {
+  content: "";
+  position: absolute;
+  inset: -12% 0;
+  z-index: -1;
+  pointer-events: none;
+  background: repeating-radial-gradient(
+    ellipse 90% 80% at 104% 0%,
+    transparent 0 34px,
+    rgba(46, 122, 69, 0.22) 35px,
+    transparent 36.5px 38px
+  );
+  -webkit-mask-image: linear-gradient(100deg, transparent 30%, #000 80%);
+  mask-image: linear-gradient(100deg, transparent 30%, #000 80%);
+}
+
+/* Two soft pools of colour that drift (see the motion block below). */
+.page-head::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 38rem;
+  max-width: 70vw;
+  aspect-ratio: 1;
+  right: 8%;
+  top: -40%;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 35% 35%, rgba(255, 214, 102, 0.45), transparent 55%),
+    radial-gradient(circle at 70% 70%, rgba(118, 186, 214, 0.28), transparent 55%);
+}
+
+.page-head h1 {
+  font-size: var(--step-display);
+  margin-bottom: var(--s-4);
+  max-width: 18ch;
+}
+
+.page-head .lede {
+  color: #3e4636;
+  opacity: 1;
+  max-width: 52ch;
+  margin-bottom: 0;
+}
+
+.page-head__inner > :last-child {
+  margin-bottom: 0;
+}
+
+/* The content after a page head starts a little closer: the band already
+   separates it from the header. */
+.page-head + .section {
+  padding-top: var(--s-12);
+}
+
+/* On arrival the title and lede rise in, one after the other. Time-based, not
+   scroll-based: the band is on screen when the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .page-head__inner > * {
+    animation: ph-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .page-head__inner > :nth-child(2) {
+    animation-delay: 0.08s;
+  }
+
+  .page-head__inner > :nth-child(3) {
+    animation-delay: 0.16s;
+  }
+
+  .page-head__inner > :nth-child(n + 4) {
+    animation-delay: 0.24s;
+  }
+
+  .page-head::after {
+    animation: pools-drift 18s ease-in-out infinite alternate;
+  }
+
+  @supports (animation-timeline: view()) {
+    .page-head::before {
+      animation: fx-drift linear both;
+    }
+
+    html .page-head::before {
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+  }
+}
+
+@keyframes ph-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Legal pages read as one centred column (72ch); their head lines up with it. */
+.page-head--prose .page-head__inner {
+  max-width: 72ch;
+}
+
+.page-head__meta {
+  margin: var(--s-2) 0 0;
+}
+
+.page-head__actions {
+  margin-top: var(--s-8);
+}
+
+/* Question lists: the FAQ page and the product pages' "Common questions".
+   Each question is a rounded card. Closed cards sit flat on the page; the open
+   one lifts onto white, so the answer being read is what stands out. A small
+   number in clay keeps the place in a long list. `html body` out-ranks the
+   product component's own single-class rules wherever the two files land in
+   the bundle. */
+/* Each question is its own rounded card. Closed cards sit flat on the page;
+   the open one lifts onto white, so the answer being read is the thing that
+   stands out. A small number in clay keeps the place in a long list. */
+html body :is(.faq, .inuse-faq) {
+  max-width: 52rem;
+  display: grid;
+  gap: var(--s-3);
+  counter-reset: faq;
+}
+
+html body :is(.faq__item, .inuse-faqItem) {
+  counter-increment: faq;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--cream) 45%, transparent);
+  transition: background-color 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+html body :is(.faq__item, .inuse-faqItem):hover {
+  border-color: color-mix(in srgb, var(--sage) 55%, var(--hairline));
+}
+
+html body :is(.faq__item, .inuse-faqItem)[open] {
+  background: var(--cream);
+  box-shadow: var(--shadow-card);
+}
+
+html body :is(.faq__item, .inuse-faqItem) summary {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--s-4);
+  /* Comfortably tappable, and the whole row is the target, not just the text. */
+  min-height: 64px;
+  padding: var(--s-4) var(--s-4) var(--s-4) var(--s-6);
+  cursor: pointer;
+  font-size: clamp(1rem, 0.97rem + 0.3vw, 1.12rem);
+  list-style: none;
+}
+
+html body :is(.faq__item, .inuse-faqItem) summary::before {
+  content: counter(faq, decimal-leading-zero);
+  font-size: var(--step-tiny);
+  letter-spacing: var(--tracking-label);
+  color: var(--clay-dark);
+}
+
+/* Remove the native disclosure triangle in both engines; the chevron replaces it. */
+html body :is(.faq__item, .inuse-faqItem) summary::-webkit-details-marker { display: none; }
+html body :is(.faq__item, .inuse-faqItem) summary::marker { content: ""; }
+
+html body :is(.faq__item, .inuse-faqItem) summary:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 3px;
+  border-radius: var(--radius);
+}
+
+/* The chevron sits in a disc that fills with the brand green when open. */
+html body :is(.faq__chev, .inuse-faqChev) {
+  display: grid;
+  transform: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+  color: var(--ink-muted);
+  transition: transform 0.3s ease, background-color 0.3s ease, color 0.3s ease;
+}
+
+html body :is(.faq__chev, .inuse-faqChev) svg {
+  transform: rotate(90deg);
+}
+
+html body :is(.faq__item, .inuse-faqItem)[open] :is(.faq__chev, .inuse-faqChev) {
+  transform: rotate(180deg);
+  background: var(--leaf);
+  border-color: var(--leaf);
+  color: var(--cream);
+}
+
+html body :is(.faq__item, .inuse-faqItem) p {
+  margin: 0;
+  padding: 0 var(--s-8) var(--s-6) calc(var(--s-6) + 1.6rem + var(--s-4));
+  color: var(--ink-muted);
+  max-width: none;
+}
+
+@media (max-width: 36rem) {
+  html body :is(.faq__item, .inuse-faqItem) p {
+    padding-left: var(--s-6);
+    padding-right: var(--s-6);
+  }
+}
+
+/* Where the browser can animate to "auto", the answer slides open instead of
+   jumping. Elsewhere it simply opens, as before. */
+@supports (interpolate-size: allow-keywords) {
+  @media (prefers-reduced-motion: no-preference) {
+    html body :is(.faq__item, .inuse-faqItem) {
+      interpolate-size: allow-keywords;
+    }
+
+    html body :is(.faq__item, .inuse-faqItem)::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition: block-size 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), content-visibility 0.35s allow-discrete;
+    }
+
+    html body :is(.faq__item, .inuse-faqItem)[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body :is(.faq__item, .inuse-faqItem),
+  html body :is(.faq__chev, .inuse-faqChev) {
+    transition: none;
+  }
+}
+

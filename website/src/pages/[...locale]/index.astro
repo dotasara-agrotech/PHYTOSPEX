@@ -3,12 +3,13 @@ import Base from "../../layouts/Base.astro";
 import RangeFigure from "../../components/RangeFigure.astro";
 import ProofStrip from "../../components/ProofStrip.astro";
 import CtaBand from "../../components/CtaBand.astro";
+import ScrollStory from "../../components/ScrollStory.astro";
 import Icon from "../../components/Icon.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
-import { getProducts, getProduct } from "../../data/products";
+import { getProducts } from "../../data/products";
 
 /**
- * Home page: Hero → Proof → What we make → Instruments → How we build →
+ * Home page: Hero → Proof → What we make → Instruments (scroll story) → How we build →
  * Honesty → Who → CTA.
  *
  * The one deliberate departure from a standard trust-and-authority landing page
@@ -17,11 +18,8 @@ import { getProducts, getProduct } from "../../data/products";
  * tell a farmer the truth about a reading, and burying that on page four would
  * contradict the thing being sold.
  *
- * WHY THE HERO IMAGE IS PHYTOSPEX. It is the only photograph on the site of
- * hardware that has actually been built — ENTOVE's image is a generated
- * visualisation (see its catalogue record). The most prominent slot on the site
- * gets the real one. ENTOVE's appears lower down, scoped to its own card where
- * it reads as what it is: an illustration of that product.
+ * THE HERO PICTURE is the company's own field photograph of a farmer at work;
+ * PHYTOSPEX's real photograph leads its own card below.
  *
  * WHAT THIS PAGE DELIBERATELY DOES NOT CLAIM. A manufacturing company's home
  * page usually carries plant photographs, capacity figures, quality
@@ -39,11 +37,6 @@ const locale = localeFrom(Astro.params.locale);
 const t = useTranslations(locale);
 const products = getProducts();
 
-// The hero photograph, taken from the catalogue rather than named here, so a
-// record without a photo degrades to the figure instead of a broken image.
-const hero = getProduct("phytospex");
-const heroPhoto = hero?.photo ?? null;
-const heroAlt = heroPhoto ? t(heroPhoto.altKey as any) : "";
 
 const facts = [t("home.hero.fact1"), t("home.hero.fact2"), t("home.hero.fact3")];
 
@@ -67,12 +60,30 @@ const audiences = [
 ];
 ---
 
-<Base locale={locale} path="/" title={t("site.name")} description={t("site.description")}>
+<Base locale={locale} path="/" title={t("site.name")} description={t("site.description")} intro>
   <!-- ── Hero ─────────────────────────────────────────────── -->
   <section class="hero">
+    {/* Bright sky: three soft colour pools that drift, and a few leaves that
+        float down across the band. Decoration only, hidden from screen
+        readers, and still when reduced motion is asked for. */}
+    <div class="hero__sky" aria-hidden="true">
+      <span class="hero__blob hero__blob--sun"></span>
+      <span class="hero__blob hero__blob--leaf"></span>
+      <span class="hero__blob hero__blob--sky"></span>
+      {
+        [
+          [8, 0, 15],
+          [27, 4, 19],
+          [46, 9, 17],
+          [63, 2, 22],
+          [88, 6, 18],
+        ].map(([x, d, t]) => <span class="hero__leaf" style={`--x:${x}%;--d:${d}s;--t:${t}s`} />)
+      }
+    </div>
+
     <div class="wrap hero__inner">
       <div class="hero__copy">
-        <p class="eyebrow">{t("home.hero.eyebrow")}</p>
+        <p class="eyebrow hero__eyebrow">{t("home.hero.eyebrow")}</p>
         <h1>{t("home.hero.title")}</h1>
         <p class="lede">{t("home.hero.lede")}</p>
 
@@ -97,25 +108,55 @@ const audiences = [
         <p class="notice hero__note">{t("home.hero.note")}</p>
       </div>
 
-      <div class="hero__figure">
-        {
-          heroPhoto && (
-            <figure class="hero__photo">
-              <img
-                src={heroPhoto.src}
-                width={heroPhoto.width}
-                height={heroPhoto.height}
-                alt={heroAlt}
-                loading="eager"
-                fetchpriority="high"
-                decoding="async"
-              />
-            </figure>
-          )
-        }
+      {/* The company's own field photograph in an arched frame, with a slowly
+          turning sun behind it, a badge carrying the two product names round a
+          circle, and two small icon chips that bob. Only the photograph is
+          content (it keeps its alt text); the rest is decoration. */}
+      <div class="hero__visual">
+        <span class="hero__sun" aria-hidden="true"></span>
+        <figure class="hero__frame">
+          <img
+            class="hero__pic"
+            src="/hero-farmer.webp"
+            width="1200"
+            height="675"
+            alt={t("home.hero.photoAlt")}
+            loading="eager"
+            fetchpriority="high"
+            decoding="async"
+          />
+        </figure>
+        <span class="hero__badge" aria-hidden="true">
+          <svg viewBox="0 0 120 120" class="hero__badgeText">
+            <defs><path id="hero-ring" d="M60 60m-45 0a45 45 0 1 1 90 0a45 45 0 1 1-90 0" /></defs>
+            <text><textPath href="#hero-ring">PHYTOSPEX ✦ ENTOVE ✦ PHYTOSPEX ✦ ENTOVE ✦</textPath></text>
+          </svg>
+          <img src="/mark-180.png" width="44" height="44" alt="" decoding="async" />
+        </span>
+        <span class="hero__chip hero__chip--a" aria-hidden="true"><Icon name="sprout" size={22} /></span>
+        <span class="hero__chip hero__chip--b" aria-hidden="true"><Icon name="sun" size={22} /></span>
       </div>
     </div>
   </section>
+
+  {/* A strip that runs sideways under the hero: what the company does, then
+      the two instruments, on a loop. The words repeat the section below, so
+      the strip is decoration and hidden from screen readers. */}
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker__band">
+    <div class="ticker__track">
+      {
+        [0, 1].map(() => (
+          <ul class="ticker__list">
+            {[t("home.pillar1.title"), t("home.pillar2.title"), t("home.pillar3.title"), ...products.map((p) => p.name)].map((w) => (
+              <li>{w}</li>
+            ))}
+          </ul>
+        ))
+      }
+    </div>
+    </div>
+  </div>
 
   <!-- ── Proof ────────────────────────────────────────────── -->
   <ProofStrip locale={locale} />
@@ -152,52 +193,8 @@ const audiences = [
     </div>
   </section>
 
-  <!-- ── The instruments ──────────────────────────────────── -->
-  <section class="section section--alt">
-    <div class="wrap">
-      <div class="section__head">
-        <h2>{t("home.range.title")}</h2>
-        <p class="lede">{t("home.range.body")}</p>
-      </div>
-
-      <div class="home__range">
-        {
-          products.map((p) => (
-            <article class="card home__product">
-              {p.photo && (
-                <figure class="home__productPhoto">
-                  <img
-                    src={p.photo.src}
-                    width={p.photo.width}
-                    height={p.photo.height}
-                    alt={t(p.photo.altKey as any)}
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </figure>
-              )}
-              <div class="home__productBody">
-                <span class={p.status === "available" ? "tag" : "tag tag--pending"}>
-                  {p.status === "available" ? t("common.available") : t("common.inDevelopment")}
-                </span>
-                <h3>{p.name}</h3>
-                <p class="small muted">{t(p.taglineKey as any)}</p>
-                <ul class="home__productPoints">
-                  {p.benefitKeys.slice(0, 3).map((key) => (
-                    <li>{t(key as any)}</li>
-                  ))}
-                </ul>
-                <a class="btn btn--ghost" href={localePath(locale, `/products/${p.slug}`)}>
-                  {t("cta.viewProduct")}
-                  <Icon name="arrowRight" size={15} />
-                </a>
-              </div>
-            </article>
-          ))
-        }
-      </div>
-    </div>
-  </section>
+  <!-- ── The instruments, as a scroll story ──────────────────── -->
+  <ScrollStory locale={locale} />
 
   <!-- ── How we build ─────────────────────────────────────── -->
   <section class="section">
@@ -262,8 +259,63 @@ const audiences = [
 </Base>
 
 <style>
+  /* ── Hero: bright sky, arched photograph ───────────────────────────────
+     Warm morning light from the top, fresh green from the bottom-left, and a
+     touch of sky. Everything that moves here is transform or opacity only, so
+     it stays smooth on an inexpensive phone, and none of it runs when the
+     reader asks for reduced motion. */
   .hero {
-    padding-block: var(--s-16) var(--s-16);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(165deg, #fff6d9 0%, #f7fbef 48%, #e9f5f3 100%);
+    padding-block: clamp(var(--s-12), 8vh, var(--s-16)) clamp(var(--s-16), 10vh, var(--s-24));
+  }
+
+  .hero__sky {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .hero__blob {
+    position: absolute;
+    width: 46vw;
+    max-width: 44rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+  }
+
+  .hero__blob--sun {
+    top: -22%;
+    right: -10%;
+    background: radial-gradient(circle, rgba(245, 194, 66, 0.55), rgba(245, 194, 66, 0) 66%);
+  }
+
+  .hero__blob--leaf {
+    bottom: -30%;
+    left: -14%;
+    background: radial-gradient(circle, rgba(124, 176, 105, 0.45), rgba(124, 176, 105, 0) 66%);
+  }
+
+  .hero__blob--sky {
+    top: 28%;
+    left: 34%;
+    width: 30vw;
+    background: radial-gradient(circle, rgba(118, 186, 214, 0.32), rgba(118, 186, 214, 0) 66%);
+  }
+
+  .hero__leaf {
+    display: none;
+    position: absolute;
+    top: -24px;
+    left: var(--x);
+    width: 16px;
+    height: 16px;
+    border-radius: 0 100% 0 100%;
+    background: linear-gradient(135deg, #a5d36f, #2e7a45);
+    opacity: 0.75;
   }
 
   .hero__inner {
@@ -272,42 +324,62 @@ const audiences = [
     align-items: center;
   }
 
-  @media (min-width: 56rem) {
+  @media (min-width: 60rem) {
     .hero__inner {
       grid-template-columns: 1.05fr 0.95fr;
       gap: var(--s-16);
     }
   }
 
+  .hero__copy {
+    max-width: 40rem;
+  }
+
+  /* The eyebrow as a small sunny pill. */
+  .hero__eyebrow {
+    display: inline-block;
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid rgba(245, 194, 66, 0.6);
+    color: var(--leaf-ink);
+    box-shadow: 0 4px 14px rgba(245, 194, 66, 0.25);
+  }
+
   .hero h1 {
     font-size: var(--step-display);
-    font-weight: var(--weight-display);
+    font-weight: 300;
     margin-bottom: var(--s-6);
   }
 
   /* Three checkable facts rather than three adjectives. Deliberately a list:
-     a screen reader announces "list, 3 items" and the claims stay countable. */
+     a screen reader announces "list, 3 items" and the claims stay countable.
+     Shown as chips. */
   .hero__facts {
     list-style: none;
     margin: var(--s-6) 0 0;
     padding: 0;
-    display: grid;
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--s-2);
-    max-width: var(--measure);
   }
 
   .hero__facts li {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: var(--s-2);
     margin: 0;
     max-width: none;
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid var(--hairline);
     font-size: var(--step-small);
-    color: var(--ink-muted);
+    color: var(--ink);
   }
 
   .hero__facts :global(svg) {
-    color: var(--sage-dark);
+    color: var(--leaf);
     flex: none;
   }
 
@@ -320,23 +392,236 @@ const audiences = [
 
   .hero__note {
     max-width: var(--measure);
+    background: rgba(255, 255, 255, 0.7);
   }
 
-  .hero__photo {
+  /* --- The visual --- */
+  .hero__visual {
+    position: relative;
+    display: grid;
+    place-items: center;
+    justify-self: center;
+    width: min(100%, 30rem);
+  }
+
+  /* A soft sun with rays, turning slowly behind the frame. */
+  .hero__sun {
+    position: absolute;
+    width: 118%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, #ffeaa8 0 30%, rgba(255, 234, 168, 0) 46%),
+      repeating-conic-gradient(rgba(245, 194, 66, 0.28) 0 5deg, rgba(245, 194, 66, 0) 5deg 15deg);
+    -webkit-mask-image: radial-gradient(circle, #000 40%, transparent 70%);
+    mask-image: radial-gradient(circle, #000 40%, transparent 70%);
+  }
+
+  .hero__frame {
+    position: relative;
     margin: 0;
-    background: var(--cream);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius);
-    padding: var(--s-4);
-    box-shadow: var(--shadow-card);
+    width: 82%;
+    aspect-ratio: 4 / 5;
+    border-radius: 999px 999px 28px 28px;
+    overflow: hidden;
+    border: 6px solid #fff;
+    box-shadow: 0 30px 60px rgba(46, 122, 69, 0.2), 0 6px 18px rgba(0, 0, 0, 0.08);
+    background: #f3e3c0;
   }
 
-  .hero__photo img {
+  .hero__pic {
     width: 100%;
-    height: auto;
-    display: block;
-    border-radius: var(--radius-sm);
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+    object-position: 72% 55%;
   }
+
+  /* The round badge: the two product names running round the mark. */
+  .hero__badge {
+    position: absolute;
+    left: -2%;
+    bottom: 8%;
+    width: 7.5rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: #fff;
+    box-shadow: 0 14px 30px rgba(46, 122, 69, 0.18);
+  }
+
+  .hero__badge img {
+    position: absolute;
+    border-radius: 10px;
+  }
+
+  .hero__badgeText {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    font-size: 9.6px;
+    letter-spacing: 0.12em;
+    fill: var(--leaf-ink);
+    font-weight: 500;
+  }
+
+  .hero__chip {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 3.25rem;
+    height: 3.25rem;
+    border-radius: 50%;
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.1);
+  }
+
+  .hero__chip--a {
+    top: 10%;
+    right: 2%;
+    background: var(--leaf);
+    color: #fff;
+  }
+
+  .hero__chip--b {
+    top: 2%;
+    left: 10%;
+    background: var(--sun);
+    color: #5a4300;
+  }
+
+  @media (max-width: 36rem) {
+    .hero__badge {
+      width: 6rem;
+    }
+
+    .hero__badgeText {
+      font-size: 9px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hero__blob--sun { animation: blob-a 22s ease-in-out infinite alternate; }
+    .hero__blob--leaf { animation: blob-b 26s ease-in-out infinite alternate; }
+    .hero__blob--sky { animation: blob-c 30s ease-in-out infinite alternate; }
+    .hero__leaf {
+      display: block;
+      animation: leaf-fall var(--t) linear var(--d) infinite;
+    }
+    .hero__sun { animation: spin 80s linear infinite; }
+    .hero__frame { animation: float 7s ease-in-out infinite; }
+    .hero__badgeText { animation: spin 22s linear infinite; }
+    .hero__chip--a { animation: bob 5s ease-in-out infinite; }
+    .hero__chip--b { animation: bob 6s ease-in-out 1.2s infinite; }
+
+    /* Hero content arrives as the opening curtain lifts. */
+    .hero__copy > *,
+    .hero__visual {
+      opacity: 0;
+      animation: hero-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+      animation-delay: calc(1.75s + var(--d, 0) * 0.09s);
+    }
+    .hero__copy > :nth-child(2) { --d: 1; }
+    .hero__copy > :nth-child(3) { --d: 2; }
+    .hero__copy > :nth-child(4) { --d: 3; }
+    .hero__copy > :nth-child(5) { --d: 4; }
+    .hero__copy > :nth-child(6) { --d: 5; }
+    .hero__visual { --d: 3; }
+  }
+
+  @keyframes blob-a { to { transform: translate(-8%, 10%) scale(1.15); } }
+  @keyframes blob-b { to { transform: translate(10%, -8%) scale(1.2); } }
+  @keyframes blob-c { to { transform: translate(-14%, -10%) scale(0.85); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-12px); }
+  }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-10px) rotate(8deg); }
+  }
+  @keyframes leaf-fall {
+    0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+    8% { opacity: 0.75; }
+    30% { transform: translate(46px, 28vh) rotate(110deg); }
+    55% { transform: translate(-14px, 52vh) rotate(220deg); }
+    80% { transform: translate(52px, 76vh) rotate(320deg); opacity: 0.75; }
+    100% { transform: translate(12px, 100vh) rotate(420deg); opacity: 0; }
+  }
+  @keyframes hero-in {
+    from { opacity: 0; transform: translateY(28px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ── Ticker ─────────────────────────────────────────────────────────── */
+  /* The outer box clips; the band inside is tilted a little and a little
+     wider than the page, so its ends never show. */
+  .ticker {
+    overflow: hidden;
+    margin-top: calc(var(--s-8) * -1);
+    padding-block: var(--s-4);
+    position: relative;
+    z-index: 2;
+  }
+
+  .ticker__band {
+    width: 104%;
+    margin-left: -2%;
+    overflow: hidden;
+    background: var(--leaf);
+    color: #fff;
+    transform: rotate(-1.5deg);
+    box-shadow: 0 10px 30px rgba(46, 122, 69, 0.2);
+  }
+
+  .ticker__track {
+    display: flex;
+    width: max-content;
+  }
+
+  .ticker__list {
+    list-style: none;
+    margin: 0;
+    padding: 0.85rem 0;
+    display: flex;
+    gap: var(--s-12);
+    padding-right: var(--s-12);
+  }
+
+  .ticker__list li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-3);
+    margin: 0;
+    max-width: none;
+    white-space: nowrap;
+    font-size: clamp(1rem, 0.9rem + 0.5vw, 1.25rem);
+    letter-spacing: 0.02em;
+  }
+
+  /* A small sun-coloured leaf before each word, drawn in CSS. */
+  .ticker__list li::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 0 100% 0 100%;
+    background: var(--sun);
+    flex: none;
+  }
+
+  .ticker__list + .ticker__list {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ticker__list + .ticker__list { display: flex; }
+    .ticker__track { animation: ticker 32s linear infinite; }
+    .ticker:hover .ticker__track { animation-play-state: paused; }
+  }
+
+  @keyframes ticker { to { transform: translateX(-50%); } }
 
   .home__what {
     display: grid;
@@ -345,77 +630,6 @@ const audiences = [
 
   .home__pillars {
     margin-top: var(--s-4);
-  }
-
-  /* --- The instruments: photo above, detail below --- */
-  .home__range {
-    display: grid;
-    gap: var(--s-8);
-    margin-top: var(--s-4);
-  }
-
-  @media (min-width: 46rem) {
-    .home__range {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  .home__product {
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    overflow: hidden;
-  }
-
-  .home__productPhoto {
-    margin: 0;
-    background: var(--beige-alt);
-    border-bottom: 1px solid var(--hairline);
-  }
-
-  .home__productPhoto img {
-    width: 100%;
-    height: auto;
-    display: block;
-    /* The two photographs have different aspect ratios — a studio shot at 4:3
-       and a field shot at 16:9 — and two cards of different heights in one row
-       reads as a mistake. Cropping to a common ratio costs a little of each
-       image and buys a row that looks deliberate. */
-    aspect-ratio: 16 / 10;
-    object-fit: cover;
-  }
-
-  .home__productBody {
-    padding: var(--s-6);
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-  }
-
-  .home__product h3 {
-    margin-block: var(--s-3) var(--s-1);
-    font-size: 1.15rem;
-  }
-
-  .home__productPoints {
-    margin: var(--s-4) 0 var(--s-6);
-    padding-left: var(--s-4);
-    display: grid;
-    gap: var(--s-2);
-    font-size: var(--step-small);
-    color: var(--ink-muted);
-  }
-
-  .home__productPoints li {
-    margin: 0;
-    max-width: none;
-  }
-
-  /* Pushes the button to the bottom so both cards' actions line up whatever
-     the bullet text does. */
-  .home__product .btn {
-    margin-top: auto;
-    align-self: start;
   }
 
   /* --- How we build --- */

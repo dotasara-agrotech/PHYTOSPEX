@@ -1,5 +1,6 @@
 ---
 import CtaBand from "../../components/CtaBand.astro";
+import PageHead from "../../components/PageHead.astro";
 import Base from "../../layouts/Base.astro";
 import SpectrumFigure from "../../components/SpectrumFigure.astro";
 import PressureFigure from "../../components/PressureFigure.astro";
@@ -74,10 +75,9 @@ const schema = procedures.map((proc) => ({
   description={t("how.lede")}
   schema={schema}
 >
+  <PageHead title={t("how.title")} lede={t("how.lede")} />
   <section class="section">
     <div class="wrap">
-      <h1>{t("how.title")}</h1>
-      <p class="lede">{t("how.lede")}</p>
 
       {/*
         K18 — the narrative. The figure holds still while the four steps move
@@ -214,7 +214,7 @@ const schema = procedures.map((proc) => ({
        putting it there. Wide screens only; on a phone the figure sits above the
        prose and stretching the steps would just be scrolling. */
     .steps__item {
-      min-height: 48vh;
+      min-height: 40vh;
       align-content: start;
     }
 
@@ -223,6 +223,9 @@ const schema = procedures.map((proc) => ({
     }
   }
 
+  /* The steps hang off one vertical line, each number in a disc on it. Where
+     the browser supports scroll timelines the line fills with the brand green
+     and each disc fills as the reader reaches it (see the end of this block). */
   .steps {
     list-style: none;
     padding: 0;
@@ -230,29 +233,55 @@ const schema = procedures.map((proc) => ({
     display: grid;
     gap: var(--s-8);
     counter-reset: step;
+    position: relative;
+  }
+
+  .steps::before,
+  .steps::after {
+    content: "";
+    position: absolute;
+    top: 1.4rem;
+    bottom: 1.4rem;
+    left: calc(1.4rem - 1px);
+    width: 2px;
+    border-radius: 2px;
+    background: var(--hairline);
+  }
+
+  .steps::after {
+    background: linear-gradient(180deg, var(--leaf), var(--sun));
+    transform-origin: top;
+    transform: scaleY(0);
+    display: none;
   }
 
   .steps__item {
+    position: relative;
     display: grid;
     grid-template-columns: auto 1fr;
     gap: var(--s-4) var(--s-6);
     align-items: start;
     max-width: none;
-    padding-bottom: var(--s-8);
-    border-bottom: 1px solid var(--hairline);
-  }
-
-  .steps__item:last-child {
-    border-bottom: 0;
-    padding-bottom: 0;
   }
 
   .steps__num {
-    font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.5rem);
-    font-weight: var(--weight-display);
-    color: var(--sage);
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 2.8rem;
+    height: 2.8rem;
+    border-radius: 50%;
+    border: 1px solid var(--hairline);
+    background: #fff;
+    font-size: 0.95rem;
+    font-weight: var(--weight-ui);
+    color: var(--leaf-ink);
     line-height: 1;
-    letter-spacing: var(--tracking-display);
+  }
+
+  .steps__item > div {
+    padding-top: 0.45rem;
   }
 
   .steps__item h3 {
@@ -276,16 +305,45 @@ const schema = procedures.map((proc) => ({
 
   /* The decoration, and only where it is both supported and wanted. Note the
      resting state above is untouched: this adds a start point, it does not
-     depend on the animation to restore an end point. */
+     depend on the animation to restore an end point.
+
+     Each timeline sits in its own rule, prefixed with `html`: the build's CSS
+     minifier folds animation-timeline into the animation shorthand, which
+     browsers then drop (see motion.css). That is why the step fade never ran
+     before this change. */
   @supports (animation-timeline: view()) {
     @media (prefers-reduced-motion: no-preference) {
       .steps__item {
         animation: step-in linear both;
+      }
+
+      :global(html) .steps__item {
         animation-timeline: view();
         /* Finished well before the step reaches the middle of the screen —
            text that is still arriving as you try to read it is worse than
            text that never moved. */
-        animation-range: entry 5% cover 28%;
+        animation-range: entry 0% entry 60%;
+      }
+
+      /* The disc fills as its step arrives, and stays filled. */
+      .steps__num {
+        animation: step-disc linear both;
+      }
+
+      :global(html) .steps__num {
+        animation-timeline: view();
+        animation-range: entry 60% cover 35%;
+      }
+
+      /* The line fills down the steps as the reader moves through them. */
+      .steps::after {
+        display: block;
+        animation: step-line linear both;
+      }
+
+      :global(html) .steps::after {
+        animation-timeline: view();
+        animation-range: cover 20% cover 80%;
       }
 
       /* 0.4, not 0. Even where this runs, a step that never quite reaches its
@@ -298,6 +356,25 @@ const schema = procedures.map((proc) => ({
         to {
           opacity: 1;
           transform: none;
+        }
+      }
+
+      @keyframes step-disc {
+        from {
+          background: #fff;
+          color: var(--leaf-ink);
+          border-color: var(--hairline);
+        }
+        to {
+          background: var(--leaf);
+          color: #fff;
+          border-color: var(--leaf);
+        }
+      }
+
+      @keyframes step-line {
+        to {
+          transform: scaleY(1);
         }
       }
     }
