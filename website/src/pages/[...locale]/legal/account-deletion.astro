@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../../components/PageHead.astro";
 import Base from "../../../layouts/Base.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../../i18n";
 import { company } from "../../../data/company";
@@ -55,10 +56,11 @@ const subject = encodeURIComponent(t("deletion.mailSubject"));
   title={t("deletion.title")}
   description={t("deletion.intro")}
 >
+  <PageHead title={t("deletion.title")} class="page-head--prose">
+    <p class="small muted page-head__meta">{t("legal.lastUpdated")}: {updated}</p>
+  </PageHead>
   <section class="section">
     <div class="wrap prose">
-      <h1>{t("deletion.title")}</h1>
-      <p class="small muted">{t("legal.lastUpdated")}: {updated}</p>
 
       <p class="lede">{t("deletion.intro")}</p>
 

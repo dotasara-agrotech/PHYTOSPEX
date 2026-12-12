@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../components/PageHead.astro";
 import Base from "../../layouts/Base.astro";
 import CtaBand from "../../components/CtaBand.astro";
 import Icon from "../../components/Icon.astro";
@@ -45,12 +46,9 @@ const schema = {
 ---
 
 <Base locale={locale} path="/faq" title={t("faq.title")} description={t("faq.lede")} schema={schema}>
+  <PageHead title={t("faq.title")} lede={t("faq.lede")} />
   <section class="section">
     <div class="wrap">
-      <div class="section__head">
-        <h1>{t("faq.title")}</h1>
-        <p class="lede">{t("faq.lede")}</p>
-      </div>
 
       <div class="faq">
         {
@@ -77,63 +75,8 @@ const schema = {
 </Base>
 
 <style>
-  .faq {
-    max-width: 62rem;
-    border-top: 1px solid var(--hairline);
-  }
-
-  .faq__item {
-    border-bottom: 1px solid var(--hairline);
-  }
-
-  .faq__item summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s-6);
-    /* Comfortably tappable, and the whole row is the target — not just the text. */
-    min-height: 60px;
-    padding-block: var(--s-4);
-    cursor: pointer;
-    font-size: clamp(1rem, 0.97rem + 0.3vw, 1.12rem);
-    list-style: none;
-  }
-
-  /* Remove the native disclosure triangle in both engines; the chevron replaces it. */
-  .faq__item summary::-webkit-details-marker { display: none; }
-  .faq__item summary::marker { content: ""; }
-
-  .faq__item summary:hover {
-    color: var(--link);
-  }
-
-  .faq__item summary:focus-visible {
-    outline: 2px solid var(--sage-dark);
-    outline-offset: 3px;
-    border-radius: 4px;
-  }
-
-  .faq__chev {
-    color: var(--ink-muted);
-    transform: rotate(90deg);
-    transition: transform 0.18s ease;
-  }
-
-  .faq__item[open] .faq__chev {
-    transform: rotate(-90deg);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .faq__chev { transition: none; }
-  }
-
-  .faq__item p {
-    margin: 0 0 var(--s-6);
-    padding-right: var(--s-8);
-    color: var(--ink-muted);
-    max-width: var(--measure);
-  }
-
+  /* The question cards themselves are styled in pages.css, shared with the
+     product pages' own questions so the two lists look the same. */
   .faq__more {
     margin-top: var(--s-8);
     font-size: var(--step-small);

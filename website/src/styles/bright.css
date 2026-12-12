@@ -1,0 +1,167 @@
+/*
+ * The bright theme (owner's ask, 11 Dec 2026: the dark bands read as negative;
+ * make it bright and full of movement).
+ *
+ * New colour names for this site only. None of them is a shared token, so the
+ * shared palette (shared/ui/tokens.css) is untouched and the design-token gate
+ * still holds. Text colours are measured:
+ *   --leaf      #2e7a45  white text on it 5.27:1 (primary buttons, the ticker)
+ *   --leaf-ink  #2d6f3f  on mint 5.35:1, on sun-soft 5.49:1 (green text on tints)
+ * The rest are surfaces and decoration.
+ *
+ * The site is light-only now (Base.astro sets data-theme="light-only"): a dark
+ * page is exactly what the owner asked to lose.
+ */
+:root {
+  --leaf: #2e7a45;
+  --leaf-hover: #256a3a;
+  --leaf-ink: #2d6f3f;
+  --leaf-soft: #e8f4e4;
+  --sun: #f5c242;
+  --sun-soft: #fff3cf;
+  --sky-soft: #e4f1f8;
+  --peach-soft: #fde6d3;
+  --paper: #fdfbf4;
+}
+
+html,
+body {
+  background: var(--paper);
+}
+
+/* Alternate sections: a fresh mint wash instead of grey. */
+.section--alt {
+  background: linear-gradient(180deg, #eef7ea 0%, #f5faf0 100%);
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────── */
+.btn--primary {
+  background: var(--leaf);
+  border-color: var(--leaf);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(46, 122, 69, 0.22);
+}
+
+.btn--primary:hover {
+  background: var(--leaf-hover);
+  border-color: var(--leaf-hover);
+  color: #fff;
+}
+
+.btn--ghost {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.btn--ghost:hover {
+  border-color: var(--leaf);
+  color: var(--leaf-ink);
+}
+
+/* ── Header ───────────────────────────────────────────────────────────── */
+@media (min-width: 60rem) {
+  html .site-nav__link:hover,
+  html .site-nav__item:focus-within > .site-nav__link {
+    color: #fff;
+  }
+
+  html .site-nav__link:hover::before,
+  html .site-nav__item:focus-within > .site-nav__link::before {
+    background: var(--leaf);
+  }
+
+  html .site-nav__link.is-current::before {
+    background: var(--leaf-soft);
+  }
+}
+
+html .lang__link {
+  color: var(--leaf);
+}
+
+html .lang__link:hover,
+html .lang__link:focus-visible {
+  background: var(--leaf);
+  color: #fff;
+}
+
+/* ── Cards: the icon chip turns leaf green on hover; cards tilt a little ── */
+html .card:hover .card__icon,
+html .card:focus-within .card__icon,
+html .card:active .card__icon {
+  background: var(--leaf);
+  border-color: var(--leaf);
+  color: #fff;
+}
+
+html .home__principle:hover .card__icon--plain,
+html .home__principle:active .card__icon--plain {
+  background: var(--sun);
+  border-color: var(--sun);
+  color: #4a3700;
+}
+
+.card {
+  transition: translate 0.4s cubic-bezier(0.2, 0.7, 0.2, 1), rotate 0.4s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.4s ease, border-color 0.4s ease;
+}
+
+html .card:hover {
+  rotate: -0.6deg;
+  border-color: rgba(46, 122, 69, 0.35);
+  box-shadow: 0 4px 8px rgba(46, 122, 69, 0.06), 0 22px 44px rgba(46, 122, 69, 0.14);
+}
+
+.card__icon {
+  background: var(--leaf-soft);
+  color: var(--leaf-ink);
+}
+
+/* ── The cursor label is a little sun ─────────────────────────────────── */
+html .fx-cursor {
+  background: var(--sun);
+  color: #3d2e00;
+  box-shadow: 0 10px 24px rgba(245, 194, 66, 0.45);
+}
+
+/* ── Notices sit on white so they read as notes, not as grey boxes ────── */
+.notice {
+  background: #fff;
+}
+
+/* ── Footer: mint, with a soft wave along its top edge that rolls ─────── */
+.site-footer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 48px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 48' preserveAspectRatio='none'%3E%3Cpath d='M0 30C100 10 200 10 300 30s200 20 300 0v18H0Z' fill='%23eaf5e6'/%3E%3C/svg%3E")
+    0 100% / 600px 48px repeat-x;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .site-footer::before {
+    animation: wave-roll 14s linear infinite;
+  }
+}
+
+@keyframes wave-roll {
+  to {
+    background-position: 600px 100%;
+  }
+}
+
+/* ── Drifting colour pools, for any band that wants them ─────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .fx-pools::after {
+    animation: pools-drift 20s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes pools-drift {
+  to {
+    transform: translate(-4%, 6%) scale(1.08);
+  }
+}

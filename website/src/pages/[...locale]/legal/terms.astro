@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../../components/PageHead.astro";
 import Base from "../../../layouts/Base.astro";
 import { localeFrom, localePaths, useTranslations } from "../../../i18n";
 import { company } from "../../../data/company";
@@ -35,10 +36,11 @@ const updated = new Date(company.policyLastUpdated).toLocaleDateString(
 ---
 
 <Base locale={locale} path="/legal/terms" title={t("terms.title")} description={t("terms.intro")}>
+  <PageHead title={t("terms.title")} class="page-head--prose">
+    <p class="small muted page-head__meta">{t("legal.lastUpdated")}: {updated}</p>
+  </PageHead>
   <section class="section">
     <div class="wrap prose">
-      <h1>{t("terms.title")}</h1>
-      <p class="small muted">{t("legal.lastUpdated")}: {updated}</p>
 
       <div class="notice">
         <p>{t("legal.draftNotice")}</p>

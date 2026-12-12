@@ -1,4 +1,5 @@
 ---
+import PageHead from "../../components/PageHead.astro";
 import Base from "../../layouts/Base.astro";
 import { localeFrom, localePath, localePaths, useTranslations } from "../../i18n";
 import { company } from "../../data/company";
@@ -77,10 +78,9 @@ const strings = {
 ---
 
 <Base locale={locale} path="/careers" title={t("careers.title")} description={t("careers.lede")}>
+  <PageHead title={t("careers.title")} lede={t("careers.lede")} />
   <section class="section">
     <div class="wrap">
-      <h1>{t("careers.title")}</h1>
-      <p class="lede">{t("careers.lede")}</p>
 
       <div class="careers__grid">
         <div>
@@ -153,8 +153,21 @@ const strings = {
     .careers__aside {
       position: sticky;
       /* Clears the sticky site header rather than sliding under it. */
-      top: var(--s-16);
+      top: calc(var(--header-h) + var(--s-6));
     }
+  }
+
+  /* The side notes on a card, so they read as one panel beside the form. */
+  .careers__aside {
+    padding: var(--s-6);
+    background: var(--cream);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+  }
+
+  .careers__aside > :last-child {
+    margin-bottom: 0;
   }
 
   .careers__aside h2 {

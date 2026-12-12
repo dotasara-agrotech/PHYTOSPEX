@@ -1,0 +1,24 @@
+---
+/**
+ * The dark band at the top of every inner page: the page title in the display
+ * face, its lede, and anything the page passes in (a "last updated" line, a
+ * breadcrumb). It carries the home hero's look onto the rest of the site
+ * without a photograph, so it costs no request. Styles live in pages.css
+ * because the product pages reuse the same band for their own head.
+ */
+interface Props {
+  title: string;
+  lede?: string;
+  class?: string;
+}
+const { title, lede, class: extra } = Astro.props;
+---
+
+<header class:list={["page-head", extra]}>
+  <div class="wrap page-head__inner">
+    <slot name="before" />
+    <h1>{title}</h1>
+    {lede && <p class="lede">{lede}</p>}
+    <slot />
+  </div>
+</header>
