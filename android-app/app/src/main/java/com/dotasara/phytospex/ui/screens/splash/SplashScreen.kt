@@ -1,14 +1,11 @@
 package com.dotasara.phytospex.ui.screens.splash
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,7 +65,7 @@ fun SplashScreen(
             )
             Text(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.displayMedium,
+                style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
@@ -78,21 +75,13 @@ fun SplashScreen(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(40.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_dotasara_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.brand_byline),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AppTheme.colors.textMuted,
-                    modifier = Modifier.padding(start = AppTheme.dimens.sm),
-                )
-            }
+            // The company's two devices; the app splits into one of them at
+            // the device chooser after sign-in.
+            Text(
+                text = stringResource(R.string.brand_products),
+                style = MaterialTheme.typography.labelSmall,
+                color = AppTheme.colors.textMuted,
+            )
         }
     }
 }

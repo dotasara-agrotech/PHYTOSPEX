@@ -122,7 +122,7 @@ private fun BrandHeader() {
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "Makers of PHYTOSPEX",
+            text = "Makers of PHYTOSPEX and ENTOVE",
             style = MaterialTheme.typography.bodyMedium,
             color = AppTheme.colors.textMuted,
         )

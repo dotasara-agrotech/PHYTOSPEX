@@ -255,7 +255,7 @@ fun LoginScreen(
 
         Spacer(Modifier.height(AppTheme.dimens.xl))
         Text(
-            stringResource(R.string.brand_byline),
+            stringResource(R.string.brand_products),
             style = MaterialTheme.typography.labelSmall,
             color = AppTheme.colors.textMuted,
         )

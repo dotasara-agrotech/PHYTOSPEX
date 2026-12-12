@@ -1,7 +1,11 @@
 <resources>
     <!-- The product and company names are proper nouns: identical in every locale. -->
-    <string name="app_name" translatable="false">PHYTOSPEX</string>
-    <string name="app_tagline">Soil, understood.</string>
+    <!-- One app for the company: the launcher, splash and sign-in say Dotasara
+         Agrotech. It splits into PHYTOSPEX or ENTOVE at the device chooser, and
+         every screen after that carries the chosen device's name. The package
+         stays com.dotasara.phytospex: changing it would make a new Play app. -->
+    <string name="app_name" translatable="false">Dotasara Agrotech</string>
+    <string name="app_tagline">Soil tests and pest watch for your fields.</string>
 
     <!-- Branding (Dotasara Agrotech).
          The same split the website makes: the short brand name in chrome, the
@@ -11,7 +15,7 @@
          nothing else here needs it, and an unused string is one more thing to
          keep in step across two locales. -->
     <string name="brand_company" translatable="false">Dotasara Agrotech</string>
-    <string name="brand_byline">A Dotasara Agrotech product</string>
+    <string name="brand_products" translatable="false">PHYTOSPEX · ENTOVE</string>
     <string name="brand_copyright">© Dotasara Agrotech Private Limited</string>
 
     <!-- Contact us. These are contact *data*, not prose: an email address or a
