@@ -218,6 +218,13 @@ function registerEconomicsRoutes(app, { anyAuth, requireStaff, requireAdmin }) {
   });
 }
 
+// Security phase 4 (#24): looked up by crop, product, unit or source id that
+// arrive in requests. With Object.prototype behind them, "constructor" or
+// "toString" would look like a known entry. No prototype, no inherited keys.
+Object.setPrototypeOf(DEFAULT_PRICES, null);
+Object.setPrototypeOf(BENEFIT_WEIGHT, null);
+Object.setPrototypeOf(BENEFIT_BASIS, null);
+
 module.exports = {
   DEFAULT_PRICES,
   priceBook,

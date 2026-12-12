@@ -388,6 +388,64 @@ app.delete("/api/v1/me", requireAuth, (req, res) => {
   res.json({ ok: true, scansAnonymized: anonymized });
 });
 
+// ── Security phase 4 (#11): a scan is stored in the shape the app sends ──────
+//
+// This route takes scans without a sign-in (a grower token is optional), and
+// every field used to be stored exactly as received: a score could be a string
+// of markup, a parameter key could be anything, latitude could be text. Those
+// values are later rendered on the staff screens, so a crafted POST from
+// anywhere was a way to put HTML in front of staff. The page escapes them too
+// now; this is the other half — values are coerced to the types the Android
+// app sends (SoilResult.kt) and strings are capped. Nothing is refused for
+// being odd: a real scan from an older app version must still sync.
+const SCAN_TEXT_RE = /[\u0000-\u0008\u000b-\u001f\u007f<>]/g;
+const scanText = (v, max) => (typeof v === "string" ? v.replace(SCAN_TEXT_RE, "").trim().slice(0, max) : "");
+const finiteOr = (v, fallback) => { const n = Number(v); return v !== null && v !== "" && Number.isFinite(n) ? n : fallback; };
+const WORD_RE = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+
+function cleanScanFields(p, r) {
+  const lat = finiteOr(r.lat, null), lon = finiteOr(r.lon, null);
+  const located = lat != null && lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  const captured = p.capturedAt ?? r.createdAtMs;
+  const serial = scanText(String(p.deviceSerial || r.deviceSerial || ""), 64);
+  const spectrum = r.spectrum && Array.isArray(r.spectrum.channels)
+    ? {
+      channels: r.spectrum.channels.slice(0, 16).filter((c) => c && typeof c === "object").map((c) => ({
+        nm: Math.round(finiteOr(c.nm, 0)), reflectance: finiteOr(c.reflectance, 0), raw: finiteOr(c.raw, 0),
+      })),
+      temperatureC: finiteOr(r.spectrum.temperatureC, null),
+      calibrationApplied: r.spectrum.calibrationApplied !== false,
+    }
+    : null;
+  return {
+    capturedAt: typeof captured === "number" && Number.isFinite(captured) ? captured
+      : (typeof captured === "string" && !Number.isNaN(Date.parse(captured)) ? captured.slice(0, 40) : Date.now()),
+    deviceSerial: /^[A-Za-z0-9._:-]+$/.test(serial) ? serial : null,
+    crop: scanText(String(p.crop || r.crop || ""), 40) || "None",
+    score: Math.max(0, Math.min(100, finiteOr(p.score ?? r.score, 0))),
+    headline: scanText(r.headline, 300),
+    plot: scanText(r.plot, 120) || null,
+    lat: located ? lat : null,
+    lon: located ? lon : null,
+    parameters: (Array.isArray(r.parameters) ? r.parameters : []).slice(0, 24)
+      .filter((x) => x && WORD_RE.test(String(x.key)) && Number.isFinite(Number(x.value)))
+      .map((x) => ({
+        key: String(x.key), value: Number(x.value), unit: scanText(x.unit, 16),
+        level: WORD_RE.test(String(x.level)) ? String(x.level) : "Unknown",
+        note: scanText(x.note, 300), bandLow: finiteOr(x.bandLow, null), bandHigh: finiteOr(x.bandHigh, null),
+      })),
+    recommendations: (Array.isArray(r.recommendations) ? r.recommendations : []).slice(0, 12)
+      .filter((x) => x && typeof x === "object" && scanText(x.title, 200))
+      .map((x) => ({
+        kind: WORD_RE.test(String(x.kind)) ? String(x.kind) : "Practice",
+        title: scanText(x.title, 200), dose: scanText(x.dose, 120) || null, reason: scanText(x.reason, 500),
+        priority: Math.round(finiteOr(x.priority, 99)), fromDiagnosis: x.fromDiagnosis === true,
+      })),
+    spectrum,
+    leafFindings: (Array.isArray(r.leafFindings) ? r.leafFindings : []).map((x) => scanText(x, 300)).filter(Boolean).slice(0, 6),
+  };
+}
+
 // --- scans: ingest (app → portal, grower token optional) ---
 app.post("/api/v1/scans", optionalAuth, (req, res) => {
   const p = req.body || {};
@@ -410,18 +468,7 @@ app.post("/api/v1/scans", optionalAuth, (req, res) => {
     userId: req.userId || null,
     orgId,
     receivedAt: new Date().toISOString(),
-    capturedAt: p.capturedAt || r.createdAtMs || Date.now(),
-    deviceSerial: p.deviceSerial || r.deviceSerial || null,
-    crop: p.crop || r.crop || "None",
-    score: p.score ?? r.score ?? 0,
-    headline: r.headline || "",
-    plot: r.plot || null,
-    lat: r.lat ?? null,
-    lon: r.lon ?? null,
-    parameters: r.parameters || [],
-    recommendations: r.recommendations || [],
-    spectrum: r.spectrum || null,
-    leafFindings: r.leafFindings || [],
+    ...cleanScanFields(p, r),
   };
   db.addScan(record);
   db.logEvent("scan.ingested", `${record.crop} scan synced from ${record.deviceSerial || "an unpaired device"}`,

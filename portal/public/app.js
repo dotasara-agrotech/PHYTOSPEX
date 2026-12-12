@@ -35,11 +35,12 @@ const CROP_COLORS = [
 const scoreColor = (s) => (s >= 75 ? C.good : s >= 60 ? "#93A06F" : s >= 45 ? C.low : C.bad);
 const levelColor = (l) => (l === "Optimal" ? C.good : l === "Low" ? C.bad : (l === "High" || l === "Marginal") ? C.low : C.muted);
 const num = (v) => (v == null ? "—" : Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
-const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// Security phase 4 (#11): ' is escaped too, so esc() is safe in a single-quoted attribute.
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtDate = (ms) => ms ? new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 const fmtDay = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
 const disp = (k) => ({ OrganicCarbon: "Organic carbon", Moisture: "Moisture", Clay: "Clay", OrganicMatter: "Organic matter",
-  Cec: "CEC", Nitrogen: "Nitrogen (N)", Ph: "pH", Salinity: "Salinity (EC)", Phosphorus: "Phosphorus (P)", Potassium: "Potassium (K)" }[k] || k);
+  Cec: "CEC", Nitrogen: "Nitrogen (N)", Ph: "pH", Salinity: "Salinity (EC)", Phosphorus: "Phosphorus (P)", Potassium: "Potassium (K)" }[k] || esc(k));
 function wavelengthColor(nm) {
   if (nm < 430) return "#7B5EA7"; if (nm < 490) return "#3F6FB0"; if (nm < 560) return "#5E9E5B";
   if (nm < 600) return "#C9A227"; if (nm < 700) return "#B4573B"; if (nm < 800) return "#8B3A2E"; return "#5A4632";
@@ -286,7 +287,7 @@ const bar = (label, pct, val, color) => `
   <div class="barrow"><span>${esc(label)}</span>
     <span class="bar-track"><span class="bar-fill" style="width:${Math.max(2, Math.min(100, pct))}%;background:${color}"></span></span>
     <span class="val">${esc(val)}</span></div>`;
-const dot = (s) => `<span class="dot" style="background:${scoreColor(s)}22;color:${scoreColor(s)}">${s}</span>`;
+const dot = (s) => `<span class="dot" style="background:${scoreColor(s)}22;color:${scoreColor(s)}">${esc(s)}</span>`;
 
 // ---------- state ----------
 let scanFilter = null;
@@ -870,9 +871,11 @@ async function showScanDetail(id) {
       i.citations.length ? `<div class="r muted">Source: ${i.citations.map((c) => esc(c.id)).join(", ")}</div>` : ""}</div>`).join("")
       : '<p class="muted">Every dose still sits inside the envelopes as they stand today.</p>'}`;
   const spectrum = s.spectrum && s.spectrum.channels ? `<div class="sectionhead">Spectrum</div><div class="spectrum">${
-    s.spectrum.channels.map((c) => `<div><div class="bar" style="height:${Math.round((c.reflectance || 0) * 80)}px;background:${wavelengthColor(c.nm)}"></div><div class="lbl">${c.nm}</div></div>`).join("")}</div>` : "";
+    s.spectrum.channels.map((c) => `<div><div class="bar" style="height:${Math.round((c.reflectance || 0) * 80)}px;background:${wavelengthColor(c.nm)}"></div><div class="lbl">${esc(c.nm)}</div></div>`).join("")}</div>` : "";
   const leaf = (s.leafFindings || []).length ? `<div class="sectionhead">Leaf check (AI)</div>${s.leafFindings.map((f) => `<div class="r" style="padding:4px 0">${esc(f)}</div>`).join("")}` : "";
-  const loc = s.lat != null && s.lon != null ? `<div class="row"><span class="lbl">Location</span><a href="https://maps.google.com/?q=${s.lat},${s.lon}" target="_blank" rel="noopener">${s.lat.toFixed(3)}, ${s.lon.toFixed(3)} ↗</a></div>` : "";
+  // Numbers only: a stored lat/lon is used in a link, and older rows were stored unchecked.
+  const lat = Number(s.lat), lon = Number(s.lon);
+  const loc = s.lat != null && s.lon != null && Number.isFinite(lat) && Number.isFinite(lon) ? `<div class="row"><span class="lbl">Location</span><a href="https://maps.google.com/?q=${lat},${lon}" target="_blank" rel="noopener">${lat.toFixed(3)}, ${lon.toFixed(3)} ↗</a></div>` : "";
   $("view-scans").innerHTML = `
     <span class="back" id="back">← Back to scans</span>
     <div class="detailgrid">
