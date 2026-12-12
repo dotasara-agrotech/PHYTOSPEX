@@ -11,6 +11,11 @@ import "../styles/motion.css";
 import "../styles/pages.css";
 import "../styles/bright.css";
 
+// Security phase 4 (#11): JSON placed inside a <script> block. "<" is written
+// as \u003c so no string in the data — a "</script>" or "<!--" in some future
+// translation or schema field — can end the block early. Still valid JSON.
+const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
+
 interface Props {
   locale: Locale;
   /** Canonical English-rooted path for this page, e.g. "/products/phytospex". */
@@ -97,10 +102,10 @@ const orgSchema = {
     <link rel="icon" href="/mark-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/mark-180.png" />
 
-    <script type="application/ld+json" set:html={JSON.stringify(orgSchema)} />
+    <script type="application/ld+json" set:html={jsonForScript(orgSchema)} />
     {
       extraSchemas.map((s) => (
-        <script type="application/ld+json" set:html={JSON.stringify(s)} />
+        <script type="application/ld+json" set:html={jsonForScript(s)} />
       ))
     }
   </head>
