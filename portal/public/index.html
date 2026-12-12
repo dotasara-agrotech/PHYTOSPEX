@@ -6,7 +6,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PHYTOSPEX — Admin Panel</title>
+  <title>Dotasara Agrotech — Grower portal</title>
   <!-- K01 — the identity. Served from shared/ui/brand so the three portals
        cannot drift apart, for the same reason the palette moved there in R01.
        This is the mark alone; the full wordmark lockup is logo-full.png. -->
@@ -30,8 +30,8 @@
       <div class="brand center">
         <img class="mark" src="/shared/brand/mark-32.png" alt="" width="32" height="32" />
         <div>
-          <div class="title">PHYTOSPEX</div>
-          <div class="byline">Admin panel · staff sign-in</div>
+          <div class="title">Dotasara Agrotech</div>
+          <div class="byline">Grower portal · staff sign-in</div>
         </div>
       </div>
       <div id="login-step-password">
@@ -86,7 +86,7 @@
 
       <p id="login-error" class="login-error" hidden></p>
       <button type="submit" class="btn wide-btn" id="login-submit">Sign in</button>
-      <p class="muted center small">Dotasara Agrotech · authorised staff only</p>
+      <p class="muted center small">PHYTOSPEX · ENTOVE · authorised staff only</p>
     </form>
   </div>
 
@@ -97,25 +97,34 @@
       <div class="brand">
         <img class="mark" src="/shared/brand/mark-32.png" alt="" width="32" height="32" />
         <div>
-          <div class="title">PHYTOSPEX</div>
-          <div class="byline">Admin panel</div>
+          <div class="title">Dotasara Agrotech</div>
+          <div class="byline">Grower portal</div>
         </div>
+        <button type="button" id="menu-btn" class="btn ghost small menu-btn" aria-expanded="false" aria-controls="side-menu">Menu</button>
+      </div>
+      <!-- One portal; the nav splits by device here (app.js setProduct). -->
+      <div id="side-menu" class="side-menu">
+      <div id="products" class="products" role="group" aria-label="Device" hidden>
+        <button type="button" data-product="phytospex" aria-pressed="true">PHYTOSPEX</button>
+        <button type="button" data-product="entove" aria-pressed="false">ENTOVE</button>
       </div>
       <!-- R05 — these were <a> elements with no href, which are NOT in the tab
            order: a keyboard-only user could not reach a single one of the eight
            views. Native <button> is focusable and Enter/Space-activatable
            without any ARIA patching. -->
       <nav id="nav" aria-label="Sections">
-        <button type="button" data-view="overview" class="active">Overview</button>
-        <button type="button" data-view="scans">Scans</button>
-        <button type="button" data-view="growers">Growers</button>
-        <button type="button" data-view="devices">Fleet</button>
-        <button type="button" data-view="analytics">Analytics</button>
-        <button type="button" data-view="fleetlearning">Fleet learning</button>
+        <button type="button" data-view="overview" data-p="phytospex" class="active">Overview</button>
+        <button type="button" data-view="scans" data-p="phytospex">Scans</button>
+        <button type="button" data-view="growers" data-p="phytospex">Growers</button>
+        <button type="button" data-view="devices" data-p="phytospex">Fleet</button>
+        <button type="button" data-view="analytics" data-p="phytospex">Analytics</button>
+        <button type="button" data-view="fleetlearning" data-p="phytospex">Fleet learning</button>
+        <button type="button" data-view="traps" data-p="entove" id="nav-traps" hidden>Traps</button>
         <button type="button" data-view="ops">Ops</button>
         <button type="button" data-view="team" id="nav-team" hidden>Team</button>
       </nav>
-      <div class="side-foot">Dotasara Agrotech<br /><span class="muted">Grower portal · v0.1</span></div>
+      </div>
+      <div class="side-foot">Dotasara Agrotech Private Limited<br /><span class="muted">Grower portal · v0.1</span></div>
     </aside>
 
     <div class="content">
@@ -126,7 +135,7 @@
             <select id="org-filter" class="org-filter" title="Scope to one organization"></select>
           </div>
           <button id="palette-open" class="btn ghost" title="Search (⌘K)" aria-keyshortcuts="Meta+K Control+K">Search <kbd>⌘K</kbd></button>
-          <button id="export-csv" class="btn ghost" title="Every scan you can see, with all soil parameters — ignores the filters on the scans screen">Export all scans</button>
+          <button id="export-csv" data-p="phytospex" class="btn ghost" title="Every scan you can see, with all soil parameters — ignores the filters on the scans screen">Export all scans</button>
           <button id="alerts-open" class="btn ghost" title="Alerts" aria-live="polite">Alerts<span id="alerts-badge" class="badge" hidden></span></button>
           <button id="refresh" class="btn">Refresh</button>
           <div class="staffbox">
@@ -143,6 +152,7 @@
         <section id="view-analytics" class="view" hidden></section>
         <section id="view-fleetlearning" class="view" hidden></section>
         <section id="view-ops" class="view" hidden></section>
+        <section id="view-traps" class="view" hidden></section>
         <section id="view-team" class="view" hidden></section>
       </main>
     </div>

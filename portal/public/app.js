@@ -85,6 +85,10 @@ async function startApp() {
   const org = staffMe && staffMe.orgName ? ` · ${staffMe.orgName}` : "";
   $("staff-name").textContent = staffMe ? `${staffMe.name} · ${staffMe.role}${org}` : "";
   $("nav-team").hidden = !(staffMe && (staffMe.role === "admin" || staffMe.role === "superadmin"));
+  // ENTOVE on: show the switcher. A deep link keeps its device; else the last
+  // choice; technicians start on ENTOVE.
+  const landed = !routeParts().length;
+  const entove = api("/api/v1/entove/status").then(() => true, () => false);
   setupOrgFilter();
   if (!started) { wireApp(); started = true; }
   // Before the first route, so a reload onto a saved view's URL has its chips.
@@ -92,6 +96,15 @@ async function startApp() {
   refreshAlerts();
   if (!ROUTE) ROUTE = UI.router(onRoute);
   ROUTE.start();
+  entove.then((on) => {
+    if (!on) return setProduct("phytospex");
+    $("nav-traps").hidden = false; $("products").hidden = false;
+    const cur = document.querySelector("#nav button.active");
+    const p = (!landed && cur && cur.dataset.p) || localStorage.getItem(PRODUCT_KEY)
+      || (staffMe && staffMe.role === "technician" ? "entove" : "phytospex");
+    setProduct(p);
+    if (landed && p === "entove") ROUTE.go("traps", { replace: true });
+  });
   if (!ticker) ticker = setInterval(autoRefresh, 15000);
 }
 
@@ -362,8 +375,20 @@ async function refreshAlerts() {
 }
 
 // ---------- nav ----------
-const views = ["overview", "scans", "growers", "devices", "analytics", "fleetlearning", "ops", "team"];
-const titles = { overview: "Overview", scans: "Scans", growers: "Growers", devices: "Fleet", analytics: "Analytics", fleetlearning: "Fleet learning", ops: "Ops", team: "Team" };
+const views = ["overview", "scans", "growers", "devices", "analytics", "fleetlearning", "ops", "team", "traps"];
+const titles = { overview: "Overview", scans: "Scans", growers: "Growers", devices: "Fleet", analytics: "Analytics", fleetlearning: "Fleet learning", ops: "Ops", team: "Team", traps: "Traps" };
+// One portal, two devices: [data-p] items show for the chosen one only.
+const PRODUCT_KEY = "portal.product";
+let product = "phytospex";
+function setProduct(p) {
+  product = p; localStorage.setItem(PRODUCT_KEY, p);
+  document.querySelectorAll("#products button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.product === p)));
+  document.querySelectorAll("#app [data-p]").forEach((el) => el.classList.toggle("off", el.dataset.p !== p));
+}
+function closeMenu() {
+  document.querySelector(".sidebar").classList.remove("open");
+  $("menu-btn").setAttribute("aria-expanded", "false");
+}
 // R09 — the URL is the state. `show()` paints a view; only the router calls it,
 // and everything that used to call show() directly now changes the hash. That
 // is what makes Back work and makes a scan link shareable — which matters most
@@ -402,6 +427,9 @@ function onRoute({ view, id, query }) {
     toFilter = q.to || "";
   }
   if (target !== view) return ROUTE.go(target, { replace: true });
+  closeMenu();
+  const navBtn = document.querySelector(`#nav button[data-view="${target}"]`);
+  if (!$("products").hidden && navBtn && navBtn.dataset.p && navBtn.dataset.p !== product) setProduct(navBtn.dataset.p);
   // G15 — the importer is a screen inside Growers rather than a nav entry: it is
   // used a few times a season, and #/growers/import makes it linkable and
   // Back-able like every other screen since R09.
@@ -426,6 +454,15 @@ function onRoute({ view, id, query }) {
       .catch((e) => { $("view-devices").innerHTML = `<div class="card wide"><p class="empty">${esc(e.message)}</p></div>`; });
     return;
   }
+  // ENTOVE traps: list, #/traps/install and #/traps/<serial>, all in traps.js.
+  if (target === "traps") {
+    views.forEach((v) => { $("view-" + v).hidden = v !== "traps"; });
+    document.querySelectorAll("#nav button").forEach((a) => a.classList.toggle("active", a.dataset.view === "traps"));
+    $("page-title").textContent = titles.traps;
+    loadOnce("/traps.js").then(() => window.renderTraps(id, query))
+      .catch((e) => { $("view-traps").innerHTML = `<div class="card wide"><p class="empty">${esc(e.message)}</p></div>`; });
+    return;
+  }
   if (target === "scans" && id) {
     // Paint the section first, then load the one scan into it.
     views.forEach((v) => { $("view-" + v).hidden = v !== "scans"; });
@@ -447,6 +484,7 @@ async function render(view) {
     else if (view === "fleetlearning") { await loadOnce("/ops.js"); await window.renderFleetLearning(); }
     else if (view === "ops") { await loadOnce("/ops.js"); await window.renderOps(); }
     else if (view === "team") { await loadOnce("/team.js"); await window.renderTeam(); }
+    else if (view === "traps") { await loadOnce("/traps.js"); await window.renderTraps(); }
   } catch (e) { /* unauthorized handled in api(); other errors = server starting */ }
 }
 
@@ -455,6 +493,14 @@ function wireApp() {
   document.querySelectorAll("#nav button").forEach((a) => a.addEventListener("click", () => ROUTE.go(a.dataset.view)));
   $("refresh").addEventListener("click", () => { const a = document.querySelector("#nav button.active"); if (a) render(a.dataset.view); });
   $("logout").addEventListener("click", logout);
+  document.querySelectorAll("#products button").forEach((b) => b.addEventListener("click", () => {
+    setProduct(b.dataset.product);
+    ROUTE.go(b.dataset.product === "entove" ? "traps" : "overview");
+  }));
+  $("menu-btn").addEventListener("click", () => {
+    const open = document.querySelector(".sidebar").classList.toggle("open");
+    $("menu-btn").setAttribute("aria-expanded", String(open));
+  });
   $("export-csv").addEventListener("click", exportCsv);
   $("alerts-open").addEventListener("click", async () => {
     await loadOnce("/alerts.js");

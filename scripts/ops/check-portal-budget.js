@@ -169,6 +169,13 @@ const LAZY_BUDGETS = {
   // move bytes off the first-load number would game this gate while the user
   // still paid for them. A single unit is a drill-down many sessions never open.
   "portal/public/device.js": 8 * 1024,
+  // ENTOVE trap screen (list, install form, one trap). Lazy for the same reason
+  // as team.js: the nav entry exists only with ENTOVE_ENABLED, and the people
+  // who use it (technicians, HQ) are a small share of portal sessions.
+  "portal/public/traps.js": 16 * 1024,
+  // ENTOVE slice 2 — the trap screen's device card (health, GPS, photos), fetched
+  // when a trap is opened; kept out of traps.js so the list stays small.
+  "portal/public/trap-health.js": 8 * 1024,
   // I30 — the sales portal's document theming screen: logo, signature, footer
   // notes and the specimen link. Reachable only by `staff:manage`, and opened
   // when somebody sets the company up and then approximately never. app.js had

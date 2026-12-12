@@ -41,6 +41,12 @@ nav button { display: block; width: 100%; text-align: left; background: none; bo
 nav button:hover { background: var(--cream-muted); color: var(--ink); }
 nav button.active { background: var(--tint-sage); color: var(--sage-dark); font-weight: var(--weight-ui); }
 .side-foot { margin-top: auto; font-size: 12px; color: var(--ink); padding-top: 20px; }
+.products { display: flex; gap: 3px; padding: 3px; margin-bottom: 14px; background: var(--cream-muted); border-radius: 12px; }
+.products button { flex: 1; border: 0; background: none; font: inherit; font-size: 12px; letter-spacing: 0.5px;
+  padding: 8px 4px; border-radius: 9px; cursor: pointer; color: var(--muted); }
+.products button[aria-pressed="true"] { background: var(--cream); color: var(--ink); font-weight: var(--weight-ui); box-shadow: 0 0 0 1px var(--hair); }
+.off { display: none !important; }
+.menu-btn { display: none; margin-left: auto; }
 
 .content { display: flex; flex-direction: column; }
 .topbar { display: flex; align-items: center; justify-content: space-between;
@@ -195,26 +201,27 @@ tbody tr.click:hover { background: var(--cream-muted); }
 .evmsg { color: var(--ink); }
 
 @media (max-width: 900px) {
-  /* R06 — minmax(0, 1fr), not 1fr.
-     A `1fr` track is `minmax(auto, 1fr)`, and that `auto` minimum is the
-     content's intrinsic width — so the track REFUSES to shrink below its
-     contents. With eight nav buttons laid out in a row the sidebar measured
-     621px inside a 375px viewport and pushed 245px of horizontal scroll onto
-     the whole page. minmax(0, …) lets the track shrink and the sidebar's own
-     overflow-x take over, which is what was intended all along. */
-  .app { grid-template-columns: minmax(0, 1fr); }
-  .sidebar { flex-direction: row; align-items: center; overflow-x: auto; }
-  .side-foot { display: none; }
-  /* R05 made nav items full-width buttons for the vertical sidebar; in the
-     horizontal layout they must size to their text instead. */
+  /* R06 — minmax(0, 1fr): a plain 1fr track will not shrink below its content. */
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .sidebar { position: sticky; top: 0; z-index: 20; flex-direction: row; flex-wrap: wrap; align-items: center;
+    padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--hair); }
+  .sidebar .brand { margin: 0; flex: 1; }
+  .sidebar .byline, .side-foot { display: none; }
+  .menu-btn { display: inline-block; }
+  .side-menu { display: none; flex-basis: 100%; padding-top: 12px; }
+  .sidebar.open .side-menu { display: block; }
   nav button { width: auto; white-space: nowrap; }
   nav { flex-direction: row; margin-left: 12px; }
+  .side-menu nav { flex-direction: column; margin: 0; }
+  .side-menu nav button { width: 100%; }
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .cards, .detailgrid { grid-template-columns: 1fr; }
   /* R06 — the topbar actions were 420px and did not wrap, which was the last
      131px of page-level horizontal scroll at 375px. */
   .topbar { flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
-  .actions { flex-wrap: wrap; gap: 8px; }
+  .actions { flex-wrap: wrap; gap: 6px; }
+  .actions .btn { padding: 7px 12px; font-size: 13px; }
+  #export-csv, #palette-open kbd { display: none; }
   .org-filter { max-width: 150px; }
   main { padding: 16px 16px 48px; }
   .staffbox { padding-left: 8px; margin-left: 0; border-left: 0; }

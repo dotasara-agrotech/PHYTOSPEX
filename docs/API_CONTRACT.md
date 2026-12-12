@@ -503,3 +503,121 @@ realistic data lets the app be built and demoed before firmware exists. A
 reference mock lives at `firmware/mock/` (see roadmap Phase 6) — its `POST
 /api/ota` runs the identical signature check. The app's `DeviceApi` base URL is
 swappable to the mock's address for development.
+
+---
+
+## Part G — ENTOVE (trap registry, technician install, trap check-in)
+
+Behind `ENTOVE_ENABLED=true`.
+* **Staff routes:** the routes, roles and install flow are specified in
+  [`ENTOVE_TECHNICIAN_PORTAL.md`](ENTOVE_TECHNICIAN_PORTAL.md).
+* **Trap side:** G.1 below, the contract for the firmware team.
+* **Still to come:** the farmer read API for the Android app (traps followed, nights, photos,
+  advisories, actions).
+
+**Install QR format** (printed inside the trap's e-box):
+`https://admin.dotasaraagrotech.in/#/traps/install?s=ENT-NNNNNN&c=XXXXXXXX`
+* `s` is the serial, `ENT-` followed by 6 digits.
+* `c` is the 8-character install code (Crockford base32).
+
+**Farmer QR format** (outside, on the pole): `https://dotasaraagrotech.in/t/ENT-NNNNNN`. It never
+carries the install code.
+
+### G.1 Trap ↔ cloud (slice 2)
+
+**Transport.**
+* HTTPS only, TLS 1.2 with SNI (`AT+CSSLCFG="sslversion",…,3` and `"enableSNI",…,1`).
+* Load the Google Trust Services roots.
+* Set the clock from the network before the first TLS handshake.
+
+**Identity.** Every session carries `Authorization: Bearer <JWT>`. The trap signs the JWT itself
+with its ESP32-S3 Digital Signature key: RS256, RSA-3072. ES256 on P-256 is also accepted, for
+later chips. TLS ends inside the modem, so the signature is the trap's identity.
+
+| JWT field | Value |
+|---|---|
+| header `alg` | `RS256` (or `ES256`), matching the registered key |
+| `iss` | the serial, `ENT-NNNNNN` |
+| `aud` | `entove-session` |
+| `iat`, `exp` | seconds; `exp − iat` ≤ 600 |
+| `jti` | 8–64 characters `[A-Za-z0-9_-]`, new every session |
+
+**Server checks:**
+* `iat` and `exp` are allowed 300 s of clock drift.
+* A token is accepted once, so a reused `jti` is refused.
+* Every failure answers `401 {"error":"unauthorized","serverTime":…}`, so a trap with a bad clock
+  can correct it from `serverTime`.
+
+**Key registration.** HQ registers the public key at the factory:
+* `PUT /api/v1/entove/traps/:serial/key` with `{publicKeyPem}`, superadmin only.
+* Accepted keys: RSA of 2048 bits or more, or EC P-256.
+* A different key is refused with 409 unless the request says `replace: true`, for a swapped
+  controller board.
+
+**`POST /v1/entove/session`** body. The body is JSON, under 4 KB; over 8 KB is refused with 413.
+Unknown fields are dropped.
+
+```json
+{
+  "fw": "0.2.0",
+  "health": { "batteryMv": 3950, "socPct": 81, "solarWhToday": 42, "powerLevel": "L0",
+              "boxTempC": 41.2, "boxRhPct": 40, "rain": false, "rssiDbm": -87, "tiltDeg": 1.5,
+              "gridFault": false, "servoFault": false, "lureAgeH": 30, "uptimeS": 86400 },
+  "gnss": { "lat": 29.9805, "lon": 75.3902, "accuracyM": 7, "fixAt": "2027-07-10T01:12:00Z" },
+  "photos": [ { "ref": "t-78e4bd41", "kind": "test", "commandId": "<uuid>", "bytes": 182344,
+                "takenAt": "2027-07-10T01:11:40Z" } ]
+}
+```
+
+**Field rules:**
+* `photos` lists the photos the trap holds, at most 8 per session.
+* `ref` is the trap's own file id. It is unique per trap, up to 32 characters `[A-Za-z0-9_.-]`.
+* `kind` is `test` or `window`. A `window` photo also carries an opaque `windowId` of up to 16
+  characters.
+
+**Response:**
+
+```json
+{
+  "serverTime": "…",
+  "registered": true,
+  "config": { "crop": "cotton", "pests": ["pbw", "helicoverpa", "spodoptera"] },
+  "commands": [ { "id": "<uuid>", "type": "test_photo" } ],
+  "uploads": [ { "ref": "t-78e4bd41", "photoId": "<uuid>", "method": "PUT",
+                 "url": "https://admin.dotasaraagrotech.in/v1/entove/photos/ENT-000001/<uuid>?exp=…&sig=…",
+                 "headers": { "Content-Type": "image/jpeg" }, "maxBytes": 2097152, "expiresAt": "…" } ],
+  "checkInAfterSec": 600
+}
+```
+
+**What the response means:**
+* **`registered`.** `true` once a technician has installed the trap, so its light goes **green**.
+  `false` while it is in stock, so the light stays **blue** and `config` is `null`.
+* **`commands`.** These are re-sent every session until they are done. A `test_photo` is done
+  when a photo with its `commandId` has been uploaded.
+* **`uploads`.** One entry for each photo the trap listed.
+  * `{"ref","state":"stored"}` means the server already has that photo: delete it locally and
+    don't upload again.
+  * `{"ref","error":"invalid"}` means the entry broke a field rule.
+* **`checkInAfterSec`.** A hint for when to call next: 600 while the trap waits to be installed
+  or has open commands, otherwise 3600. The firmware's own night schedule wins.
+* **`config`.** Names the crop and target pests only. It never carries a lure, lamp or window
+  program; the firmware keeps its built-in program. This is the disclosure rule until the
+  patent's complete specification is filed.
+
+**Uploading a photo.** `PUT` the JPEG to the `url` with `Content-Type: image/jpeg`. On the modem,
+that is `AT+CFTRANRX` into the modem file system, then `AT+HTTPPOSTFILE` with PUT.
+* The URL is signed and expires after 15 minutes. Ask again in the next session if it lapses.
+* The body must be a complete JPEG (FFD8 … FFD9) between 512 B and 2 MB.
+
+| Upload answer | Meaning |
+|---|---|
+| `201` | Stored. The body is `{photoId, bytes, sha256}`. |
+| `403` | Bad or expired signature. |
+| `409` | Already stored. |
+| `415` | Not `image/jpeg`. |
+| `422` | Truncated or not a JPEG. |
+
+**Pacing.** Sessions from one trap closer than 5 s get `429` with `retryAfterSec`.
+
+**Mock.** [`firmware/mock-entove/`](../firmware/mock-entove/README.md) implements all of the above.
